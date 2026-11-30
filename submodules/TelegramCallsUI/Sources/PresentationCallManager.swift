@@ -137,7 +137,6 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         self.resumeMediaPlayback = resumeMediaPlayback
         
         var startCallImpl: ((AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>)?
-        var answerCallImpl: ((UUID) -> Void)?
         var endCallImpl: ((UUID) -> Signal<Bool, NoError>)?
         var setCallMutedImpl: ((UUID, Bool) -> Void)?
         var audioSessionActivationChangedImpl: ((Bool) -> Void)?
@@ -149,8 +148,20 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
             } else {
                 return .single(false)
             }
-        }, answerCall: { uuid in
-            answerCallImpl?(uuid)
+        }, answerCall: { [weak self] uuid in
+            guard let self else {
+                return .single(false)
+            }
+            return self.currentCallPromise.get()
+            |> deliverOnMainQueue
+            |> filter { $0?.internalId == uuid }
+            |> take(1)
+            |> mapToSignal { call -> Signal<Bool, NoError> in
+                guard let call = call as? PresentationCallImpl else {
+                    return .single(false)
+                }
+                return call.answerFromCallKit()
+            }
         }, endCall: { uuid in
             if let endCallImpl = endCallImpl {
                 return endCallImpl(uuid)
@@ -245,12 +256,6 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
             }
         }
         
-        answerCallImpl = { [weak self] uuid in
-            if let strongSelf = self {
-                strongSelf.currentCall?.answer(fromCallKitAction: true)
-            }
-        }
-        
         endCallImpl = { [weak self] uuid in
             guard let self else {
                 return .single(false)
@@ -258,13 +263,15 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
             
             if let currentGroupCall = self.currentGroupCall {
                 switch currentGroupCall {
-                case let .conferenceSource(conferenceSource):
+                case let .conferenceSource(conferenceSource) where conferenceSource.internalId == uuid:
                     return conferenceSource.hangUp()
-                case let .group(groupCall):
+                case let .group(groupCall) where groupCall.internalId == uuid:
                     return groupCall.leave(terminateIfPossible: false)
+                default:
+                    break
                 }
             }
-            if let currentCall = self.currentCall {
+            if let currentCall = self.currentCall, currentCall.internalId == uuid {
                 return currentCall.hangUp()
             } else {
                 return .single(false)
