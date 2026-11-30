@@ -1515,7 +1515,26 @@ public final class PresentationCallImpl: PresentationCall {
         self.answer(fromCallKitAction: false)
     }
         
-    func answer(fromCallKitAction: Bool) {
+    func answerFromCallKit() -> Signal<Bool, NoError> {
+        self.answer(fromCallKitAction: true)
+        if self.incomingConferenceSource != nil {
+            return .single(true)
+        }
+        return self.callSessionManager.callState(internalId: self.internalId)
+        |> mapToSignal { session -> Signal<Bool, NoError> in
+            switch session.state {
+            case .active, .switchedToConference:
+                return .single(true)
+            case .dropping, .terminated, .requesting:
+                return .single(false)
+            case .ringing, .accepting:
+                return .complete()
+            }
+        }
+        |> take(1)
+    }
+
+    private func answer(fromCallKitAction: Bool) {
         if self.isMovedToConference {
             return
         }
