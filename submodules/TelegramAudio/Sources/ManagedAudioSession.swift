@@ -254,8 +254,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
     }
     private var deactivateTimer: SwiftSignalKit.Timer?
     private var recordingSessionActivated = false
-    private var deviceMicrophoneOverrideApplied = false
-    private var lastDeviceMicrophoneRequestRoute: String?
+    private let recordingInputOverride = RecordingInputOverride()
     private var deviceMicrophoneSettingsObserver: NSObjectProtocol?
     
     private let isHeadsetPluggedInSync = Atomic<Bool>(value: false)
@@ -354,8 +353,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 }
                 if DGSimpleSettings.shared.forceBuiltInMicrophone {
                     self.updateRecordingInput()
-                } else if self.deviceMicrophoneOverrideApplied {
-                    self.resetDeviceMicrophoneInput()
+                } else if self.recordingInputOverride.isApplied {
+                    self.recordingInputOverride.reset()
                     do {
                         try self.setupOutputMode(outputMode, type: type)
                     } catch {
@@ -380,7 +379,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 if let strongSelf = self {
                     if type == .began {
                         strongSelf.recordingSessionActivated = false
-                        strongSelf.lastDeviceMicrophoneRequestRoute = nil
+                        strongSelf.recordingInputOverride.lastRequestedRoute = nil
                         strongSelf.updateHolders(interruption: true)
                     }
                 }
@@ -391,7 +390,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
             managedAudioSessionLog("Media Services were lost")
             queue.async {
                 self?.recordingSessionActivated = false
-                self?.lastDeviceMicrophoneRequestRoute = nil
+                self?.recordingInputOverride.lastRequestedRoute = nil
             }
             queue.after(1.0, {
                 if let strongSelf = self {
@@ -423,46 +422,9 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
             return
         }
 
-        let audioSession = AVAudioSession.sharedInstance()
-        guard let input = audioSession.availableInputs?.first(where: { $0.portType == .builtInMic }) else {
-            return
-        }
-        if audioSession.preferredInput?.uid == input.uid && audioSession.currentRoute.inputs.contains(where: { $0.uid == input.uid }) {
-            self.lastDeviceMicrophoneRequestRoute = nil
-            return
-        }
-
-        // setPreferredInput itself emits route changes. Do not retry the same
-        // unresolved route indefinitely if the system cannot honor this request.
-        let currentInputIds: String = audioSession.currentRoute.inputs.map { $0.uid }.joined(separator: "|")
-        let preferredInputId: String = audioSession.preferredInput?.uid ?? ""
-        let availableInputIds: String = (audioSession.availableInputs ?? []).map { $0.uid }.joined(separator: "|")
-        let route = "\(currentInputIds):\(preferredInputId):\(availableInputIds)"
-        guard self.lastDeviceMicrophoneRequestRoute != route else {
-            return
-        }
-        self.lastDeviceMicrophoneRequestRoute = route
-        do {
-            try audioSession.setPreferredInput(input)
-            self.deviceMicrophoneOverrideApplied = true
-        } catch {
-            managedAudioSessionLog("ManagedAudioSession device microphone error \(error)")
-        }
+        self.recordingInputOverride.update()
     }
 
-    private func resetDeviceMicrophoneInput() {
-        self.lastDeviceMicrophoneRequestRoute = nil
-        guard self.deviceMicrophoneOverrideApplied else {
-            return
-        }
-        do {
-            try AVAudioSession.sharedInstance().setPreferredInput(nil)
-            self.deviceMicrophoneOverrideApplied = false
-        } catch {
-            managedAudioSessionLog("ManagedAudioSession reset device microphone error \(error)")
-        }
-    }
-    
     private func updateCurrentAudioRouteInfo() {
         managedAudioSessionLog("ManagedAudioSession current route: \(audioInputStateDescription()) \(audioOutputStateDescription())")
 
@@ -849,7 +811,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         self.deactivateTimer?.invalidate()
         self.deactivateTimer = nil
         self.recordingSessionActivated = false
-        self.resetDeviceMicrophoneInput()
+        self.recordingInputOverride.reset()
         
         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
         self.currentTypeAndOutputMode = nil
@@ -893,7 +855,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
             break
         default:
             self.recordingSessionActivated = false
-            self.resetDeviceMicrophoneInput()
+            self.recordingInputOverride.reset()
         }
         
         let wasPlaybackActive = self.currentTypeAndOutputMode?.0.isPlay ?? false
@@ -962,7 +924,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 try AVAudioSession.sharedInstance().setActive(true, options: [.notifyOthersOnDeactivation])
                 if case .record = type {
                     self.recordingSessionActivated = true
-                    self.lastDeviceMicrophoneRequestRoute = nil
+                    self.recordingInputOverride.lastRequestedRoute = nil
                 }
                 
                 managedAudioSessionLog("\(CFAbsoluteTimeGetCurrent()) AudioSession activate: \((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0) ms")

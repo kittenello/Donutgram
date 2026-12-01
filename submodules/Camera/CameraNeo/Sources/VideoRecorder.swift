@@ -693,8 +693,7 @@ final class VideoRecorder {
             if format?.isInputFormat ?? true, let inputSettings = roundVideoAudioSettings(formatDescription: formatDescription, canApply: { assetWriter.canApply(outputSettings: $0, forMediaType: .audio) }) {
                 audioSettings = inputSettings
             } else if let format, !format.isInputFormat {
-                let applicable = roundVideoApplicableAudioBitRates(sampleRate: format.sampleRate, channels: UInt32(format.channelCount))
-                audioSettings[AVEncoderBitRateKey] = roundVideoAudioBitRate(applicable: applicable)
+                audioSettings = roundVideoConvertedAudioSettings(sampleRate: format.sampleRate, channels: UInt32(format.channelCount))
             }
             if let format {
                 audioSettings[AVSampleRateKey] = format.sampleRate

@@ -15,7 +15,6 @@ import OverlayStatusController
 import PresentationDataUtils
 import UrlWhitelist
 import OpenUserGeneratedUrl
-import DebugCompanionScreen
 import DGSimpleSettings
 import DebugSettingsUI
 import MessageWidget

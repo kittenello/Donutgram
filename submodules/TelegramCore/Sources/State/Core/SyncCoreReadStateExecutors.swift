@@ -127,7 +127,7 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
 private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
 
 /// A chat's push: its local read state, read now, sent once.
-private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
     return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
         return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
     }
@@ -135,7 +135,7 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
         guard let peer else {
             return .single(.failed(error: syncCoreReadStatePeerNotStored))
         }
-        guard peerKeepsReadState(peer), let (namespace, readState) = local else {
+        guard donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) == nil, peerKeepsReadState(peer), let (namespace, readState) = local else {
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
@@ -350,7 +350,7 @@ extension AccountStateManager.Impl {
         } else {
             switch request {
             case .push:
-                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
+                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
                     self?.addUpdateGroups(groups)
                 })
             case .validate:
@@ -399,6 +399,7 @@ extension AccountStateManager.Impl {
             committedPush = false
         }
         let slot = SyncCoreReadStateSlot(key)
+        let accountPeerId = self.accountPeerId
         let chatListResetEpoch = self.chatListResetEpoch
         let signal = self.postbox.transaction { transaction -> (SyncCoreReadStateCommitResult, SyncCoreReadStateStored?) in
             if let threadId = slot.threadId {
@@ -461,7 +462,9 @@ extension AccountStateManager.Impl {
                     }
                 }
                 let localReadState = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1
-                if let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
+                if donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) != nil {
+                    donutgramResetIncomingReadStates(transaction: transaction, accountPeerId: accountPeerId, [peerId: [Namespaces.Message.Cloud: updatedReadState]])
+                } else if let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
                     resetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: kept]], pushingLocalMarksOf: [peerId], keepingValidation: false)
                 } else {
                     transaction.resetIncomingReadStates([peerId: [Namespaces.Message.Cloud: updatedReadState]])

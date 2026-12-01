@@ -51,6 +51,10 @@ def harness():
         "submodules/JoinLinkPreviewUI/Sources/JoinLinkPreviewPeerContentNode.swift",
         "submodules/WebUI/Sources/WebAppTitleView.swift",
         "submodules/WebUI/Sources/FullscreenControlsComponent.swift",
+        "submodules/ImportStickerPackUI/Sources/ImportStickerPackController.swift",
+        "submodules/TelegramUI/Components/Chat/ChatMessageForwardInfoNode/Sources/ChatMessageForwardInfoNode.swift",
+        "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageForwardInfoBadges.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowActions.swift",
         "submodules/ImportStickerPackUI/Sources/StickerPackPreviewGridItem.swift",
         "submodules/ImportStickerPackUI/Sources/ImportStickerPackControllerNode.swift",
     }

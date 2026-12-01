@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import SwiftSignalKit
 import AVFoundation
@@ -131,6 +132,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private let zeroVolumeEvents = ValuePipe<Void>()
 
     private var observers: [NSObjectProtocol] = []
+    private let recordingInputOverride = RecordingInputOverride()
 
     override public convenience init() {
         self.init(backend: SystemAudioSessionBackend(), observesSystemNotifications: true)
@@ -166,7 +168,21 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         let session = AVAudioSession.sharedInstance()
         self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil, using: { [weak self] _ in
             queue.async {
+                self?.updateRecordingInput()
                 self?.updateCurrentAudioRouteInfo()
+            }
+        }))
+        self.observers.append(NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { [weak self] _ in
+            queue.async {
+                guard let self, self.isSessionActive, let route = self.appliedRoute, route.type.isRecord else {
+                    return
+                }
+                if DGSimpleSettings.shared.forceBuiltInMicrophone {
+                    self.updateRecordingInput()
+                } else if self.recordingInputOverride.isApplied {
+                    self.recordingInputOverride.reset()
+                    self.applyRoute(route)
+                }
             }
         }))
         self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil, using: { [weak self] notification in
@@ -645,6 +661,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
         self.appliedConfiguration = configuration
         self.appliedRoute = nil
+        self.recordingInputOverride.reset()
         self.isConfigurationStale = false
 
         // Measured on iOS 27.2.1 (design doc, probe question 6): the in-place category change above
@@ -699,13 +716,24 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
     }
 
+    private func updateRecordingInput() {
+        guard self.isSessionActive, self.appliedRoute?.type.isRecord == true, DGSimpleSettings.shared.forceBuiltInMicrophone else {
+            return
+        }
+        self.recordingInputOverride.update()
+    }
+
     private func applyRoute(_ route: AppliedRoute) {
+        if !route.type.isRecord {
+            self.recordingInputOverride.reset()
+        }
         do {
             try self.backend.applyOutputMode(route.outputMode, type: route.type, isHeadsetPluggedIn: self.isHeadsetPluggedInValue)
         } catch let error {
             managedAudioSessionLog("ConcurrentManagedAudioSession route error \(error)")
         }
         self.appliedRoute = route
+        self.updateRecordingInput()
     }
 
     /// Scheduled whenever the last holder goes, as the stack does, even if this object never wrote
@@ -738,6 +766,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
 
         self.appliedConfiguration = nil
         self.appliedRoute = nil
+        self.recordingInputOverride.reset()
         self.isConfigurationStale = false
         self.releasesImmediately = false
 

@@ -78,8 +78,6 @@ public class ContactsController: ViewController {
     private let sortOrderPromise = Promise<ContactsSortOrder>()
     private let isInVoiceOver = ValuePromise<Bool>(false)
     
-    public var switchToChatsController: (() -> Void)?
-    
     public override func updateNavigationCustomData(_ data: Any?, progress: CGFloat, transition: ContainedViewLayoutTransition) {
         if self.isNodeLoaded {
             self.contactsNode.contactListNode.updateSelectedChatLocation(data as? ChatLocation, progress: progress, transition: transition)
@@ -101,8 +99,6 @@ public class ContactsController: ViewController {
         if mode == .tab {
             self.tabBarItemContextActionType = .always
         }
-        
-        self.tabBarItemContextActionType = .always
         
         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
         

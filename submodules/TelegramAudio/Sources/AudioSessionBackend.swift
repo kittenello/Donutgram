@@ -522,3 +522,50 @@ final class SystemAudioSessionBackend: AudioSessionBackend {
         return AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
     }
 }
+
+
+final class RecordingInputOverride {
+    private(set) var isApplied = false
+    var lastRequestedRoute: String?
+
+    func update() {
+        let audioSession = AVAudioSession.sharedInstance()
+        guard let input = audioSession.availableInputs?.first(where: { $0.portType == .builtInMic }) else {
+            return
+        }
+        if audioSession.preferredInput?.uid == input.uid && audioSession.currentRoute.inputs.contains(where: { $0.uid == input.uid }) {
+            self.lastRequestedRoute = nil
+            return
+        }
+
+        // setPreferredInput itself emits route changes. Do not retry the same
+        // unresolved route indefinitely if the system cannot honor this request.
+        let currentInputIds: String = audioSession.currentRoute.inputs.map { $0.uid }.joined(separator: "|")
+        let preferredInputId: String = audioSession.preferredInput?.uid ?? ""
+        let availableInputIds: String = (audioSession.availableInputs ?? []).map { $0.uid }.joined(separator: "|")
+        let route = "\(currentInputIds):\(preferredInputId):\(availableInputIds)"
+        guard self.lastRequestedRoute != route else {
+            return
+        }
+        self.lastRequestedRoute = route
+        do {
+            try audioSession.setPreferredInput(input)
+            self.isApplied = true
+        } catch {
+            managedAudioSessionLog("ManagedAudioSession device microphone error \(error)")
+        }
+    }
+
+    func reset() {
+        self.lastRequestedRoute = nil
+        guard self.isApplied else {
+            return
+        }
+        do {
+            try AVAudioSession.sharedInstance().setPreferredInput(nil)
+            self.isApplied = false
+        } catch {
+            managedAudioSessionLog("ManagedAudioSession reset device microphone error \(error)")
+        }
+    }
+}

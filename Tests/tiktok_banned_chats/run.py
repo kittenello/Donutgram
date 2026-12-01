@@ -30,8 +30,10 @@ def prepare(directory):
     holes = source("submodules/TelegramCore/Sources/State/Holes.swift")
     assert "donutgramIsPreservedBannedChat(transaction: transaction, peerId: archivedPeerId)" in holes
     # Every pinned list from the server leaves out a kept chat: reloading the chat list, a full reset, a pins sync.
-    keep_pins = "itemIds: donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: transaction.getPinnedItemIds(groupId: {}), itemIds: replacePinnedItemIds.map(PinnedItemId.peer))"
-    assert keep_pins.format("groupId") in holes and keep_pins.format(".root") in reset
+    pinned_write = source("submodules/TelegramCore/Sources/State/PinnedChatsServerWrite.swift")
+    assert "server = donutgramKeepingPinnedBannedChats(transaction:" in pinned_write
+    assert "setServerPinnedItemIds(transaction: transaction, groupId: groupId," in holes
+    assert "setServerPinnedItemIds(transaction: transaction, groupId: .root," in reset
     pins = source("submodules/TelegramCore/Sources/State/ManagedSynchronizePinnedChatsOperations.swift")
     assert "transaction.setPinnedItemIds(groupId: groupId, itemIds: donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: localItemIds, itemIds: serverItemIds))" in pins
     assert "if remoteItemIds == serverItemIds {" in pins and "for itemId in serverItemIds {" in pins and "setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)" not in pins

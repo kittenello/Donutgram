@@ -2420,9 +2420,12 @@ private final class ProfileGiftsContextImpl {
     // Set when the last load of the main list reached its end: the server count
     // it reported then, to check the loaded list against.
     private var completeGiftsCount: Int32?
-    private var unfilteredDataStateBeforeLoad: ProfileGiftsContext.State.DataState?
-    private var loadGeneration = 0
-    private var confirmedGiftUpdatesDuringLoad: [Int64: StarGift.UniqueGift] = [:]
+    private struct GiftLoad {
+        var generation = 0
+        var confirmedUpdates: [Int64: StarGift.UniqueGift] = [:]
+    }
+
+    private var giftLoads: [Bool: GiftLoad] = [:]
     
     private var filteredGifts: [ProfileGiftsContext.State.StarGift] = []
     private var filteredCount: Int32?
@@ -2626,19 +2629,18 @@ private final class ProfileGiftsContextImpl {
         guard case let .ready(true, initialNextOffset) = dataState else {
             return
         }
-        self.loadGeneration &+= 1
-        let loadGeneration = self.loadGeneration
-        self.confirmedGiftUpdatesDuringLoad.removeAll()
+        let loadGeneration = (self.giftLoads[isFiltered]?.generation ?? 0) &+ 1
+        self.giftLoads[isFiltered] = GiftLoad(generation: loadGeneration)
         if !isFiltered || isUniqueOnlyFilter || isPeerColorFilter, self.gifts.isEmpty, initialNextOffset == nil, !reload {
             self.cacheDisposable.set((self.account.postbox.transaction { transaction -> CachedProfileGifts? in
                 let cachedGifts = transaction.retrieveItemCacheEntry(id: giftsEntryId(peerId: peerId, collectionId: collectionId))?.get(CachedProfileGifts.self)
                 cachedGifts?.render(transaction: transaction)
                 return cachedGifts
             } |> deliverOn(self.queue)).start(next: { [weak self] cachedGifts in
-                guard let self, self.loadGeneration == loadGeneration, let cachedGifts else {
+                guard let self, self.giftLoads[isFiltered]?.generation == loadGeneration, let cachedGifts else {
                     return
                 }
-                let correctedGifts = self.applyingConfirmedGiftUpdates(to: cachedGifts.gifts)
+                let correctedGifts = self.applyingConfirmedGiftUpdates(to: cachedGifts.gifts, isFiltered: isFiltered)
                 if isPeerColorFilter, case .loading = self.filteredDataState {
                     let gifts = correctedGifts.filter({ gift in
                         if case let .unique(uniqueGift) = gift.gift, let _ = uniqueGift.peerColor {
@@ -2673,13 +2675,8 @@ private final class ProfileGiftsContextImpl {
         }
         
         if isFiltered {
-            if let unfilteredDataStateBeforeLoad = self.unfilteredDataStateBeforeLoad {
-                self.dataState = unfilteredDataStateBeforeLoad
-                self.unfilteredDataStateBeforeLoad = nil
-            }
             self.filteredDataState = .loading
         } else {
-            self.unfilteredDataStateBeforeLoad = self.dataState
             self.dataState = .loading
             if initialNextOffset == nil && self.isOwnProfileList {
                 self.reloadDisplayedCount()
@@ -2764,7 +2761,7 @@ private final class ProfileGiftsContextImpl {
         // main list would stay in the loading state.
         (isFiltered ? self.filteredDisposable : self.disposable).set((signal
         |> deliverOn(self.queue)).start(next: { [weak self] (receivedGifts, receivedCount, nextOffset, notificationsEnabled, succeeded) in
-            guard let self else {
+            guard let self, self.giftLoads[isFiltered]?.generation == loadGeneration else {
                 return
             }
             guard succeeded else {
@@ -2776,8 +2773,8 @@ private final class ProfileGiftsContextImpl {
                 self.pushState()
                 return
             }
-            let gifts = self.applyingConfirmedGiftUpdates(to: receivedGifts, listedOnly: filter.contains(.onTonSale))
-            self.confirmedGiftUpdatesDuringLoad.removeAll()
+            let gifts = self.applyingConfirmedGiftUpdates(to: receivedGifts, isFiltered: isFiltered, listedOnly: filter.contains(.onTonSale))
+            self.giftLoads[isFiltered]?.confirmedUpdates.removeAll()
             let count = max(0, receivedCount - Int32(receivedGifts.count - gifts.count))
             if isFiltered {
                 if initialNextOffset == nil || reload {
@@ -2788,9 +2785,8 @@ private final class ProfileGiftsContextImpl {
                 
                 let updatedCount = max(Int32(self.filteredGifts.count), count)
                 self.filteredCount = updatedCount
-                self.filteredDataState = .ready(canLoadMore: count != 0 && updatedCount > self.filteredGifts.count && nextOffset != nil, nextOffset: nextOffset)
+                self.filteredDataState = .ready(canLoadMore: count != 0 && updatedCount > self.filteredGifts.count && nextOffset != nil && nextOffset != initialNextOffset, nextOffset: nextOffset)
             } else {
-                self.unfilteredDataStateBeforeLoad = nil
                 if initialNextOffset == nil || reload {
                     self.gifts = gifts
                     self.cacheDisposable.set(self.account.postbox.transaction { transaction in
@@ -3332,10 +3328,10 @@ private final class ProfileGiftsContextImpl {
         }
     }
     
-    private func applyingConfirmedGiftUpdates(to gifts: [ProfileGiftsContext.State.StarGift], listedOnly: Bool = false) -> [ProfileGiftsContext.State.StarGift] {
-        guard !self.confirmedGiftUpdatesDuringLoad.isEmpty else { return gifts }
+    private func applyingConfirmedGiftUpdates(to gifts: [ProfileGiftsContext.State.StarGift], isFiltered: Bool, listedOnly: Bool = false) -> [ProfileGiftsContext.State.StarGift] {
+        guard let updates = self.giftLoads[isFiltered]?.confirmedUpdates, !updates.isEmpty else { return gifts }
         return gifts.compactMap { item in
-            guard case let .unique(original) = item.gift, let updated = self.confirmedGiftUpdatesDuringLoad[original.id] else { return item }
+            guard case let .unique(original) = item.gift, let updated = updates[original.id] else { return item }
             guard !listedOnly || updated.isListedOnchain else { return nil }
             return item.withGift(.unique(updated))
         }
@@ -3368,9 +3364,10 @@ private final class ProfileGiftsContextImpl {
         }
         if confirmed {
             if case .loading = self.dataState {
-                self.confirmedGiftUpdatesDuringLoad[gift.id] = gift
-            } else if case .loading = self.filteredDataState {
-                self.confirmedGiftUpdatesDuringLoad[gift.id] = gift
+                self.giftLoads[false]?.confirmedUpdates[gift.id] = gift
+            }
+            if case .loading = self.filteredDataState {
+                self.giftLoads[true]?.confirmedUpdates[gift.id] = gift
             }
             let cacheId = giftsEntryId(peerId: self.peerId, collectionId: self.collectionId)
             _ = self.account.postbox.transaction { transaction in

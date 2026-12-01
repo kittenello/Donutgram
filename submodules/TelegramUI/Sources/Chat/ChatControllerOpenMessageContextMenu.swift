@@ -640,21 +640,6 @@ extension ChatControllerImpl {
                             }
                         }
                         
-                        let mappedUpdatedReactions = updatedReactions.map { reaction -> UpdateMessageReaction in
-                            switch reaction {
-                            case let .builtin(value):
-                                return .builtin(value)
-                            case let .custom(fileId):
-                                var customFile: TelegramMediaFile?
-                                if case let .custom(customFileId, file) = chosenUpdatedReaction, fileId == customFileId {
-                                    customFile = file
-                                }
-                                return .custom(fileId: fileId, file: customFile)
-                            case .stars:
-                                return .stars
-                            }
-                        }
-                        
                         if case let .builtin(value) = chosenUpdatedReaction, mappedUpdatedReactions.contains(where: { if case .builtin(value) = $0 { return true } else { return false } }) {
                             self.chatDisplayNode.companionHandle(.reaction(value))
                         }

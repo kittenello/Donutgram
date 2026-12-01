@@ -56,7 +56,7 @@
 - use a 3–2–1 recording countdown and select the built-in microphone.
 - control whether music pauses when recording round videos, recording voice messages, or listening to voice messages.
 - send a gallery video as a round video message or convert an audio file to a voice message.
-- transcribe voice and round video messages with telegram, apple, or automatic selection.
+- transcribe voice and round video messages with telegram, apple, or automatic selection. automatic mode uses the on-device engine when enabled.
 - seek through videos by double-tapping for 5, 10, 15, or 30 seconds, and scrub through gifs with a slider.
 - pause videos, voice messages, or round videos when the app goes into the background. disable automatic playback of the next voice or round video message.
 - open a profile playlist without starting music automatically.
@@ -83,7 +83,6 @@ telegram ios bugs which was fixed in donutgram
 - frozen round video preview. quickly switching cameras or toggling flash could leave a blurred placeholder over the live feed for the rest of the recording.
 - missing cancel button during round video recording. a quick swipe to lock recording could leave the button transparent. locking now resets the gesture offset.
 - gray bottom section after sharing a profile photo. cached jpeg bytes could be decoded using scan boundaries from a different encoding. photo cache reuse and decoding now account for that mismatch.
-- misplaced profile status and rating when the name was blank. header layout was skipped when the name had no size. status and rating now retain their positions.
 - removing music from your profile. the player could close while other tracks remained. it now checks the current playlist before dismissing.
 - stars balance refresh after selling a gift. the refresh used a fixed delay. it now follows request completion, and navigation waits for the gift sheet to close.
 - wallet history. loading and request failures could look like empty history, and an old error could persist after success. the wallet now distinguishes those states and offers a retry.

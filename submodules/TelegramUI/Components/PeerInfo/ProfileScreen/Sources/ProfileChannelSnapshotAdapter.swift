@@ -47,7 +47,7 @@ extension ProfileSnapshot {
         }
         // Premium is never a channel's mark (`PeerInfoHeaderNode.swift:710-733`).
         let badges = profileBadges(
-            isVerified: peer.isVerified,
+            isVerified: peer.donutgramDisplayIsVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
             emojiStatusFileId: emojiStatusFileId,

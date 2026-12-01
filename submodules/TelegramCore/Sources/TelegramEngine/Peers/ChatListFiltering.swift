@@ -1790,7 +1790,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                         let serverFilters = remoteFilters.map { remoteFilter in
                             return remoteFilter.withLocalOnlyPeers(from: currentFilters.first(where: { $0.id == remoteFilter.id }))
                         }
-                        state.filters = chatListFiltersMergedOntoCurrent(current: currentFilters, read: localFilters, merged: serverFilters)
+                        state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(currentFilters), read: localFilters, merged: serverFilters)
                         if localPresentation {
                             state.filters = state.donutgramApplyingLocalColors(state.filters)
                         }
@@ -1965,7 +1965,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             }
             
             let updateTagsEnabled: Signal<Never, NoError>
-            let tagsNeeded = localDisplayTags != remoteTagsEnabled
+            let tagsNeeded = settings.donutgramLocalDisplayTags == nil && localDisplayTags != remoteTagsEnabled
             if tagsNeeded {
                 updateTagsEnabled = requestRetryingTransientErrors(network.request(Api.functions.messages.toggleDialogFilterTags(enabled: localDisplayTags ? .boolTrue : .boolFalse)), once: once, logTag: "SynchronizeChatListFilters", describe: { "messages.toggleDialogFilterTags" })
                 |> ignoreValues
@@ -1988,7 +1988,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             // after this write leaves the two agreeing: the base alone moved made a folder made elsewhere read as
             // deleted here, and one deleted elsewhere as made here, by the next sync.
             let storeAtAnswer = storeAnswered({ state in
-                state.filters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
+                state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)
                 var base = state.remoteFilters ?? []
                 for remoteFilter in remoteFilters {
                     guard let merged = mergedFilters.first(where: { $0.id == remoteFilter.id }), remoteFilter.withLocalOnlyPeers(from: merged) == merged else {
@@ -2034,7 +2034,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                 postbox.transaction { transaction -> Void in
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
-                        state.filters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
+                        state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)
                         if localPresentation {
                             state.filters = state.donutgramApplyingLocalColors(state.filters)
                         }
@@ -2047,11 +2047,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                             succeededUpdates: succeededUpdates.with { $0 },
                             reordered: !reorderNeeded || reorderSucceeded.with { $0 }
                         )
-                        if !tagsNeeded || tagsSucceeded.with({ $0 }) {
-                            state.remoteDisplayTags = state.displayTags
-                        } else {
-                            state.remoteDisplayTags = remoteTagsEnabled
-                        }
+                        state.remoteDisplayTags = tagsNeeded && tagsSucceeded.with({ $0 }) ? localDisplayTags : remoteTagsEnabled
                         return state
                     })
                 }

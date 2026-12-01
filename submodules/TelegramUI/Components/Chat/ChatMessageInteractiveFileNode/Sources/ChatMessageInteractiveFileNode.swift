@@ -446,7 +446,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     /// Whether the server's transcription may be used now: Premium and group boosts always; without them the free
     /// trial, else nothing. When it may not, this shows why (the cooldown note, or the Premium offer) and answers false.
     private func serverTranscriptionAllowed() -> Bool {
-        guard let arguments = self.arguments, let context = self.context else {
+        guard let arguments = self.arguments, let context = self.context, arguments.message.id.peerId.namespace != Namespaces.Peer.SecretChat else {
             return false
         }
         if arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
@@ -490,7 +490,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     }
 
     private func transcribe() {
-        guard self.arguments != nil, let context = self.context, let message = self.message else {
+        guard let arguments = self.arguments, let context = self.context, let message = self.message, LocalMessageTranscription.isTranscribable(message.id) else {
             return
         }
         
@@ -570,61 +570,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             strongSelf.requestUpdateLayout(true)
                         }
                     })
-                } else if context.sharedContext.immediateExperimentalUISettings.localTranscription {
-                    let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
-                    
-                    let signal: Signal<LocallyTranscribedAudio?, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: message.id))
-                    |> mapToSignal { message -> Signal<String?, NoError> in
-                        guard let message = message else {
-                            return .single(nil)
-                        }
-                        guard let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile else {
-                            return .single(nil)
-                        }
-                        return context.engine.resources.data(id: EngineMediaResource.Id(file.resource.id))
-                        |> take(1)
-                        |> mapToSignal { data -> Signal<String?, NoError> in
-                            if !data.isComplete {
-                                return .single(nil)
-                            }
-                            return .single(data.path)
-                        }
-                    }
-                    |> mapToSignal { result -> Signal<String?, NoError> in
-                        guard let result = result else {
-                            return .single(nil)
-                        }
-                        return convertOpusToAAC(sourcePath: result, allocateTempFile: {
-                            return EngineTempBox.shared.tempFile(fileName: "audio.m4a").path
-                        })
-                    }
-                    |> mapToSignal { result -> Signal<LocallyTranscribedAudio?, NoError> in
-                        guard let result = result else {
-                            return .single(nil)
-                        }
-                        return transcribeAudio(path: result, appLocale: appLocale)
-                    }
-                    
-                    self.transcribeDisposable = (signal
-                    |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-                        guard let strongSelf = self, let arguments = strongSelf.arguments else {
-                            return
-                        }
-                        
-                        if let result = result {
-                            let _ = arguments.context.engine.messages.storeLocallyTranscribedAudio(messageId: arguments.message.id, text: result.text, isFinal: result.isFinal, error: nil).startStandalone()
-                        } else {
-                            strongSelf.audioTranscriptionState = .collapsed
-                            strongSelf.requestUpdateLayout(true)
-                        }
-                    }, completed: { [weak self] in
-                        guard let strongSelf = self else {
-                            return
-                        }
-                        strongSelf.transcribeDisposable?.dispose()
-                        strongSelf.transcribeDisposable = nil
-                    })
-                } else {
+                } else if DGSimpleSettings.shared.transcriptionBackend != .telegram && context.sharedContext.immediateExperimentalUISettings.localTranscription {
+                    self.startLocalTranscription()
+                } else if message.id.peerId.namespace != Namespaces.Peer.SecretChat {
                     LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
                     self.transcribeDisposable = (context.engine.messages.transcribeAudio(messageId: message.id)
                     |> deliverOnMainQueue).startStrict(next: { [weak self] result in
@@ -992,7 +940,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 var updatedAudioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState?
                 
                 let premiumConfiguration = PremiumConfiguration.with(appConfiguration: arguments.context.currentAppConfiguration.with { $0 })
-                let useAppleTranscription = DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeVoice(associatedData: arguments.associatedData, incoming: arguments.incoming, audioDuration: audioDuration, premiumConfiguration: premiumConfiguration))
+                let useNativeTranscription = (DGSimpleSettings.shared.transcriptionBackend == .auto || arguments.message.id.peerId.namespace == Namespaces.Peer.SecretChat) && LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId)
+                let useAppleTranscription = !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeVoice(associatedData: arguments.associatedData, incoming: arguments.incoming, audioDuration: audioDuration, premiumConfiguration: premiumConfiguration))
                 
                 var displayTranscribe = false
                 if Namespaces.Message.allNonRegular.contains(arguments.message.id.namespace) {
@@ -1039,7 +988,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 
                 let currentTime = Int32(Date().timeIntervalSince1970)
-                if !useAppleTranscription, !isLocalTranscriptionRunning, LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                if transcribedText == nil, !useNativeTranscription, !useAppleTranscription, !isLocalTranscriptionRunning, let cooldown = arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, cooldown > currentTime {
                     updatedAudioTranscriptionState = .locked
                 } else if case .locked = audioTranscriptionState {
                     // The lock is stored on the node: drop it once it no longer applies (another service, the cooldown ended or a transcript arrived).

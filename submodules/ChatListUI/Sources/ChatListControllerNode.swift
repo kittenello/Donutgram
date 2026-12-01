@@ -568,16 +568,15 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
             guard let self else {
                 return []
             }
-            // Where this list is a tab and the tab bar takes swipes (compact, the horizontal bar), the swipe away from the
-            // other folders at the first and the last one is the tab bar's, between tabs (`tabBarSwipeAllowedDirections`),
-            // and so is every swipe without folders: the story camera's swipe gives way to it (with the rightward
-            // direction gone at the first folder, `panGesture` never opens the camera). Anywhere else, as before.
             if let tabBarController = self.controller?.parent as? TabBarController, tabBarController.takesSwipesBetweenTabs {
-                guard self.availableFilters.count > 1, self.canBeginHorizontalSwipe else {
+                guard self.canBeginHorizontalSwipe else {
                     return []
                 }
+                if self.availableFilters.count <= 1 {
+                    return self.canSwipeToStoryCamera ? [.rightEdge] : []
+                }
                 var directions: InteractiveTransitionGestureRecognizerDirections = [.leftCenter, .rightCenter]
-                if self.availableFilters.first?.id == self.selectedId {
+                if self.availableFilters.first?.id == self.selectedId && !self.canSwipeToStoryCamera {
                     directions.remove(.rightCenter)
                 }
                 if self.availableFilters.last?.id == self.selectedId {
@@ -585,7 +584,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                 }
                 return directions
             }
-            guard self.availableFilters.count > 1 || (self.controller?.isStoryPostingAvailable == true && !DGSimpleSettings.shared.disableStoryCameraSwipe && !(self.context.sharedContext.callManager?.hasActiveCall ?? false)) else {
+            guard self.availableFilters.count > 1 || self.canSwipeToStoryCamera else {
                 return []
             }
             guard case .chatList(.root) = self.location else {
@@ -662,19 +661,23 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         return true
     }
     
-    /// The directions the folder pager leaves to the tab bar's swipe between tabs: both without folders, the finger
-    /// moving right (`.rightCenter`) at the first folder and moving left (`.leftCenter`) at the last one. At the last
-    /// folder a free account may switch to, with locked ones after it, the swipe left stays the pager's: it shows the
-    /// folders limit.
+    private var canSwipeToStoryCamera: Bool {
+        return self.validLayout?.0.metrics.widthClass == .compact
+            && self.availableFilters.first?.id == self.selectedId
+            && self.controller?.isStoryPostingAvailable == true
+            && !DGSimpleSettings.shared.disableStoryCameraSwipe
+            && !(self.context.sharedContext.callManager?.hasActiveCall ?? false)
+    }
+
     var tabBarSwipeAllowedDirections: InteractiveTransitionGestureRecognizerDirections {
         if !self.transitionFraction.isZero || self.isSwitchingCurrentItemFilterByDragging || !self.canBeginHorizontalSwipe {
             return []
         }
         if self.availableFilters.count <= 1 {
-            return [.leftCenter, .rightCenter]
+            return self.canSwipeToStoryCamera ? [.leftCenter] : [.leftCenter, .rightCenter]
         }
         var directions: InteractiveTransitionGestureRecognizerDirections = []
-        if self.availableFilters.first?.id == self.selectedId {
+        if self.availableFilters.first?.id == self.selectedId && !self.canSwipeToStoryCamera {
             directions.insert(.rightCenter)
         }
         if self.availableFilters.last?.id == self.selectedId {
@@ -687,12 +690,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         let filtersLimit = self.filtersLimit.flatMap({ $0 + 1 }) ?? Int32(self.availableFilters.count)
         let maxFilterIndex = min(Int(filtersLimit), self.availableFilters.count) - 1
 
-        let canOpenStoryCamera = self.validLayout?.0.metrics.widthClass == .compact
-            && self.availableFilters.first?.id == self.selectedId
-            && !recognizer.currentAllowedDirections.intersection(.right).isEmpty
-            && self.controller?.isStoryPostingAvailable == true
-            && !DGSimpleSettings.shared.disableStoryCameraSwipe
-            && !(self.context.sharedContext.callManager?.hasActiveCall ?? false)
+        let canOpenStoryCamera = self.canSwipeToStoryCamera && !recognizer.currentAllowedDirections.intersection(.right).isEmpty
         let hasLiveStream = canOpenStoryCamera && self.controller?.chatListHeaderView()?.storyPeerListView()?.isLiveStreaming == true
         
         switch recognizer.state {

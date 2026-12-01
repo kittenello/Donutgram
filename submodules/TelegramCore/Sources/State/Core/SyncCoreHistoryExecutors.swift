@@ -294,6 +294,10 @@ extension AccountStateManager.Impl {
                 let storedTopId = transaction.getTopPeerMessageId(peerId: hole.peerId, namespace: hole.namespace)?.id ?? 0
                 let invalidatedPts = (transaction.getPeerChatState(hole.peerId) as? ChannelState)?.invalidatedPts
                 let newestAtSend = historyFillSpaceProvenTop(transaction: transaction, peerId: hole.peerId, threadId: hole.threadId, namespace: hole.namespace, space: viewEntry.space)
+                if donutgramIsPreservedBannedChat(transaction: transaction, peerId: hole.peerId) {
+                    transaction.removeHole(peerId: hole.peerId, threadId: hole.threadId, namespace: hole.namespace, space: viewEntry.space, range: 1 ... (Int32.max - 1))
+                    return (source, nil, nil, holeSequence, storedTopId, invalidatedPts, newestAtSend)
+                }
                 guard let peer = transaction.getPeer(hole.peerId) else {
                     return (source, nil, nil, holeSequence, storedTopId, invalidatedPts, newestAtSend)
                 }

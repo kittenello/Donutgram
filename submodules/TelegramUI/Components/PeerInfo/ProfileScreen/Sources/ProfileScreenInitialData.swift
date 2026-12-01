@@ -102,7 +102,7 @@ final class ProfileScreenInitialData {
                 fileIds.append(fileId)
             }
         }
-        if let fileId = peer.verificationIconFileId {
+        if let fileId = peer.donutgramDisplayVerificationIconFileId {
             fileIds.append(fileId)
         }
         return fileIds

@@ -92,7 +92,7 @@ extension ProfileSnapshot {
 
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         let badges = profileBadges(
-            isVerified: peer.isVerified,
+            isVerified: peer.donutgramDisplayIsVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
             emojiStatusFileId: emojiStatusFileId,

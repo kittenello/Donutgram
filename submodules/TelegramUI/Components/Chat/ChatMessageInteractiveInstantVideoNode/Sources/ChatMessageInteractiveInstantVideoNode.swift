@@ -682,10 +682,11 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             }
             
             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: item.context.currentAppConfiguration.with { $0 })
-            let useAppleTranscription = DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeInstantVideo(associatedData: item.associatedData, incoming: incoming, premiumConfiguration: premiumConfiguration))
+            let useNativeTranscription = (DGSimpleSettings.shared.transcriptionBackend == .auto || item.message.id.peerId.namespace == Namespaces.Peer.SecretChat) && LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId)
+            let useAppleTranscription = !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeInstantVideo(associatedData: item.associatedData, incoming: incoming, premiumConfiguration: premiumConfiguration))
             
             let currentTime = Int32(Date().timeIntervalSince1970)
-            if !useAppleTranscription, !isLocalTranscriptionRunning, LocalMessageTranscription.isLockedByTrialCooldown(context: item.context, message: EngineMessage(item.message), hasText: transcribedText != nil, cooldownUntil: item.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+            if transcribedText == nil, !useNativeTranscription, !useAppleTranscription, !isLocalTranscriptionRunning, let cooldown = item.associatedData.audioTranscriptionTrial.cooldownUntilTime, cooldown > currentTime {
                 updatedAudioTranscriptionState = .locked
             } else if case .locked = audioTranscriptionState {
                 // The lock is stored on the node: drop it once it no longer applies (another service, the cooldown ended or a transcript arrived).
@@ -1925,7 +1926,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     /// Whether the server's transcription may be used now: Premium and group boosts always; without them the free
     /// trial, else nothing. When it may not, this shows why (the cooldown note, or the Premium offer) and answers false.
     private func serverTranscriptionAllowed() -> Bool {
-        guard let item = self.item else {
+        guard let item = self.item, item.message.id.peerId.namespace != Namespaces.Peer.SecretChat else {
             return false
         }
         if item.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
@@ -2052,7 +2053,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                             strongSelf.requestUpdateLayout(true)
                         }
                     })
-                } else {
+                } else if item.message.id.peerId.namespace != Namespaces.Peer.SecretChat {
                     LocalMessageTranscription.forgetOnDevice(context: item.context, messageId: item.message.id)
                     self.transcribeDisposable = (item.context.engine.messages.transcribeAudio(messageId: item.message.id)
                     |> deliverOnMainQueue).startStrict(next: { [weak self] result in

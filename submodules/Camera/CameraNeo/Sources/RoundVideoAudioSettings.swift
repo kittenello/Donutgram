@@ -119,3 +119,10 @@ func roundVideoAudioSettings(
     }
     return nil
 }
+
+func roundVideoConvertedAudioSettings(sampleRate: Double, channels: UInt32) -> [String: Any] {
+    var settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC]
+    let applicable = roundVideoApplicableAudioBitRates(sampleRate: sampleRate, channels: channels)
+    settings[AVEncoderBitRateKey] = roundVideoAudioBitRate(applicable: applicable)
+    return settings
+}

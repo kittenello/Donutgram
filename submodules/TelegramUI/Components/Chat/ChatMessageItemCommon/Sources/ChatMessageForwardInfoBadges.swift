@@ -26,7 +26,7 @@ public enum ChatMessageForwardInfoBadges {
         guard let peer, hasNameLine else {
             return Content(verificationIconFileId: nil, isVerified: false)
         }
-        return Content(verificationIconFileId: peer.verificationIconFileId, isVerified: peer.isVerified && !peer.isScam && !peer.isFake)
+        return Content(verificationIconFileId: peer.donutgramDisplayVerificationIconFileId, isVerified: peer.donutgramDisplayIsVerified && !peer.isScam && !peer.isFake)
     }
 
     /// What the third-party icon takes from the name's line, before the name.

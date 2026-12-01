@@ -1342,7 +1342,7 @@ private func syncCoreHistoryValidationBatches(view: MessageHistoryView, location
             if let tag, !entry.message.tags.contains(tag) {
                 continue
             }
-            posts.append((entry.message.id, historyState.isMessageValid(entry.message)))
+            posts.append((entry.message.id, entry.message.localTags.contains(.donutgramDeleted) || historyState.isMessageValid(entry.message)))
         }
     }
     let toValidate = Set(posts.filter { !$0.isValid }.map { $0.id })
@@ -1460,7 +1460,7 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
             continue
         }
         guard let previousMessage = previous[id] ?? transaction.getMessage(id) else {
-            let _ = transaction.addMessages([message], location: .Random)
+            let _ = transaction.addMessages(donutgramPreservingLocalState(transaction: transaction, messages: [message]), location: .Random)
             continue
         }
         var updatedTimestamp = message.timestamp
@@ -1478,12 +1478,15 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
             }
         }
         transaction.updateMessage(id, update: { currentMessage in
+            if currentMessage.localTags.contains(.donutgramDeleted) {
+                return .skip
+            }
             if updatedTimestamp != timestamp {
                 var updatedLocalTags = message.localTags
                 if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                     updatedLocalTags.insert(.OutgoingLiveLocation)
                 }
-                return .update(message.withUpdatedLocalTags(updatedLocalTags))
+                return .update(donutgramPreservingLocalState(transaction: transaction, previous: currentMessage, updated: message.withUpdatedLocalTags(updatedLocalTags)))
             }
             var storeForwardInfo: StoreMessageForwardInfo?
             if let forwardInfo = currentMessage.forwardInfo {
@@ -1700,6 +1703,9 @@ extension AccountStateManager.Impl {
         }
         let range = first.id ... last.id
         let signal = postbox.transaction { transaction -> SyncCoreHistoryCommitResult in
+            if donutgramIsPreservedBannedChat(transaction: transaction, peerId: peerId) {
+                return .guarded
+            }
             if syncCoreHistoryGapEpoch(peerId: peerId, resets: resets, gaps: gaps) != box.gapEpoch || transaction.holeAdded(peerId: peerId, namespace: Namespaces.Message.Cloud, intersecting: range, since: box.holeSequence) {
                 return .raced
             }
@@ -1729,6 +1735,9 @@ extension AccountStateManager.Impl {
                 }
             }
             for id in box.absent where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
+                if transaction.getMessage(id)?.localTags.contains(.donutgramDeleted) == true || donutgramPreserveDeletedMessage(transaction: transaction, messageId: id) {
+                    continue
+                }
                 // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
                 _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
                 Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
