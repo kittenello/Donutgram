@@ -479,6 +479,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
     let previewFrame: CGRect
     let safeInsets: UIEdgeInsets
     let layoutHeight: CGFloat
+    let chatPaneMinX: CGFloat?
     let isPreviewing: Bool
     let isMuted: Bool
     let totalDuration: Double
@@ -497,6 +498,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         previewFrame: CGRect,
         safeInsets: UIEdgeInsets,
         layoutHeight: CGFloat,
+        chatPaneMinX: CGFloat?,
         isPreviewing: Bool,
         isMuted: Bool,
         totalDuration: Double,
@@ -514,6 +516,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         self.previewFrame = previewFrame
         self.safeInsets = safeInsets
         self.layoutHeight = layoutHeight
+        self.chatPaneMinX = chatPaneMinX
         self.isPreviewing = isPreviewing
         self.isMuted = isMuted
         self.totalDuration = totalDuration
@@ -537,6 +540,9 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             return false
         }
         if lhs.layoutHeight != rhs.layoutHeight {
+            return false
+        }
+        if lhs.chatPaneMinX != rhs.chatPaneMinX {
             return false
         }
         if lhs.cameraState != rhs.cameraState {
@@ -601,6 +607,11 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         private let getController: () -> VideoMessageCameraScreen?
         
         private var resultDisposable = MetaDisposable()
+        
+        private var recordingSegmentDuration: Double = 0.0
+        private var recordingSegmentId = 0
+        private var recordingStartWatchdog: VideoMessageRecordingStartWatchdog?
+        private var recordingStartWatchdogTimer: SwiftSignalKit.Timer?
                 
         var cameraState: CameraState?
         
@@ -656,6 +667,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         
         deinit {
             self.resultDisposable.dispose()
+            self.recordingStartWatchdogTimer?.invalidate()
         }
         
         func toggleViewOnce() {
@@ -793,19 +805,31 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         
             controller.updatePreviewState({ _ in return nil }, transition: .spring(duration: 0.4))
             
+            controller.isAwaitingFirstRecordedFrame = true
+            self.startRecordingStartWatchdog(isResumedSegment: !controller.node.results.isEmpty)
+            self.recordingSegmentId += 1
+            let recordingSegmentId = self.recordingSegmentId
             controller.node.withReadyCamera(isFirstTime: !controller.node.cameraIsActive) { [weak self] in
                 Queue.mainQueue().after(0.15) {
-                    guard let self, let controller = self.getController(), !controller.isDismissed, controller.recordingStartGeneration == generation else {
+                    // A segment that ended before its preview was ready must not start a recorder in a later one.
+                    guard let self, self.recordingSegmentId == recordingSegmentId, let controller = self.getController(), !controller.isDismissed, controller.recordingStartGeneration == generation else {
                         return
                     }
-                    guard controller.cameraState.recording != .none else { return }
+                    if case .none = controller.cameraState.recording {
+                        return
+                    }
                     if controller.recordingStartTime == nil {
                         controller.recordingStartTime = CACurrentMediaTime()
                     }
+                    self.recordingStartWatchdog?.recorderRequested(timestamp: CACurrentMediaTime())
                     self.resultDisposable.set((camera.startRecording()
                     |> deliverOnMainQueue).startStrict(next: { [weak self] recordingData in
                         let duration = initialDuration + recordingData.duration
+                        self?.recordingSegmentDuration = recordingData.duration
                         if let self, let controller = self.getController() {
+                            if recordingData.duration > 0.0 {
+                                controller.isAwaitingFirstRecordedFrame = false
+                            }
                             controller.updateCameraState({ $0.updatedDuration(duration) }, transition: .easeInOut(duration: 0.1))
                             if isFirstRecording {
                                 controller.node.setupLiveUpload(filePath: recordingData.filePath)
@@ -815,7 +839,9 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                             }
                         }
                     }, error: { [weak self] _ in
+                        self?.stopRecordingStartWatchdog()
                         if let self, let controller = self.getController() {
+                            controller.isAwaitingFirstRecordedFrame = false
                             controller.completion(nil, nil, nil, nil)
                         }
                     }))
@@ -841,20 +867,32 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             }
             controller.lastActionTimestamp = currentTimestamp
             
-            self.resultDisposable.set((camera.stopRecording()
-            |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-                if let self, let controller = self.getController(), case let .finished(mainResult, _, duration, _, _) = result {
-                    self.completion.invoke(
-                        .video(VideoMessageCameraScreen.CaptureResult.Video(
-                            videoPath: mainResult.path,
-                            dimensions: PixelDimensions(mainResult.dimensions),
-                            duration: duration,
-                            thumbnail: mainResult.thumbnail
-                        ))
-                    )
-                    controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
-                }
-            }))
+            self.stopRecordingStartWatchdog()
+            if controller.isAwaitingFirstRecordedFrame {
+                // The segment recorded nothing, and its recorder would deliver no result to wait for (#256). (Up to the
+                // first duration report it may have written a few frames: under half a second, too short to send.)
+                Logger.shared.log("VideoMessageCamera", "stopping a segment that recorded nothing")
+                controller.isAwaitingFirstRecordedFrame = false
+                self.resultDisposable.set(nil)
+                camera.stopRecording().startStandalone().dispose()
+                controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+                controller.node.restoreRecordedSegments()
+            } else {
+                self.resultDisposable.set((camera.stopRecording()
+                |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+                    if let self, let controller = self.getController(), case let .finished(mainResult, _, duration, _, _) = result {
+                        self.completion.invoke(
+                            .video(VideoMessageCameraScreen.CaptureResult.Video(
+                                videoPath: mainResult.path,
+                                dimensions: PixelDimensions(mainResult.dimensions),
+                                duration: duration,
+                                thumbnail: mainResult.thumbnail
+                            ))
+                        )
+                        controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+                    }
+                }))
+            }
             
             if let initialBrightness = self.initialBrightness {
                 self.initialBrightness = nil
@@ -872,10 +910,61 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         
         func cancelVideoRecording() {
             self.getController()?.cancelRecordingCountdown()
+            self.stopRecordingStartWatchdog()
             if let initialBrightness = self.initialBrightness {
                 self.initialBrightness = nil
                 self.brightnessArguments = (CACurrentMediaTime(), 0.2, mainWindowScreen.brightness, initialBrightness)
                 self.animateBrightnessChange()
+            }
+        }
+        
+        /// The recorders write nothing until the microphone delivers, so a silent microphone left the camera
+        /// previewing with the timer at 0:00 for good (#256). See `VideoMessageRecordingStartWatchdog`.
+        private func startRecordingStartWatchdog(isResumedSegment: Bool) {
+            self.recordingStartWatchdogTimer?.invalidate()
+            self.recordingSegmentDuration = 0.0
+            self.recordingStartWatchdog = VideoMessageRecordingStartWatchdog(startTimestamp: CACurrentMediaTime(), isResumedSegment: isResumedSegment)
+            
+            let timer = SwiftSignalKit.Timer(timeout: 0.25, repeat: true, completion: { [weak self] in
+                self?.checkRecordingStart()
+            }, queue: Queue.mainQueue())
+            self.recordingStartWatchdogTimer = timer
+            timer.start()
+        }
+        
+        private func stopRecordingStartWatchdog() {
+            self.recordingStartWatchdogTimer?.invalidate()
+            self.recordingStartWatchdogTimer = nil
+            self.recordingStartWatchdog = nil
+        }
+        
+        private func checkRecordingStart() {
+            guard var watchdog = self.recordingStartWatchdog, let controller = self.getController() else {
+                self.stopRecordingStartWatchdog()
+                return
+            }
+            let timestamp = CACurrentMediaTime()
+            let action = watchdog.update(timestamp: timestamp, duration: self.recordingSegmentDuration)
+            self.recordingStartWatchdog = watchdog
+            if watchdog.isFinished {
+                self.stopRecordingStartWatchdog()
+            }
+            
+            let elapsed = String(format: "%.2f", timestamp - watchdog.startTimestamp)
+            let stage = watchdog.recorderRequestTimestamp.flatMap { String(format: "recorder requested %.2fs ago", timestamp - $0) } ?? "recorder not requested (no camera preview)"
+            switch action {
+            case .none:
+                break
+            case .reacquireAudioSession:
+                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): no microphone samples? reacquiring the audio session")
+                controller.reacquireAudioSession()
+            case .giveUp:
+                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): giving the recording up")
+                controller.completion(nil, nil, nil, nil)
+            case .stopWatching:
+                // The chat's pause, as at the length limit: the segment ends without a result, back to the earlier ones.
+                Logger.shared.log("VideoMessageCamera", "nothing recorded \(elapsed)s after the press, \(stage): back to the segments recorded before the pause")
+                controller.onStop()
             }
         }
         
@@ -1009,13 +1098,24 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                     transition: context.transition
                 )
                 
+                // iPhone Duo's unfolded screen is regular-width too, but it is a phone with a flash.
+                var showFlash = !environment.metrics.isTablet
+                if case .iPhoneDuo = environment.deviceMetrics {
+                    showFlash = true
+                }
+                
+                // On iPhone Duo's unfolded landscape, beside the chat list, the buttons keep to the chat's pane.
+                let leadingControlsWidth = sideInset + flipButton.size.width + (showFlash ? 11.0 + 40.0 : 0.0)
+                let leadingInset = videoMessageCameraLeadingControlInset(deviceMetrics: environment.deviceMetrics, isRegularWidth: environment.metrics.isTablet, chatPaneMinX: component.chatPaneMinX, minY: availableSize.height - 8.0 - flipButton.size.height, maxY: availableSize.height - 8.0, containerWidth: availableSize.width, containerHeight: component.layoutHeight, safeInsets: component.safeInsets, reservedCorners: environment.reservedCorners, previewFrame: component.previewFrame, controlsWidth: leadingControlsWidth)
+                let flipFrame = videoMessageCameraLeadingControlFrames(containerHeight: availableSize.height, leadingInset: leadingInset, sideInset: sideInset, flipSize: flipButton.size, flashSize: flipButton.size).flip
+                
                 context.add(flipButtonBackground
-                    .position(CGPoint(x: flipButton.size.width / 2.0 + sideInset, y: availableSize.height - flipButton.size.height / 2.0 - 8.0))
+                    .position(flipFrame.center)
                     .appear(.default(scale: true, alpha: true))
                     .disappear(.default(scale: true, alpha: true))
                 )
                 context.add(flipButton
-                    .position(CGPoint(x: flipButton.size.width / 2.0 + sideInset, y: availableSize.height - flipButton.size.height / 2.0 - 8.0))
+                    .position(flipFrame.center)
                     .appear(.default(scale: true, alpha: true))
                     .disappear(.default(scale: true, alpha: true))
                 )
@@ -1058,7 +1158,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                     )
                 }
                 
-                if !environment.metrics.isTablet {
+                if showFlash {
                     let flashButton = flashButton.update(
                         component: CameraButton(
                             content: flashContentComponent,
@@ -1088,14 +1188,16 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                         transition: .immediate
                     )
                     
+                    let flashFrame = videoMessageCameraLeadingControlFrames(containerHeight: availableSize.height, leadingInset: leadingInset, sideInset: sideInset, flipSize: flipButton.size, flashSize: flashButton.size).flash
+                    
                     context.add(flashButtonBackground
-                        .position(CGPoint(x: flipButton.size.width + sideInset + flashButton.size.width / 2.0 + 11.0, y: availableSize.height - flashButton.size.height / 2.0 - 8.0))
+                        .position(flashFrame.center)
                         .appear(.default(scale: true, alpha: true))
                         .disappear(.default(scale: true, alpha: true))
                     )
                     
                     context.add(flashButton
-                        .position(CGPoint(x: flipButton.size.width + sideInset + flashButton.size.width / 2.0 + 11.0, y: availableSize.height - flashButton.size.height / 2.0 - 8.0))
+                        .position(flashFrame.center)
                         .appear(.default(scale: true, alpha: true))
                         .disappear(.default(scale: true, alpha: true))
                     )
@@ -2009,6 +2111,28 @@ public class VideoMessageCameraScreen: ViewController {
             }
         }
         
+        /// A segment that recorded nothing ends without a result (#256): the screen goes back to the segments recorded
+        /// before it, and a send or the chat's pause takes those. With none it closes, as a recording too short to send does.
+        func restoreRecordedSegments() {
+            guard let controller = self.controller else {
+                return
+            }
+            controller.waitingForNextResult = false
+            self.transitioningToPreview = false
+            if self.results.isEmpty {
+                controller.completion(nil, nil, nil, nil)
+                return
+            }
+            
+            self.pauseCameraCapture()
+            if !controller.isSendingImmediately {
+                let composition = composition(with: self.results)
+                controller.updatePreviewState({ _ in
+                    return PreviewState(composition: composition, trimRange: nil, isMuted: true)
+                }, transition: .spring(duration: 0.4))
+            }
+        }
+        
         private func debugSaveResult(path: String) {
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else {
                 return
@@ -2279,11 +2403,11 @@ public class VideoMessageCameraScreen: ViewController {
             let previewBandInsets: (left: CGFloat, right: CGFloat) = layout.safeInsets.left != layout.safeInsets.right ? (layout.safeInsets.left, layout.safeInsets.right) : (0.0, 0.0)
             let previewBandWidth = layout.size.width - previewBandInsets.left - previewBandInsets.right
             let previewSide = min(369.0, previewBandWidth - 24.0)
-            var previewFrame: CGRect
+            let previewFrame: CGRect
             if layout.metrics.isTablet {
                 // Use the scene this view actually lives in; `connectedScenes` is unordered and a
-                // tablet can have several window scenes.
-                let statusBarOrientation = self.containerView.window?.windowScene?.interfaceOrientation ?? .portrait
+                // tablet can have several window scenes. The first layout comes before the view is in a window.
+                let statusBarOrientation = videoMessageCameraInterfaceOrientation(windowScene: self.containerView.window?.windowScene?.interfaceOrientation, layout: layout.metrics.orientation)
                 
                 // The side the circle sits at keeps that side's strip inset too (iPhone Duo's unfolded screen in landscape).
                 if statusBarOrientation == .landscapeLeft {
@@ -2294,11 +2418,8 @@ public class VideoMessageCameraScreen: ViewController {
                     previewFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((layout.size.width - previewSide) / 2.0), y: max(layout.statusBarHeight ?? 0.0 + 24.0, availableHeight * 0.2 - previewSide / 2.0)), size: CGSize(width: previewSide, height: previewSide))
                 }
             } else {
-                previewFrame = CGRect(origin: CGPoint(x: previewBandInsets.left + floorToScreenPixels((previewBandWidth - previewSide) / 2.0), y: max(layout.statusBarHeight ?? 0.0 + 24.0, availableHeight * 0.4 - previewSide / 2.0)), size: CGSize(width: previewSide, height: previewSide))
                 // iPhone Duo: the folded screen is too short for the phone placement above a keyboard.
-                if layout.reservedCorners != .none {
-                    previewFrame = videoMessageCameraPreviewFrameAbovePanel(frame: previewFrame, bandMinX: previewBandInsets.left, bandMaxX: layout.size.width - previewBandInsets.right, topY: max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top) + 12.0, panelTop: backgroundFrame.maxY)
-                }
+                previewFrame = videoMessageCameraPhonePreviewFrame(size: layout.size, safeInsets: layout.safeInsets, statusBarHeight: layout.statusBarHeight, inputHeight: layout.inputHeight ?? 0.0, panelTop: backgroundFrame.maxY, fitsAbovePanel: videoMessageCameraPreviewFitsAbovePanel(deviceMetrics: layout.deviceMetrics, reservedCorners: layout.reservedCorners))
             }
             if !self.animatingIn {
                 transition.setFrame(view: self.previewContainerView, frame: previewFrame)
@@ -2345,6 +2466,12 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewSnapshotView?.center = previewBounds.center
             self.loadingView.update(size: previewBounds.size, transition: .immediate)
             
+            // Where the chat sits: beside the chat list on iPhone Duo's unfolded landscape (nil elsewhere, unused there).
+            var chatPaneMinX: CGFloat?
+            if videoMessageCameraLeadingButtonsKeepToChatPane(deviceMetrics: layout.deviceMetrics, isRegularWidth: layout.metrics.isTablet), let chatNode = controller.chatNode, chatNode.isNodeLoaded {
+                chatPaneMinX = videoMessageCameraChatPaneMinX(chatView: chatNode.view, screenView: self.view)
+            }
+            
             let componentSize = self.componentHost.update(
                 transition: transition,
                 component: AnyComponent(
@@ -2355,6 +2482,7 @@ public class VideoMessageCameraScreen: ViewController {
                         previewFrame: previewFrame,
                         safeInsets: layout.safeInsets,
                         layoutHeight: layout.size.height,
+                        chatPaneMinX: chatPaneMinX,
                         isPreviewing: self.previewState != nil || self.transitioningToPreview,
                         isMuted: self.previewState?.isMuted ?? true,
                         totalDuration: self.previewState?.composition.duration.seconds ?? 0.0,
@@ -2443,6 +2571,7 @@ public class VideoMessageCameraScreen: ViewController {
     private var audioSessionDisposable: Disposable?
     private var audioSessionReady = false
     private var didConfigureCamera = false
+    private var audioSessionType: ManagedAudioSessionType?
     
     private let hapticFeedback = HapticFeedback()
     
@@ -2910,13 +3039,23 @@ public class VideoMessageCameraScreen: ViewController {
         })
     }
     
-    private var waitingForNextResult = false
+    fileprivate var waitingForNextResult = false
+    /// From a press until its segment's recorder has written something.
+    fileprivate var isAwaitingFirstRecordedFrame = false
     public func stopVideoRecording() -> Bool {
         guard !self.didSend else {
             return false
         }
         if self.isRecordingCountdownPending || (self.recordingStartTime == nil && self.node.results.isEmpty) {
             self.cancelRecordingCountdown()
+            self.completion(nil, nil, nil, nil)
+            return false
+        }
+        
+        if self.isAwaitingFirstRecordedFrame && self.node.results.isEmpty {
+            // Nothing recorded, and its recorder would deliver no result (#256): it closes, as a send of under half a
+            // second does, and the chat waits for no recorded data.
+            Logger.shared.log("VideoMessageCamera", "stopped before anything was recorded, closing")
             self.completion(nil, nil, nil, nil)
             return false
         }
@@ -3012,13 +3151,18 @@ public class VideoMessageCameraScreen: ViewController {
     
     private func requestAudioSession() {
         let audioSessionType: ManagedAudioSessionType
-        if !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.roundVideos) {
+        if let current = self.audioSessionType {
+            // A reacquired session keeps the type the screen opened with, so the capture's category does not change.
+            audioSessionType = current
+        } else if self.context.sharedContext.currentMediaInputSettings.with({ $0 }).pauseMusicOnRecording && !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.roundVideos) { 
             audioSessionType = .record(speaker: false, video: false, withOthers: false)
         } else {
             audioSessionType = .record(speaker: false, video: false, withOthers: true)
         }
+        self.audioSessionType = audioSessionType
       
         self.audioSessionDisposable = self.context.sharedContext.mediaManager.audioSession.push(audioSessionType: audioSessionType, activate: { [weak self] _ in
+            Logger.shared.log("VideoMessageCamera", "audio session activated")
             // iOS mutes haptics while audio is recorded unless asked, and the zoom dial ticks on every lens. Reset in deinit,
             // as the story camera does.
             if #available(iOS 13.0, *) {
@@ -3030,9 +3174,20 @@ public class VideoMessageCameraScreen: ViewController {
                     self.configureCameraIfReady()
                 }
             }
-        }, deactivate: { _ in
+        }, deactivate: { temporary in
+            // The microphone delivers nothing without the session, and the recorders start writing only once it has.
+            Logger.shared.log("VideoMessageCamera", "audio session deactivated, temporary: \(temporary)")
             return .single(Void())
         })
+    }
+    
+    /// Pushes the audio session again: on top of a holder that took it, and with another `setActive(true)` where the last
+    /// one failed (the category is set again only if another type took the session). The new holder is queued before the
+    /// old one goes, so the session is never left with none; the old one logs a deactivation.
+    fileprivate func reacquireAudioSession() {
+        let previousAudioSessionDisposable = self.audioSessionDisposable
+        self.requestAudioSession()
+        previousAudioSessionDisposable?.dispose()
     }
             
     fileprivate var isDismissed = false

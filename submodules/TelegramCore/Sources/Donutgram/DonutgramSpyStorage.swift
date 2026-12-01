@@ -121,7 +121,6 @@ private func donutgramClearUnseenMarks(transaction: Transaction, messageId: Mess
     guard let message = transaction.getMessage(messageId) else {
         return
     }
-    let unseenTags: MessageTags = [.unseenPersonalMessage, .unseenReaction, .unseenPollVote]
     var hasUnconsumedMention = false
     var hasPendingMention = false
     for attribute in message.attributes {
@@ -130,7 +129,7 @@ private func donutgramClearUnseenMarks(transaction: Transaction, messageId: Mess
             hasPendingMention = attribute.pending
         }
     }
-    if message.tags.isDisjoint(with: unseenTags) && !hasUnconsumedMention {
+    if messageCounterKinds(id: messageId, attributes: message.attributes, media: message.media).isEmpty && !hasUnconsumedMention {
         return
     }
     // A mention already read here but not yet on the server leaves the badge through its pending action.
@@ -152,9 +151,7 @@ private func donutgramClearUnseenMarks(transaction: Transaction, messageId: Mess
             }
             return item
         }
-        var tags = currentMessage.tags
-        tags.subtract(unseenTags)
-        return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
+        return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
     })
 }
 

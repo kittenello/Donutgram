@@ -7,10 +7,13 @@ import TelegramPresentationData
 import AccountContext
 import ChatListTitleView
 import NavigationBarComponent
+import StoryPeerListComponent
 
 /// The chat list's title (`ChatListTitleView`: network status, lock, emoji status) as a row-filling
 /// `NavigationBarComponent` title. While the stories are collapsed into the title (`sideContentFraction` 1), it
-/// slides left to keep clear of the right buttons.
+/// stands between the bar's buttons as the story list's title does (`StoryPeerListTitleLayout`): centred while it is
+/// clear of both sides, else moved toward the middle of the band between them; its text is shortened only when the
+/// band is too narrow for it.
 final class ChatListTitleComponent: Component {
     typealias EnvironmentType = NavigationBarTitleEnvironment
 
@@ -70,8 +73,11 @@ final class ChatListTitleComponent: Component {
 
         func update(component: ChatListTitleComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<NavigationBarTitleEnvironment>, transition: ComponentTransition) -> CGSize {
             self.component = component
-            let leftButtonsExtent = environment[NavigationBarTitleEnvironment.self].value.leftButtonsExtent
-            let rightButtonsExtent = environment[NavigationBarTitleEnvironment.self].value.rightButtonsExtent
+            let titleEnvironment = environment[NavigationBarTitleEnvironment.self].value
+            // The band the story list's title stands in (`NavigationBarComponent.View.primaryCenterContentInsets`): 4 pt
+            // clear of either side's buttons.
+            let minTitleX = titleEnvironment.leftButtonsExtent + 4.0
+            let maxTitleX = availableSize.width - titleEnvironment.rightButtonsExtent - 4.0
 
             var titleTransition = transition
             let titleView: ChatListTitleView
@@ -88,12 +94,9 @@ final class ChatListTitleComponent: Component {
             titleView.theme = component.theme
             titleView.strings = component.strings
             titleView.setTitle(component.title, animated: false)
-            // Donutgram «Заголовок по центру»: the title is laid out in the free space between the buttons (the lock and the
-            // status centered together with it) and moved to the bar's center as far as that space allows.
-            let titleAreaMinX = component.centeredTitle ? leftButtonsExtent + 8.0 : 0.0
-            let titleAreaSize = component.centeredTitle ? CGSize(width: max(1.0, availableSize.width - rightButtonsExtent - 8.0 - titleAreaMinX), height: availableSize.height) : availableSize
-            let titleContentRect = titleView.updateLayoutInternal(size: titleAreaSize, transition: transition.containedViewLayoutTransition, centerTitle: component.centeredTitle)
-            let centerContentOffsetX = -max(0.0, titleContentRect.maxX - 2.0 - (availableSize.width - rightButtonsExtent))
+        let titleContentRect = titleView.updateLayoutInternal(size: availableSize, maxContentWidth: StoryPeerListTitleLayout.availableContentWidth(minX: minTitleX, maxX: maxTitleX), transition: transition.containedViewLayoutTransition, centerTitle: component.centeredTitle)
+        let titleOrigin = component.centeredTitle ? floorToScreenPixels((availableSize.width - titleContentRect.width) * 0.5) : titleContentRect.minX
+        let centerContentOffsetX = StoryPeerListTitleLayout.contentOrigin(naturalOrigin: titleOrigin, contentWidth: titleContentRect.width, minX: minTitleX, maxX: maxTitleX) - titleContentRect.minX
 
             titleView.openStatusSetup = { [weak self] sourceView in
                 guard let self else {
@@ -108,22 +111,8 @@ final class ChatListTitleComponent: Component {
                 self.component?.toggleIsLocked()
             }
 
-            let titleOffset: CGFloat
-            if component.centeredTitle {
-                // The free space's offset from the centered position; the title keeps the one closest to 0 that stays inside it.
-                // The activity indicator is outside the rect but centered with the title, so the room on its left is at most the
-                // room on its right.
-                let centeredOriginX = floor((availableSize.width - titleAreaSize.width) / 2.0)
-                let titleRightSpace = max(0.0, titleAreaSize.width - titleContentRect.maxX)
-                let titleLeftSpace = max(0.0, min(titleContentRect.minX, titleRightSpace))
-                let titleAreaOffset = titleAreaMinX - centeredOriginX
-                titleOffset = centeredOriginX + max(titleAreaOffset - titleLeftSpace, min(titleAreaOffset + titleRightSpace, 0.0))
-            } else if component.title.activity {
-                titleOffset = 0.0
-            } else {
-                titleOffset = centerContentOffsetX * component.sideContentFraction
-            }
-            titleTransition.setFrame(view: titleView, frame: CGRect(origin: CGPoint(x: titleOffset, y: 0.0), size: titleAreaSize))
+            let titleOffset = floorToScreenPixels(centerContentOffsetX * (component.centeredTitle ? 1.0 : component.sideContentFraction))
+            titleTransition.setFrame(view: titleView, frame: CGRect(origin: CGPoint(x: titleOffset, y: 0.0), size: availableSize))
 
             return availableSize
         }

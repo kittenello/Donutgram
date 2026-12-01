@@ -13,6 +13,7 @@ import TelegramCore
 import Display
 import GalleryUI
 import DGSimpleSettings
+import PeerInfoData
 
 final class PeerInfoEditingAvatarNode: ASDisplayNode {
     private let context: AccountContext

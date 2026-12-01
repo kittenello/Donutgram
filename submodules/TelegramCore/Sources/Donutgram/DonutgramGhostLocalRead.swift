@@ -62,7 +62,7 @@ func donutgramApplyGhostLocalRead(transaction: Transaction, accountPeerId: PeerI
     }
     // A read waiting to be sent (one made before) sends the chat's state as it is when it
     // goes out, and would take this read along. The chat is read here once it is sent.
-    if case .Push? = transaction.getPeerReadStateSynchronizationOperation(peerId) {
+    if case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId) {
         return false
     }
     guard let previousState = donutgramCloudReadState(transaction: transaction, peerId: peerId), case let .idBased(previousMaxIncomingReadId, _, _, previousCount, previousMarkedUnread) = previousState else {
@@ -305,7 +305,7 @@ func donutgramGhostLocalReadsPrepareReadAll(transaction: Transaction, accountPee
                 continue
             }
             var needsValidation = false
-            if case .Validate? = transaction.getPeerReadStateSynchronizationOperation(peerId) {
+            if case .Validate? = transaction.getIncomingReadStateSynchronizationOperation(peerId) {
                 needsValidation = true
             }
             result.chats[peerId] = (read, state, needsValidation)
@@ -348,7 +348,7 @@ private func donutgramRestoreExplicitLocalRead(transaction: Transaction, account
     }
     // The count is set, not counted by reading the chat again: Postbox counts only the messages it
     // has, and the explicit part of a chat read without opening it is mostly not loaded.
-    let hadSynchronization = transaction.getPeerReadStateSynchronizationOperation(peerId) != nil
+    let hadSynchronization = transaction.getIncomingReadStateSynchronizationOperation(peerId) != nil
     transaction.resetIncomingReadStates([peerId: [Namespaces.Message.Cloud: .idBased(maxIncomingReadId: explicitMaxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: count + readCountAfterExplicit, markedUnread: markedUnread)]])
     // The reset dropped the chat's synchronization; for a chat read here that is a validation.
     if hadSynchronization {
@@ -371,7 +371,7 @@ func donutgramReadChatLocally(transaction: Transaction, accountPeerId: PeerId, p
         return nil
     }
     // A previously requested server read owns this state until it completes.
-    let synchronizationOperation = transaction.getPeerReadStateSynchronizationOperation(peerId)
+    let synchronizationOperation = transaction.getIncomingReadStateSynchronizationOperation(peerId)
     if case .Push? = synchronizationOperation { return nil }
     let topId = transaction.getTopPeerMessageIndex(peerId: peerId, namespace: Namespaces.Message.Cloud)?.id.id ?? maxKnownId
     let readId = max(maxIncomingReadId, max(maxKnownId, topId))
