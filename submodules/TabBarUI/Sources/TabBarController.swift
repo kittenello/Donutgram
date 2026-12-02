@@ -708,7 +708,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         let controller = self.controllers[index]
         tabSwipe.neighbour = (controller, index, side)
         
-        controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout), transition: .immediate)
+        controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout, for: controller), transition: .immediate)
         self.clipTabSwipeView(tabSwipe, controller.view)
         if self.tabSwipe !== tabSwipe {
             return
@@ -914,9 +914,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     /// The layout for a tab ahead of its being the current one (beside the current tab during a swipe, loaded in
     /// advance): with the bottom inset the current tab has under the horizontal bar, so that nothing in it moves when
     /// it becomes the current one; with the one a tap lays a tab out with while the bar is away.
-    private func layoutForNeighbouringTab(_ layout: ContainerViewLayout) -> ContainerViewLayout {
+    private func layoutForNeighbouringTab(_ layout: ContainerViewLayout, for controller: ViewController) -> ContainerViewLayout {
         var updatedLayout = layout
-        if self.tabBarControllerNode.sidePlacement(for: layout) == nil {
+        if !(self.hidesTabBarForController?(controller) ?? false) && self.tabBarControllerNode.sidePlacement(for: layout) == nil {
             if !self.tabBarControllerNode.tabBarHidden, let bottomInset = self.tabBarControllerNode.currentBottomInset {
                 updatedLayout.intrinsicInsets.bottom = bottomInset
             } else {
@@ -967,7 +967,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 continue
             }
             // Only its layout, which loads it. One tab per pass: loading takes a while on the main thread.
-            controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout), transition: .immediate)
+            controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout, for: controller), transition: .immediate)
             self.scheduleNeighbourPreload()
             return
         }
@@ -979,10 +979,13 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
     }
     
-    // Along the bottom unless its layout places it at a side. A bar hidden for a moment (search, selection) still counts,
-    // so that what lines up with it does not move meanwhile.
+    // Along the bottom unless its layout places it at a side or Donutgram hides it for the current tab.
+    // A bar hidden for a moment (search, selection) still counts, so that what lines up with it does not move meanwhile.
     override open var showsBottomTabBar: Bool {
         guard let layout = self.validLayout else {
+            return false
+        }
+        if let currentController = self.currentController, self.hidesTabBarForController?(currentController) == true {
             return false
         }
         return self.tabBarControllerNode.sidePlacement(for: layout) == nil
@@ -1015,7 +1018,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         if let tabSwipe = self.tabSwipe {
             // The two tabs of a swipe stay beside each other, the one still coming in laid out like the current one.
             if !tabSwipe.isSettling, let neighbour = tabSwipe.neighbour {
-                neighbour.controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout), transition: transition)
+                neighbour.controller.containerLayoutUpdated(self.layoutForNeighbouringTab(layout, for: neighbour.controller), transition: transition)
             }
             self.applyTabSwipeFrames(tabSwipe, layout: layout)
         }

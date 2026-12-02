@@ -564,7 +564,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         
         self.applyItemNodeAsCurrent(id: .all, itemNode: itemNode)
         
-        let panRecognizer = InteractiveTransitionGestureRecognizer(target: self, action: #selector(self.panGesture(_:)), allowedDirections: { [weak self] _ in
+        let panRecognizer = InteractiveTransitionGestureRecognizer(target: self, action: #selector(self.panGesture(_:)), allowedDirections: { [weak self] point in
             guard let self else {
                 return []
             }
@@ -572,11 +572,26 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                 guard self.canBeginHorizontalSwipe else {
                     return []
                 }
-                if self.availableFilters.count <= 1 {
-                    return self.canSwipeToStoryCamera ? [.rightEdge] : []
+                let canOpenStoryCamera = self.canSwipeToStoryCamera && !self.isCurrentListScrolling
+                let edgeWidth = max(22.0, min(self.bounds.width * (1.0 / 6.0), 80.0))
+                let storyCameraEdgeWidth: CGFloat = 22.0
+                if point.x < storyCameraEdgeWidth {
+                    return canOpenStoryCamera ? [.rightEdge] : []
+                }
+                if point.x < edgeWidth {
+                    return []
+                }
+                let hasPreviousTab: Bool
+                if let controller = self.controller, let index = tabBarController.controllers.firstIndex(where: { $0 === controller }) {
+                    hasPreviousTab = index > 0
+                } else {
+                    hasPreviousTab = false
+                }
+                guard self.availableFilters.count > 1 else {
+                    return (!hasPreviousTab && canOpenStoryCamera) ? [.rightCenter] : []
                 }
                 var directions: InteractiveTransitionGestureRecognizerDirections = [.leftCenter, .rightCenter]
-                if self.availableFilters.first?.id == self.selectedId && !self.canSwipeToStoryCamera {
+                if self.availableFilters.first?.id == self.selectedId && (hasPreviousTab || !canOpenStoryCamera) {
                     directions.remove(.rightCenter)
                 }
                 if self.availableFilters.last?.id == self.selectedId {
@@ -669,15 +684,19 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
             && !(self.context.sharedContext.callManager?.hasActiveCall ?? false)
     }
 
+    private var isCurrentListScrolling: Bool {
+        return self.currentItemNode.isDragging || self.currentItemNode.isDeceleratingAfterTracking
+    }
+
     var tabBarSwipeAllowedDirections: InteractiveTransitionGestureRecognizerDirections {
         if !self.transitionFraction.isZero || self.isSwitchingCurrentItemFilterByDragging || !self.canBeginHorizontalSwipe {
             return []
         }
         if self.availableFilters.count <= 1 {
-            return self.canSwipeToStoryCamera ? [.leftCenter] : [.leftCenter, .rightCenter]
+            return [.leftCenter, .rightCenter]
         }
         var directions: InteractiveTransitionGestureRecognizerDirections = []
-        if self.availableFilters.first?.id == self.selectedId && !self.canSwipeToStoryCamera {
+        if self.availableFilters.first?.id == self.selectedId {
             directions.insert(.rightCenter)
         }
         if self.availableFilters.last?.id == self.selectedId {
@@ -775,7 +794,12 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     }
                 }
                 
-                if selectedIndex >= maxFilterIndex && translation.x < 0.0 {
+                if recognizer.currentAllowedDirections.intersection(.left).isEmpty && translation.x <= 0.0 {
+                    if !self.isSwitchingCurrentItemFilterByDragging && self.transitionFraction.isZero && self.transitionFractionOffset.isZero {
+                        return
+                    }
+                    transitionFraction = 0.0
+                } else if selectedIndex >= maxFilterIndex && translation.x < 0.0 {
                     let overscroll = -translation.x
                     transitionFraction = -rubberBandingOffset(offset: overscroll, bandingStart: 0.0) / layout.size.width
                     
@@ -851,6 +875,12 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     return
                 }
                 var applyNodeAsCurrent: ChatListFilterTabEntryId?
+                
+                if directionIsToRight == true && recognizer.currentAllowedDirections.intersection(.left).isEmpty {
+                    directionIsToRight = nil
+                } else if directionIsToRight == false && recognizer.currentAllowedDirections.intersection(.right).isEmpty {
+                    directionIsToRight = nil
+                }
                 
                 if let directionIsToRight = directionIsToRight {
                     var updatedIndex = selectedIndex

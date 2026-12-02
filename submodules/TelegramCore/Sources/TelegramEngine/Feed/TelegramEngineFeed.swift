@@ -41,6 +41,9 @@ public extension TelegramEngine {
 
         public func resumeEventReporting() {
 #if TELEGRAM_NEWS_FEED_API
+            if donutgramGhostModeBlocksContentReads() || !donutgramSendsTelegramStatistics() {
+                return
+            }
             _ = self.account.feedEventReporter
 #endif
         }
@@ -51,6 +54,9 @@ public extension TelegramEngine {
         @discardableResult
         public func reportEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, durationMs: Int32? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), held: Bool = false, via: EngineMessage.Id? = nil) -> Int64? {
 #if TELEGRAM_NEWS_FEED_API
+            if donutgramGhostModeBlocksContentReads() || !donutgramSendsTelegramStatistics() {
+                return nil
+            }
             let randomId = Int64.random(in: 1 ... Int64.max)
             if let event = PendingFeedEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, durationMs: durationMs, eventTime: eventTime &+ feedTimeOffset(self.account.network), randomId: randomId, held: held, via: via) {
                 self.account.feedEventReporter.enqueue(event)
@@ -83,6 +89,9 @@ public extension TelegramEngine {
         /// surface; nothing for a chat's own message or a hidden source.
         public func reportForwardedPostEvent(messageId: MessageId, action: EngineFeedAction, surface: EngineFeedSurface) {
 #if TELEGRAM_NEWS_FEED_API
+            if donutgramGhostModeBlocksContentReads() || !donutgramSendsTelegramStatistics() {
+                return
+            }
             guard [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
             _ = self.account.postbox.transaction { transaction -> MessageId? in
                 return forwardedFeedPostId(transaction.getMessage(messageId)?.forwardInfo, getPeer: transaction.getPeer)

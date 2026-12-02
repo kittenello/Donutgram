@@ -478,9 +478,25 @@ protocol AudioSessionBackend: AnyObject {
     func readOutputs(hasLoudspeaker: Bool) -> (available: [AudioSessionOutput], current: AudioSessionOutput)
     var outputVolume: Float { get }
     var isOtherAudioPlaying: Bool { get }
+    var isRecordingInputOverrideApplied: Bool { get }
+    func updateRecordingInputOverride()
+    func resetRecordingInputOverride()
+    func clearRecordingInputOverrideHistory()
+}
+
+extension AudioSessionBackend {
+    var isRecordingInputOverrideApplied: Bool {
+        return false
+    }
+
+    func updateRecordingInputOverride() {}
+    func resetRecordingInputOverride() {}
+    func clearRecordingInputOverrideHistory() {}
 }
 
 final class SystemAudioSessionBackend: AudioSessionBackend {
+    private let recordingInputOverride = RecordingInputOverride()
+
     func setConfiguration(_ configuration: AudioSessionConfiguration) throws {
         let session = AVAudioSession.sharedInstance()
         let category = nativeAudioSessionCategory(configuration.category)
@@ -520,6 +536,22 @@ final class SystemAudioSessionBackend: AudioSessionBackend {
 
     var isOtherAudioPlaying: Bool {
         return AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+    }
+
+    var isRecordingInputOverrideApplied: Bool {
+        return self.recordingInputOverride.isApplied
+    }
+
+    func updateRecordingInputOverride() {
+        self.recordingInputOverride.update()
+    }
+
+    func resetRecordingInputOverride() {
+        self.recordingInputOverride.reset()
+    }
+
+    func clearRecordingInputOverrideHistory() {
+        self.recordingInputOverride.lastRequestedRoute = nil
     }
 }
 

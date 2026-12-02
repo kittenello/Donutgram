@@ -868,9 +868,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     })
                     self.updateNavigationBarPresentation()
                 }
-            }
-            if self.isNodeLoaded {
-                self.chatDisplayNode.updateDonutgramSnowAppearance()
+                if self.isNodeLoaded {
+                    self.chatDisplayNode.updateDonutgramSnowAppearance()
+                }
             }
         }
 

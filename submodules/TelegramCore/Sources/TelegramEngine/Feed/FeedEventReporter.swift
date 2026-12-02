@@ -422,6 +422,9 @@ func feedDelivery(_ signal: Signal<Api.Bool, MTRpcError>, call: String) -> Signa
 func makeFeedEventReporter(account: Account) -> FeedEventReporter {
     let network = account.network
     return FeedEventReporter(file: URL(fileURLWithPath: account.basePath).appendingPathComponent("feed-events.json"), clock: { Int32(Date().timeIntervalSince1970) &+ feedTimeOffset(network) }, send: { [weak account] events in
+        if donutgramGhostModeBlocksContentReads() || !donutgramSendsTelegramStatistics() {
+            return .single(.denied)
+        }
         guard let account else { return .single(.retry) }
         return account.postbox.transaction { transaction -> [Api.InputPeer]? in
             var peers: [PeerId: Api.InputPeer] = [:]

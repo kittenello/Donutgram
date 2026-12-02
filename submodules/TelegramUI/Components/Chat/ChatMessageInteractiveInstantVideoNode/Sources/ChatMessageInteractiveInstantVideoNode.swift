@@ -683,7 +683,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             
             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: item.context.currentAppConfiguration.with { $0 })
             let useNativeTranscription = (DGSimpleSettings.shared.transcriptionBackend == .auto || item.message.id.peerId.namespace == Namespaces.Peer.SecretChat) && LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId)
-            let useAppleTranscription = !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeInstantVideo(associatedData: item.associatedData, incoming: incoming, premiumConfiguration: premiumConfiguration))
+            let useAppleTranscription = item.message.id.peerId.namespace != Namespaces.Peer.SecretChat && !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeInstantVideo(associatedData: item.associatedData, incoming: incoming, premiumConfiguration: premiumConfiguration))
             
             let currentTime = Int32(Date().timeIntervalSince1970)
             if transcribedText == nil, !useNativeTranscription, !useAppleTranscription, !isLocalTranscriptionRunning, let cooldown = item.associatedData.audioTranscriptionTrial.cooldownUntilTime, cooldown > currentTime {
@@ -2019,7 +2019,9 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                 }
                 // Made the other way than the switch says now: made anew the new way (the guide of 2026-11-24, §8.3). Asked
                 // only when nothing starts anyway (the server's question shows Premium's tooltip).
-                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(item.message), context: item.context, serverAllowed: self.serverTranscriptionAllowed()) {
+                // Donutgram: only remake when using Telegram's auto/secret-chat native-vs-server switch, not in manual Apple/Telegram modes or Apple fallback.
+                let allowNativeRemake = (DGSimpleSettings.shared.transcriptionBackend == .auto && !useAppleTranscription) || item.message.id.peerId.namespace == Namespaces.Peer.SecretChat
+                if !shouldBeginTranscription, allowNativeRemake, LocalMessageTranscription.makesAnew(EngineMessage(item.message), context: item.context, serverAllowed: self.serverTranscriptionAllowed()) {
                     shouldBeginTranscription = true
                 }
             } else {
@@ -2133,6 +2135,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
             
             switch result {
             case let .success(transcription):
+                LocalMessageTranscription.forgetOnDevice(context: context, messageId: messageId)
                 let _ = context.engine.messages.storeLocallyTranscribedAudio(messageId: messageId, text: transcription.text, isFinal: transcription.isFinal, error: nil).startStandalone()
             case let .failure(error):
                 strongSelf.audioTranscriptionState = .collapsed

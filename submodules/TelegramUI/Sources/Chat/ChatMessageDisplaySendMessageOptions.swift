@@ -14,6 +14,7 @@ import ChatControllerInteraction
 import ChatSendAudioMessageContextPreview
 import TelegramUIPreferences
 import ChatTextInputPanelNode
+import DGSimpleSettings
 
 extension ChatSendMessageEffect {
     convenience init(_ effect: ChatSendMessageActionSheetController.SendParameters.Effect) {
@@ -238,7 +239,7 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
             // The chat's "Always use in this chat" AI rewrite, for a text the send button would rewrite: turned off here,
             // or set up in the AI Editor, the same one the composer's AI button opens.
             var aiRewrite: SendMessageActionSheetControllerParams.SendMessage.AIRewrite?
-            if mediaPreview == nil, selfController.chatDisplayNode.textInputPanelNode?.isAIEnabled == true, !(textInputView.attributedText?.string ?? "").isEmpty {
+            if mediaPreview == nil, selfController.chatDisplayNode.textInputPanelNode?.isAIEnabled == true, !DGSimpleSettings.shared.hideAIFeatures, !(textInputView.attributedText?.string ?? "").isEmpty {
                 if case .customChatContents = selfController.presentationInterfaceState.subject {
                 } else {
                     aiRewrite = SendMessageActionSheetControllerParams.SendMessage.AIRewrite(

@@ -164,8 +164,14 @@ private final class SynchronizePeerReadStatesStatesContext {
 func managedSynchronizePeerReadStates(network: Network, postbox: Postbox, stateManager: AccountStateManager) -> Signal<Void, NoError> {
     return Signal { subscriber in
         let accountPeerId = stateManager.accountPeerId
-        let restoreLocalReadStates = {
-            guard !donutgramGhostModeBlocksContentReads(), DGSimpleSettings.shared.hasGhostLocalReads(accountPeerId: accountPeerId.toInt64()) else {
+        let ghostHidesReadReceipts = Atomic<Bool>(value: donutgramGhostModeBlocksContentReads())
+        let restoreLocalReadStates: (Bool) -> Void = { initial in
+            let hidesReadReceipts = donutgramGhostModeBlocksContentReads()
+            let previous = ghostHidesReadReceipts.swap(hidesReadReceipts)
+            if !initial && hidesReadReceipts == previous {
+                return
+            }
+            guard !hidesReadReceipts, DGSimpleSettings.shared.hasGhostLocalReads(accountPeerId: accountPeerId.toInt64()) else {
                 return
             }
             let _ = postbox.transaction { transaction -> Void in
@@ -176,9 +182,9 @@ func managedSynchronizePeerReadStates(network: Network, postbox: Postbox, stateM
             }.startStandalone()
         }
         let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { _ in
-            restoreLocalReadStates()
+            restoreLocalReadStates(false)
         })
-        restoreLocalReadStates()
+        restoreLocalReadStates(true)
 
         let disposable: Disposable
         if stateManager.usesLeanSyncCore {

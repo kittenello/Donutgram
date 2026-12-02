@@ -537,7 +537,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 // Made the other way than the switch says now: made anew the new way (the guide of 2026-11-24, §8.3). Asked
                 // only when nothing starts anyway (the server's question shows Premium's tooltip).
-                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionAllowed()) {
+                // Donutgram: only remake when using Telegram's auto/secret-chat native-vs-server switch, not in manual Apple/Telegram modes or Apple fallback.
+                let allowNativeRemake = (DGSimpleSettings.shared.transcriptionBackend == .auto && !useAppleTranscription) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
+                if !shouldBeginTranscription, allowNativeRemake, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionAllowed()) {
                     shouldBeginTranscription = true
                 }
             } else {
@@ -618,6 +620,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         guard let arguments = self.arguments, let context = self.context, let message = self.message else {
             return
         }
+        let messageId = message.id
         let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
         
         self.audioTranscriptionState = .inProgress
@@ -634,14 +637,15 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         self.transcribeDisposable?.dispose()
         self.transcribeDisposable = (signal
         |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-            guard let strongSelf = self, let arguments = strongSelf.arguments else {
+            guard let strongSelf = self else {
                 return
             }
             strongSelf.isLocalTranscriptionRunning = false
             
             switch result {
             case let .success(transcription):
-                let _ = arguments.context.engine.messages.storeLocallyTranscribedAudio(messageId: arguments.message.id, text: transcription.text, isFinal: transcription.isFinal, error: nil).startStandalone()
+                LocalMessageTranscription.forgetOnDevice(context: context, messageId: messageId)
+                let _ = context.engine.messages.storeLocallyTranscribedAudio(messageId: messageId, text: transcription.text, isFinal: transcription.isFinal, error: nil).startStandalone()
             case let .failure(error):
                 strongSelf.audioTranscriptionState = .collapsed
                 strongSelf.requestUpdateLayout(true)
@@ -941,7 +945,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 
                 let premiumConfiguration = PremiumConfiguration.with(appConfiguration: arguments.context.currentAppConfiguration.with { $0 })
                 let useNativeTranscription = (DGSimpleSettings.shared.transcriptionBackend == .auto || arguments.message.id.peerId.namespace == Namespaces.Peer.SecretChat) && LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId)
-                let useAppleTranscription = !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeVoice(associatedData: arguments.associatedData, incoming: arguments.incoming, audioDuration: audioDuration, premiumConfiguration: premiumConfiguration))
+                let useAppleTranscription = arguments.message.id.peerId.namespace != Namespaces.Peer.SecretChat && !useNativeTranscription && DGSimpleSettings.shared.usesAppleTranscription(telegramCanTranscribe: telegramCanTranscribeVoice(associatedData: arguments.associatedData, incoming: arguments.incoming, audioDuration: audioDuration, premiumConfiguration: premiumConfiguration))
                 
                 var displayTranscribe = false
                 if Namespaces.Message.allNonRegular.contains(arguments.message.id.namespace) {

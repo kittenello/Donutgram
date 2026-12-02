@@ -55,7 +55,7 @@ extension ProfileSnapshot {
             isPremiumEnabled: false,
             isOwnPeer: false,
             isSuspiciousPeer: false,
-            verificationIconFileId: peer.verificationIconFileId
+            verificationIconFileId: peer.donutgramDisplayVerificationIconFileId
         )
 
         // Today's buttons (`peerInfoHeaderButtons`, its folding included); a broadcast's voice chat is its Live Stream.
@@ -153,7 +153,7 @@ extension ProfileSnapshot {
             )
         )
         self.hasCommunity = showsCommunityCard
-        self.hasVerification = cachedData?.verification != nil
+        self.hasVerification = DonutgramVerificationDisplay.verification(cachedData?.verification) != nil
         // Today's computes the hidden-community prefix and drops it for a channel (PID:2061-2063, :2072).
         self.hasHiddenCommunityPrefix = false
         self.emojiStatusFileId = badges.emojiStatusFileId

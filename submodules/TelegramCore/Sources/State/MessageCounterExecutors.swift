@@ -230,7 +230,7 @@ func writeMessageCounterConfirmation(postbox: Postbox, network: Network, account
                         Logger.shared.log("MessageCounterDrift", drift.description)
                     }
                 }
-                let _ = transaction.addMessages(fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: parsed.topMessages + additionalMessages, logTag: "MessageCounterConfirmation", logPrefix: "confirmation, top messages"), since: answer.sentAt, logTag: "MessageCounterConfirmation", logPrefix: "confirmation, top messages"), location: .Random)
+                let _ = transaction.addMessages(donutgramPreservingLocalState(transaction: transaction, messages: fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: parsed.topMessages + additionalMessages, logTag: "MessageCounterConfirmation", logPrefix: "confirmation, top messages"), since: answer.sentAt, logTag: "MessageCounterConfirmation", logPrefix: "confirmation, top messages")), location: .Random)
                 // A chat the answer lists no dialog for (no message left) has nothing unseen. A channel's answer ahead of
                 // its stored state is noted (D5).
                 for key in answered {
@@ -270,7 +270,7 @@ func writeMessageCounterConfirmation(postbox: Postbox, network: Network, account
                         Logger.shared.log("MessageCounterDrift", drift.description)
                     }
                 }
-                let _ = transaction.addMessages(fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: topMessages + additionalMessages, logTag: "MessageCounterConfirmation", logPrefix: "topic confirmation, top messages"), since: answer.sentAt, logTag: "MessageCounterConfirmation", logPrefix: "topic confirmation, top messages"), location: .Random)
+                let _ = transaction.addMessages(donutgramPreservingLocalState(transaction: transaction, messages: fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: topMessages + additionalMessages, logTag: "MessageCounterConfirmation", logPrefix: "topic confirmation, top messages"), since: answer.sentAt, logTag: "MessageCounterConfirmation", logPrefix: "topic confirmation, top messages")), location: .Random)
                 // A topic the answer does not list (deleted) has nothing unseen. An answer ahead of the channel's stored
                 // state is noted (D5).
                 let aheadPts = messageCounterAheadPts(transaction: transaction, peerId: peerId, answerPts: result.payload.pts)
@@ -443,7 +443,7 @@ func writeMessageCounterFill(postbox: Postbox, network: Network, accountPeerId: 
             }
             updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsed.peers.union(with: additionalPeers))
             let toStore = fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: parsed.messages + additionalMessages, logTag: "MessageCounterFill", logPrefix: "counter fill"), since: answer.sentAt, logTag: "MessageCounterFill", logPrefix: "counter fill")
-            let _ = transaction.addMessages(toStore, location: .Random)
+            let _ = transaction.addMessages(donutgramPreservingLocalState(transaction: transaction, messages: toStore), location: .Random)
             var pageIds: [MessageId.Id] = []
             for message in parsed.messages {
                 if case let .Id(id) = message.id, id.peerId == key.peerId, key.threadId == nil || message.threadId == key.threadId {

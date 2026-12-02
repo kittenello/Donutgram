@@ -538,8 +538,9 @@ private func syncCoreRefsWrite(transaction: Transaction, accountPeerId: PeerId, 
             }
             return false
         }
-        let _ = transaction.addMessages(filtered, location: .Random)
-        return filtered
+        let stored = donutgramPreservingLocalState(transaction: transaction, messages: filtered)
+        let _ = transaction.addMessages(stored, location: .Random)
+        return stored
     case let .stories(peerId, ids, result, lease):
         guard let result else {
             return []

@@ -132,7 +132,6 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private let zeroVolumeEvents = ValuePipe<Void>()
 
     private var observers: [NSObjectProtocol] = []
-    private let recordingInputOverride = RecordingInputOverride()
 
     override public convenience init() {
         self.init(backend: SystemAudioSessionBackend(), observesSystemNotifications: true)
@@ -174,13 +173,13 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }))
         self.observers.append(NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { [weak self] _ in
             queue.async {
-                guard let self, self.isSessionActive, let route = self.appliedRoute, route.type.isRecord else {
+                guard let self, let route = self.activeRecordingRoute else {
                     return
                 }
                 if DGSimpleSettings.shared.forceBuiltInMicrophone {
                     self.updateRecordingInput()
-                } else if self.recordingInputOverride.isApplied {
-                    self.recordingInputOverride.reset()
+                } else if self.backend.isRecordingInputOverrideApplied {
+                    self.backend.resetRecordingInputOverride()
                     self.applyRoute(route)
                 }
             }
@@ -197,12 +196,17 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                     }
                     // The system deactivated the session.
                     self.isSessionActive = false
+                    self.backend.clearRecordingInputOverrideHistory()
                     self.deactivateAllExceptCalls()
                 }
             }
         }))
         self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereLostNotification, object: session, queue: nil, using: { [weak self] _ in
             managedAudioSessionLog("ConcurrentManagedAudioSession media services were lost")
+            queue.async {
+                self?.isSessionActive = false
+                self?.backend.clearRecordingInputOverrideHistory()
+            }
             queue.after(1.0, {
                 self?.recoverFromMediaServicesLoss()
             })
@@ -212,6 +216,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     /// Re-applies the configuration last written: a media-services reset loses the session's state.
     func recoverFromMediaServicesLoss() {
         self.queue.async {
+            self.backend.clearRecordingInputOverrideHistory()
             if self.callKitAudioSessionIsActive {
                 // Only CallKit and the call write the session during a CallKit call, and the configuration
                 // last written is a pre-call one. Rewrite it after the call instead.
@@ -300,6 +305,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             managedAudioSessionLog("ConcurrentManagedAudioSession callKitActivatedAudioSession")
             self.callKitAudioSessionIsActive = true
             self.isConfigurationStale = true
+            self.appliedRoute = nil
+            self.backend.resetRecordingInputOverride()
             self.isSessionActive = true
             self.update()
             self.notifyIsActive()
@@ -408,6 +415,12 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         holder.deactivatingDisposable = nil
         holder.isDeactivating = false
         holder.isActive = false
+        if self.appliedRoute?.holderId == holder.id {
+            self.appliedRoute = nil
+            if holder.type.isRecord && self.activeCall == nil && !self.callKitAudioSessionIsActive {
+                self.backend.resetRecordingInputOverride()
+            }
+        }
         self.holders.remove(at: index)
         self.noteRemoval(of: holder)
         managedAudioSessionLog("ConcurrentManagedAudioSession remove \(id), \(self.holders.count) holders")
@@ -423,7 +436,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             switch holder.holderClass {
             case .call, .recorder:
                 self.releasesImmediately = true
-            case .foregroundPlayer, .mixablePlayer:
+            case .foregroundPlayer, .mixableForegroundPlayer, .mixablePlayer:
                 // Released because CallKit's deactivation stopped it: the session that ended was the call's.
                 self.releasesImmediately = holder.removesAfterDeactivation
             }
@@ -531,6 +544,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         holder.isRestarting = false
         if holder.holderClass == .call {
             self.isConfigurationStale = true
+            self.appliedRoute = nil
+            self.backend.resetRecordingInputOverride()
         }
         managedAudioSessionLog("ConcurrentManagedAudioSession activate \(holder.id) \(holder.type)")
         holder.manualActivate(control)
@@ -545,6 +560,12 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         holder.needsRestart = false
         holder.isRestarting = false
         holder.isDeactivating = true
+        if self.appliedRoute?.holderId == holder.id {
+            self.appliedRoute = nil
+            if holder.type.isRecord && self.activeCall == nil && !self.callKitAudioSessionIsActive {
+                self.backend.resetRecordingInputOverride()
+            }
+        }
 
         let disposable = MetaDisposable()
         holder.deactivatingDisposable = disposable
@@ -626,6 +647,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
         let requesters = self.requesters
         guard let configuration = mergedAudioSessionConfiguration(requesters.map { (type: $0.type, outputMode: $0.outputMode) }, headphones: self.isHeadsetPluggedInValue) else {
+            self.appliedRoute = nil
+            self.backend.resetRecordingInputOverride()
             return
         }
         let configurationChanged = configuration != self.appliedConfiguration
@@ -661,7 +684,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
         self.appliedConfiguration = configuration
         self.appliedRoute = nil
-        self.recordingInputOverride.reset()
+        self.backend.resetRecordingInputOverride()
         self.isConfigurationStale = false
 
         // Measured on iOS 27.2.1 (design doc, probe question 6): the in-place category change above
@@ -684,6 +707,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         do {
             try self.backend.setActive(true, notifyOthersOnDeactivation: false)
             self.isSessionActive = true
+            self.backend.clearRecordingInputOverrideHistory()
         } catch let error {
             managedAudioSessionLog("ConcurrentManagedAudioSession activate error \(error)")
             return
@@ -716,16 +740,28 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
     }
 
+    private var activeRecordingRoute: AppliedRoute? {
+        guard self.isSessionActive,
+              self.activeCall == nil,
+              !self.callKitAudioSessionIsActive,
+              let route = self.appliedRoute,
+              route.type.isRecord,
+              self.requesters.contains(where: { $0.id == route.holderId && $0.type.isRecord }) else {
+            return nil
+        }
+        return route
+    }
+
     private func updateRecordingInput() {
-        guard self.isSessionActive, self.appliedRoute?.type.isRecord == true, DGSimpleSettings.shared.forceBuiltInMicrophone else {
+        guard self.activeRecordingRoute != nil, DGSimpleSettings.shared.forceBuiltInMicrophone else {
             return
         }
-        self.recordingInputOverride.update()
+        self.backend.updateRecordingInputOverride()
     }
 
     private func applyRoute(_ route: AppliedRoute) {
         if !route.type.isRecord {
-            self.recordingInputOverride.reset()
+            self.backend.resetRecordingInputOverride()
         }
         do {
             try self.backend.applyOutputMode(route.outputMode, type: route.type, isHeadsetPluggedIn: self.isHeadsetPluggedInValue)
@@ -766,7 +802,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
 
         self.appliedConfiguration = nil
         self.appliedRoute = nil
-        self.recordingInputOverride.reset()
+        self.backend.resetRecordingInputOverride()
         self.isConfigurationStale = false
         self.releasesImmediately = false
 

@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import Postbox
 import SwiftSignalKit
 import MtProtoKit
@@ -44,6 +45,9 @@ func requestFeedSponsoredMessages(feed: EngineFeedSponsoredMessagesFeed, request
 /// feed API is parked).
 private func fetchFeedSponsoredMessages(account: Account, feed: EngineFeedSponsoredMessagesFeed) -> Signal<FeedSponsoredMessagesAnswer?, NoError> {
     #if TELEGRAM_NEWS_FEED_API
+    if DGSimpleSettings.shared.disableAds {
+        return .single(FeedSponsoredMessagesAnswer(firstAfterPosts: nil, postsBetween: nil, entries: []))
+    }
     return requestFeedSponsoredMessages(feed: feed, request: { request in
         account.network.request(request)
     })
@@ -247,6 +251,9 @@ public final class FeedSponsoredMessagesContext {
                     return Int32(Date().timeIntervalSince1970)
                 },
                 loadCache: {
+                    if DGSimpleSettings.shared.disableAds {
+                        return .single(nil)
+                    }
                     return account.postbox.transaction { transaction -> CachedFeedSponsoredMessages? in
                         return transaction.retrieveItemCacheEntry(id: entryId)?.get(CachedFeedSponsoredMessages.self)
                     }

@@ -54,6 +54,10 @@ final class InputNode {
     }
 }
 
+struct DictationStorage {
+    var textFieldHeightFloor: CGFloat? = nil
+}
+
 final class Panel {
     var richTextInputNode: InputNode? = InputNode()
     let accessoryItemButtons: [(AccessoryItem, Button)] = []
@@ -61,9 +65,12 @@ final class Panel {
     let accessoryButtonSpacing: CGFloat = 0
     let presentationInterfaceState: ChatPresentationInterfaceState? = ChatPresentationInterfaceState()
     let isAgentLayout = false
+    let isAgentCollapsed = false
     let agentTextRightReserve: CGFloat = 0
     let agentTextLeftOffset: CGFloat = 0
+    let agentCollapsedTextLeftOffset: CGFloat = 0
     let textInputViewInternalInsets = UIEdgeInsets()
+    let dictationStorage: DictationStorage? = nil
 
     func textFieldInsets(metrics: LayoutMetrics, bottomInset: CGFloat) -> UIEdgeInsets {
         return UIEdgeInsets()

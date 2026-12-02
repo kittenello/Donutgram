@@ -727,14 +727,29 @@ final class SyncCoreHost {
         if self.kind != .mainApp {
             return
         }
-        var updated = self.storedReadStates.filter { ($0.key.threadId != nil) != threads }
+        let previous = self.storedReadStates
+        var updated = previous.filter { ($0.key.threadId != nil) != threads }
         for (slot, value) in stored {
             updated[slot] = value
-            if self.storedReadStates[slot] != value {
+        }
+        self.storedReadStates = updated
+        for (slot, _) in previous where (slot.threadId != nil) == threads && stored[slot] == nil {
+            self.withheldReadStates.remove(slot)
+            self.feedReadState(.dropped(key: slot.key))
+        }
+        for (slot, value) in stored {
+            if let old = previous[slot] {
+                if old != value {
+                    if value.mark < old.mark || (old.push && !value.push) {
+                        self.withheldReadStates.remove(slot)
+                        self.feedReadState(.dropped(key: slot.key))
+                    }
+                    self.feedStoredReadState(slot, value)
+                }
+            } else {
                 self.feedStoredReadState(slot, value)
             }
         }
-        self.storedReadStates = updated
     }
 
     /// A read-state commit ended: the slot's stored operation is fed again on its next change; a superseded commit's

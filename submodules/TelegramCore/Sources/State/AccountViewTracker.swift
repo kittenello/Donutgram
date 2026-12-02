@@ -2062,6 +2062,7 @@ public final class AccountViewTracker {
                         addHole = true
                     }
                     
+                    let accountPeerId = self.accountPeerId
                     let resetPeerHoleManagement = self.resetPeerHoleManagement
                     let prepared = self.account!.postbox.transaction { transaction -> Void in
                         if transaction.getPeerChatListIndex(peerId) == nil {
@@ -2069,7 +2070,7 @@ public final class AccountViewTracker {
                                 return
                             }
                             // Nothing unread in it, so no local mark is kept over it, but the helper is every writer's (R-3).
-                            resetIncomingReadStatesKeepingLocalMarks(transaction: transaction, [peerId: [Namespaces.Message.Cloud: channelReadStateOnOpenOutsideChatList(peer: transaction.getPeer(peerId))]], context: "channel opened outside the chat list")
+                            resetIncomingReadStatesKeepingLocalMarks(transaction: transaction, accountPeerId: accountPeerId, [peerId: [Namespaces.Message.Cloud: channelReadStateOnOpenOutsideChatList(peer: transaction.getPeer(peerId))]], context: "channel opened outside the chat list")
                             if addHole {
                                 resetPeerHoleManagement?(peerId)
                                 transaction.addHole(peerId: peerId, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... (Int32.max - 1))

@@ -477,7 +477,7 @@ public final class WebAppController: ViewController, AttachmentContainable {
             
             self.botVerificationIconDisposable = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: controller.botId))
             |> deliverOnMainQueue).start(next: { [weak self] peer in
-                guard let self, let verificationIconFileId = peer?.verificationIconFileId else {
+                guard let self, let verificationIconFileId = peer?.donutgramDisplayVerificationIconFileId else {
                     return
                 }
                 self.botVerificationIconFileId = verificationIconFileId

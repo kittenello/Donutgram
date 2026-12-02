@@ -14,6 +14,7 @@ import TextFormat
 import GlassBackgroundComponent
 import AlertComponent
 import PremiumAlertController
+import DGSimpleSettings
 
 /// "Always use in this chat" (the AI Editor's switch): a message sent in the chat is rewritten with the saved parameters
 /// first, with a light going through the field and the plane in flight on the send button.
@@ -58,7 +59,7 @@ extension ChatTextInputPanelDictation {
     /// Whether a send here is rewritten first: the chat has parameters that change the text, and the composer holds a
     /// new text message (not an edit, a voice draft or rich content the AI request cannot carry).
     private func rewritesOnSend(interfaceState: ChatPresentationInterfaceState) -> Bool {
-        guard let panel = self.panel, panel.isAIEnabled, self.alwaysAISettings?.mode != nil, let richTextInputNode = panel.richTextInputNode else {
+        guard let panel = self.panel, panel.isAIEnabled, !DGSimpleSettings.shared.hideAIFeatures, self.alwaysAISettings?.mode != nil, let richTextInputNode = panel.richTextInputNode else {
             return false
         }
         if richTextInputNode.usesNativeRichTextEngine {

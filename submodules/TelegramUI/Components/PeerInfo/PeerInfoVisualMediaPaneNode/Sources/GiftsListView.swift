@@ -698,7 +698,7 @@ final class GiftsListView: UIView {
                     // An on-chain listing sent from here carries only its TON price until the server reports the lot.
                     resellAmount = gift.resellAmounts?.first(where: { $0.currency == .stars }) ?? gift.resellAmounts?.first(where: { $0.currency == .ton })
                     
-                    if !resellAmounts.isEmpty {
+                    if !(gift.resellAmounts ?? []).isEmpty {
                         ribbonText = params.presentationData.strings.PeerInfo_Gifts_Sale
                         ribbonFont = .larger
                         ribbonColor = .green

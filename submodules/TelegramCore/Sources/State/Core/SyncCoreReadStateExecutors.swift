@@ -100,6 +100,8 @@ final class SyncCoreReadStateAnswerBox {
         case server(state: PeerReadState, resetEpoch: Int)
         /// A thread read up to `maxId`, which the server now has.
         case threadPushed(maxId: Int32)
+        /// Donutgram: a push suppressed because the chat is read only on this device (ghost local read).
+        case ghostSuppressed
     }
 
     let content: Content
@@ -128,14 +130,22 @@ private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code:
 
 /// A chat's push: its local read state, read now, sent once.
 private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
-    return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
-        return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
+    return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?, Bool) in
+        let peer = transaction.getPeer(peerId)
+        // Donutgram: checked in the transaction that reads the state to push, so a local read can't get into the push.
+        if donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) != nil {
+            return (peer, nil, true)
+        }
+        return (peer, syncCoreLocalReadState(transaction: transaction, peerId: peerId), false)
     }
-    |> mapToSignal { peer, local -> Signal<SyncCoreReadStateAnswer, NoError> in
+    |> mapToSignal { peer, local, isGhostLocalRead -> Signal<SyncCoreReadStateAnswer, NoError> in
         guard let peer else {
             return .single(.failed(error: syncCoreReadStatePeerNotStored))
         }
-        guard donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) == nil, peerKeepsReadState(peer), let (namespace, readState) = local else {
+        if isGhostLocalRead {
+            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.ghostSuppressed)))
+        }
+        guard peerKeepsReadState(peer), let (namespace, readState) = local else {
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
@@ -191,6 +201,8 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPee
         }
         return syncCoreReadStateAnswer(sent
         |> map { _ -> SyncCoreReadStateAnswer in
+            // Donutgram: reading a chat shows the reader online on the server.
+            donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
             return .pushed(content: pushed)
         })
     }
@@ -248,17 +260,22 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
                     switch dialog {
                     case let .dialog(dialogData):
                         let state: PeerReadState = .idBased(maxIncomingReadId: dialogData.readInboxMaxId, maxOutgoingReadId: dialogData.readOutboxMaxId, maxKnownId: dialogData.topMessage, count: dialogData.unreadCount, markedUnread: (dialogData.flags & (1 << 3)) != 0)
-                        let answer: SyncCoreReadStateAnswer = .state(mark: syncCoreReadMark(dialogData.readInboxMaxId), content: SyncCoreReadStateAnswerBox(.server(state: state, resetEpoch: resetEpoch)))
+                        let serverMark = syncCoreReadMark(dialogData.readInboxMaxId)
                         // The dialog's draft, non-empty and newer than the local one (finding A; owner, 2026-11-05: "Apply
                         // it (Recommended)"), as the old path's validation applies it.
                         let draft = dialogData.draft
-                        return postbox.transaction { transaction -> Void in
+                        return postbox.transaction { transaction -> SyncCoreReadStateAnswer in
                             _internal_applyFetchedDialogDraft(transaction: transaction, accountPeerId: accountPeerId, peerId: peerId, threadId: nil, draft: draft)
+                            // Donutgram: a chat read only on this device is ahead of the server on purpose, and disabling
+                            // ghost mode can lower Postbox's local mark below `localMark` before `showReadStates` drops the
+                            // older request; keep `answerMark` at least at `localMark` in both cases so the ReadState
+                            // machine commits `state` instead of diverting to a push.
+                            let currentLocalMark = syncCoreReadMark(syncCoreLocalReadState(transaction: transaction, peerId: peerId)?.1)
+                            let isGhostLocalRead = donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) != nil
+                            let answerMark = (isGhostLocalRead || currentLocalMark <= serverMark) ? max(localMark, serverMark) : serverMark
+                            return .state(mark: answerMark, content: SyncCoreReadStateAnswerBox(.server(state: state, resetEpoch: resetEpoch)))
                         }
                         |> castError(SyncCoreRequestError.self)
-                        |> map { _ -> SyncCoreReadStateAnswer in
-                            return answer
-                        }
                     case .dialogCommunity:
                         return .single(nothing)
                     case .dialogFolder:
@@ -428,6 +445,21 @@ extension AccountStateManager.Impl {
                     return (.applied, syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: .Validate))
                 }
                 transaction.confirmSynchronizedIncomingReadState(peerId)
+            case .ghostSuppressed:
+                // Donutgram: a push suppressed for a ghost-locally-read chat never reached the server. If the ghost local
+                // read was cleared in the meantime, supersede so any real push/validation now stored runs; otherwise
+                // validate to update the server baseline underneath the local read.
+                if donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) == nil {
+                    if transaction.getIncomingReadStateSynchronizationOperation(peerId) != nil {
+                        return superseded("ghost local read cleared before suppressed push committed")
+                    }
+                    transaction.confirmSynchronizedIncomingReadState(peerId)
+                } else if peerId.namespace != Namespaces.Peer.SecretChat, transaction.getIncomingReadStateSynchronizationOperation(peerId) != nil, let peer = transaction.getPeer(peerId), peerKeepsReadState(peer) {
+                    transaction.setNeedsIncomingReadStateSynchronization(peerId)
+                    return (.applied, syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: .Validate))
+                } else {
+                    transaction.confirmSynchronizedIncomingReadState(peerId)
+                }
             case let .pushed(namespace, pushed):
                 if let current = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1, !pushedReadStateCoversLocalMark(local: current, pushed: pushed) {
                     return superseded("the local read state is not the one pushed (\(current) over \(pushed))")
@@ -444,6 +476,9 @@ extension AccountStateManager.Impl {
             case let .server(readState, resetEpoch):
                 if chatListResetEpoch.with({ $0 }) != resetEpoch {
                     return superseded("an account reset committed since the validation was sent")
+                }
+                if donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) == nil, syncCoreReadMark(local?.1) > syncCoreReadMark(readState) {
+                    return superseded("the local read mark moved past the server's validation answer (\(String(describing: local?.1)) over \(readState))")
                 }
                 // As `validatePeerReadState` writes: the server's state over the stored outgoing mark, a local mark
                 // ahead of the server's kept with its push (R-2, R-3).

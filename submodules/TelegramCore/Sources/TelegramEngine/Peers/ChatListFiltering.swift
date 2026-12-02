@@ -1989,6 +1989,9 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             // deleted here, and one deleted elsewhere as made here, by the next sync.
             let storeAtAnswer = storeAnswered({ state in
                 state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)
+                if localPresentation {
+                    state.filters = state.donutgramApplyingLocalColors(state.filters)
+                }
                 var base = state.remoteFilters ?? []
                 for remoteFilter in remoteFilters {
                     guard let merged = mergedFilters.first(where: { $0.id == remoteFilter.id }), remoteFilter.withLocalOnlyPeers(from: merged) == merged else {

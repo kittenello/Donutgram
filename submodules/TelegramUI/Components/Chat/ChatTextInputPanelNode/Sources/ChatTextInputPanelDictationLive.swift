@@ -15,6 +15,7 @@ import ChatTextInputMediaRecordingButton
 import ContextUI
 import ChatInputTextNode
 import GlassBackgroundComponent
+import DGSimpleSettings
 
 /// A locked voice recording written out live over the chat: a second field (`ChatInputDictationLiveCard`) comes up out
 /// of the input field and the recording's words come into it as they are said, heard on the device by a recognizer
@@ -322,7 +323,7 @@ extension ChatTextInputPanelDictation {
             return
         }
         let card = live.card
-        card.isEnhanceAvailable = panel.isAIEnabled
+        card.isEnhanceAvailable = panel.isAIEnabled && !DGSimpleSettings.shared.hideAIFeatures
         // Nothing of it shows before the drop it comes out of.
         card.prepareForRise()
         overlay.addSubview(card)
@@ -482,6 +483,9 @@ extension ChatTextInputPanelDictation {
     }
 
     private func raiseLiveEnhance(_ live: Live) {
+        guard !DGSimpleSettings.shared.hideAIFeatures else {
+            return
+        }
         let card = live.card
         guard let panel = self.panel, let theme = panel.presentationInterfaceState?.theme, card.window != nil, let overlay = card.superview else {
             card.setEnhanceShown(true, animated: false)
@@ -489,7 +493,7 @@ extension ChatTextInputPanelDictation {
         }
         let glassContainer = panel.glassBackgroundContainer.contentView
         let island = panel.attachmentButtonBackground
-        guard panel.isAIEnabled, island.superview === glassContainer, island.alpha > 0.0 else {
+        guard panel.isAIEnabled && !DGSimpleSettings.shared.hideAIFeatures, island.superview === glassContainer, island.alpha > 0.0 else {
             card.setEnhanceShown(true, animated: true)
             return
         }

@@ -1,6 +1,7 @@
 """Compile actual display getters, settings and badge lookup against small peer fixtures."""
 from pathlib import Path
 import argparse
+import re
 import shutil
 import subprocess
 import tempfile
@@ -56,8 +57,30 @@ def harness():
         "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageForwardInfoBadges.swift",
         "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowActions.swift",
         "submodules/ImportStickerPackUI/Sources/StickerPackPreviewGridItem.swift",
-        "submodules/ImportStickerPackUI/Sources/ImportStickerPackControllerNode.swift",
     }
+    # Raw peer `.verificationIconFileId` reads allowed only for model copies or bot-verification admin actions.
+    icon_exceptions = {
+        "submodules/TelegramUI/Components/Chat/ChatRecentActionsController/Sources/ChatRecentActionsHistoryTransition.swift",
+        "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileBotEditHandler.swift",
+        "submodules/TelegramUI/Components/RankChatPreviewItem/Sources/RankChatPreviewItem.swift",
+    }
+    # Already-filtered view-model / struct properties named `verificationIconFileId` (never raw peer reads).
+    icon_model_files = {
+        "submodules/TelegramUI/Components/Chat/ChatMessageForwardInfoNode/Sources/ChatMessageForwardInfoNode.swift",
+        "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageForwardInfoBadges.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileChannelSnapshotAdapter.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileGroupSnapshotAdapter.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift",
+        "submodules/WebUI/Sources/FullscreenControlsComponent.swift",
+        "submodules/WebUI/Sources/WebAppController.swift",
+        "submodules/WebUI/Sources/WebAppTitleView.swift",
+    }
+    icon_model_receivers = {"self", "lhs", "rhs", "content", "badges", "snapshot", "component", "title"}
+    icon_access_re = re.compile(r"(\w+)\??\.verificationIconFileId\b")
     for file in (ROOT / "submodules").rglob("*.swift"):
         relative = file.relative_to(ROOT).as_posix()
         if relative.startswith(("submodules/TelegramCore/", "submodules/TelegramApi/")) or "/Tests/" in relative:
@@ -65,9 +88,13 @@ def harness():
         source = file.read_text(encoding="utf-8")
         if ".isVerified" in source:
             assert relative in exceptions, f"Unfiltered UI verification: {relative}"
-        for line in source.splitlines():
-            if "= peer.verificationIconFileId {" in line or "= item.peer.verificationIconFileId {" in line:
-                assert relative.endswith("PeerInfoScreen.swift"), f"Unfiltered third-party icon: {relative}"
+        for match in icon_access_re.finditer(source):
+            receiver = match.group(1)
+            if relative in icon_exceptions:
+                continue
+            if relative in icon_model_files and receiver in icon_model_receivers:
+                continue
+            raise AssertionError(f"Unfiltered third-party icon ({receiver}.verificationIconFileId): {relative}")
 
     profile = (ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift").read_text(encoding="utf-8")
     assert profile.count("DonutgramVerificationDisplay.verification((data.cachedData as?") == 2

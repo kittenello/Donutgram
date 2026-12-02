@@ -1090,9 +1090,17 @@ public func chatListSubChatMenuItems(context: AccountContext, parentPeerId: Engi
             }))
         case .markAsRead, .markAsUnread:
             let markAsUnread = action == .markAsUnread
-            return .action(ContextMenuActionItem(text: markAsUnread ? strings.ChatList_Context_MarkAsUnread : strings.ChatList_Context_MarkAsRead, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: markAsUnread ? "Chat/Context Menu/MarkAsUnread" : "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { _, f in
-                let _ = context.engine.messages.togglePeerUnreadMarkInteractively(peerId: parentPeerId, threadId: threadId, setToValue: markAsUnread).startStandalone()
+            return .action(ContextMenuActionItem(text: markAsUnread ? strings.ChatList_Context_MarkAsUnread : strings.ChatList_Context_MarkAsRead, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: markAsUnread ? "Chat/Context Menu/MarkAsUnread" : "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor) }, action: { [weak chatListController] _, f in
                 f(.default)
+                if markAsUnread {
+                    let _ = context.engine.messages.togglePeerUnreadMarkInteractively(peerId: parentPeerId, threadId: threadId, setToValue: true).startStandalone()
+                } else {
+                    donutgramConfirmReadInGhostMode(context: context, present: { c in
+                        chatListController?.present(c, in: .window(.root))
+                    }, proceed: {
+                        let _ = context.engine.messages.togglePeerUnreadMarkInteractively(peerId: parentPeerId, threadId: threadId, setToValue: false).startStandalone()
+                    })
+                }
             }))
         case .delete:
             return .action(ContextMenuActionItem(text: strings.ChatList_Context_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak chatListController] _, f in

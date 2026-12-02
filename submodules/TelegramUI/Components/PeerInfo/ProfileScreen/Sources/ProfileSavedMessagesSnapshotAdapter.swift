@@ -61,7 +61,7 @@ extension ProfileSnapshot {
             isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
             isOwnPeer: isAccount,
             isSuspiciousPeer: false,
-            verificationIconFileId: headerPeer?.verificationIconFileId
+            verificationIconFileId: headerPeer?.donutgramDisplayVerificationIconFileId
         )
 
         self.init(

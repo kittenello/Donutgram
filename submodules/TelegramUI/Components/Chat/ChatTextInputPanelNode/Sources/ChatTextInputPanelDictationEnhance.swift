@@ -16,12 +16,13 @@ import ContextUI
 import GlassBackgroundComponent
 import EmojiTextAttachmentView
 import AnimationCache
+import DGSimpleSettings
 
 extension ChatTextInputPanelDictation {
     // MARK: - Enhance
 
     func showEnhance() {
-        guard let panel = self.panel, panel.isAIEnabled, let context = panel.context, let overlay = panel.viewForOverlayContent else {
+        guard let panel = self.panel, panel.isAIEnabled, !DGSimpleSettings.shared.hideAIFeatures, let context = panel.context, let overlay = panel.viewForOverlayContent else {
             return
         }
         if let enhance = self.enhance, !enhance.isDismissing {

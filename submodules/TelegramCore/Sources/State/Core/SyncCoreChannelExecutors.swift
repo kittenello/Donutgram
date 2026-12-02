@@ -257,6 +257,9 @@ extension AccountStateManager.Impl {
         }
         |> castError(MTRpcError.self)
         |> mapToSignal { peer -> Signal<SyncCoreChannelAnswer, MTRpcError> in
+            if let peer, donutgramPeerIsBanned(peer) {
+                return .single(.unavailable)
+            }
             switch request {
             case let .difference(_, pts, limit):
                 Logger.shared.log("State", "SyncCoreHost: channel \(peerId) getChannelDifference from pts \(syncCoreValue(pts))")

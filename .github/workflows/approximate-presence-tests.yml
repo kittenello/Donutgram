@@ -8,7 +8,7 @@ on:
       - 'submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramUserPresence.swift'
       - 'submodules/TelegramCore/Sources/UpdatePeers.swift'
       - 'submodules/TelegramStringFormatting/Sources/PresenceStrings.swift'
-      - 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift'
+      - 'submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift'
       - 'Tests/approximate_presence/**'
       - '.github/workflows/approximate-presence-tests.yml'
   workflow_dispatch:

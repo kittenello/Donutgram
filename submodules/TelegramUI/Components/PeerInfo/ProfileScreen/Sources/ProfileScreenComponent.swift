@@ -132,10 +132,10 @@ final class ProfileScreenComponent: Component {
     /// The peer's verification, from a user's or a group's or channel's cached data.
     static func peerVerification(_ cachedData: EngineCachedPeerData?) -> PeerVerification? {
         if let cachedData = cachedData as? CachedUserData {
-            return cachedData.verification
+            return DonutgramVerificationDisplay.verification(cachedData.verification)
         }
         if let cachedData = cachedData as? CachedChannelData {
-            return cachedData.verification
+            return DonutgramVerificationDisplay.verification(cachedData.verification)
         }
         return nil
     }

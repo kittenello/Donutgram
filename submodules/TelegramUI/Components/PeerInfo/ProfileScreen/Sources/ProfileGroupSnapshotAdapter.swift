@@ -57,7 +57,7 @@ extension ProfileSnapshot {
             if let cachedData = data.cachedData as? CachedChannelData {
                 hasCachedData = true
                 about = cachedData.about
-                hasVerification = cachedData.verification != nil
+                hasVerification = DonutgramVerificationDisplay.verification(cachedData.verification) != nil
                 // Today's Balance: revenue the account may view, above zero overall (`PeerInfoProfileItems.swift:816-824`).
                 if cachedData.flags.contains(.canViewRevenue) || cachedData.flags.contains(.canViewStarsRevenue) {
                     let overallRevenue = data.revenueStatsState?.balances.overallRevenue.amount.value ?? 0
@@ -138,7 +138,7 @@ extension ProfileSnapshot {
             isPremiumEnabled: false,
             isOwnPeer: false,
             isSuspiciousPeer: false,
-            verificationIconFileId: peer.verificationIconFileId
+            verificationIconFileId: peer.donutgramDisplayVerificationIconFileId
         )
 
         let isMuted = peerInfoIsChatMuted(peer: peer, peerNotificationSettings: data.peerNotificationSettings, threadNotificationSettings: data.threadNotificationSettings, globalNotificationSettings: data.globalNotificationSettings)

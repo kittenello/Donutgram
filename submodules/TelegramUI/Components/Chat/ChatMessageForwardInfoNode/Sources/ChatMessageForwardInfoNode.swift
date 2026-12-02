@@ -592,10 +592,19 @@ public class ChatMessageForwardInfoNode: ASDisplayNode {
                         node.nameNode = nameNode
                         node.addSubnode(nameNode)
                     }
+                    let rawViaWidth = viaBotLayoutAndApply?.0.size.width ?? 0.0
+                    let effectiveViaWidth: CGFloat
+                    if isViaBotOnOwnLine {
+                        effectiveViaWidth = 0.0
+                    } else if viaBotFollowsName {
+                        effectiveViaWidth = max(0.0, nameLayout.trailingLineWidth + rawViaWidth - nameLayout.size.width)
+                    } else {
+                        effectiveViaWidth = rawViaWidth
+                    }
                     let badgesLayout = ChatMessageForwardInfoBadges.layout(
                         content: badges,
                         nameFrame: CGRect(origin: CGPoint(x: leftOffset + authorAvatarInset, y: titleLayout.size.height + titleAuthorSpacing), size: nameLayout.size),
-                        viaWidth: viaBotLayoutAndApply?.0.size.width ?? 0.0
+                        viaWidth: effectiveViaWidth
                     )
                     nameFrame = badgesLayout.name
                     verificationIconFrame = badgesLayout.verificationIcon

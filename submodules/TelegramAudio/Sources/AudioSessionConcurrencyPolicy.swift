@@ -147,6 +147,7 @@ enum AudioSessionHolderClass: Equatable {
     case call
     case recorder(mixes: Bool)
     case foregroundPlayer
+    case mixableForegroundPlayer
     case mixablePlayer
 
     init(_ type: ManagedAudioSessionType) {
@@ -157,7 +158,9 @@ enum AudioSessionHolderClass: Equatable {
             self = .recorder(mixes: withOthers)
         case .play(mixWithOthers: false), .playWithPossiblePortOverride:
             self = .foregroundPlayer
-        case .play(mixWithOthers: true), .ambient, .playWithPossiblePortOverrideAndMixWithOthers:
+        case .playWithPossiblePortOverrideAndMixWithOthers:
+            self = .mixableForegroundPlayer
+        case .play(mixWithOthers: true), .ambient:
             self = .mixablePlayer
         }
     }
@@ -170,7 +173,7 @@ enum AudioSessionHolderClass: Equatable {
             return 3
         case .recorder:
             return 2
-        case .foregroundPlayer:
+        case .foregroundPlayer, .mixableForegroundPlayer:
             return 1
         case .mixablePlayer:
             return 0
@@ -179,7 +182,7 @@ enum AudioSessionHolderClass: Equatable {
 
     var mixes: Bool {
         switch self {
-        case .call, .mixablePlayer:
+        case .call, .mixableForegroundPlayer, .mixablePlayer:
             return true
         case let .recorder(mixes):
             return mixes
@@ -218,9 +221,13 @@ func audioSessionHolderRelation(newer: ManagedAudioSessionType, older: ManagedAu
         return .coexist
     case (.recorder(mixes: false), _):
         return .newerSuspendsOlder
-    case (.foregroundPlayer, .foregroundPlayer):
+    case (.foregroundPlayer, .foregroundPlayer), (.foregroundPlayer, .mixableForegroundPlayer):
         return .newerSuspendsOlder
     case (.foregroundPlayer, _):
+        return .coexist
+    case (.mixableForegroundPlayer, .mixableForegroundPlayer):
+        return .newerSuspendsOlder
+    case (.mixableForegroundPlayer, _):
         return .coexist
     case (.mixablePlayer, _):
         return .coexist

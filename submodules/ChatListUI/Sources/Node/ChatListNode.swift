@@ -2245,7 +2245,8 @@ public final class ChatListNode: ListViewImpl {
             donutgramRemovePingsEnabled()
         )
         |> mapToSignal { request, _ -> Signal<(ChatListNodeViewUpdate, ChatListFilter?), NoError> in
-            return chatListViewForLocation(chatListLocation: location, location: request.location, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: request.unreadOnly)
+            let listLocation = request.location
+            return chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: request.unreadOnly)
             |> map { update in
                 return (update, listLocation.filter)
             }

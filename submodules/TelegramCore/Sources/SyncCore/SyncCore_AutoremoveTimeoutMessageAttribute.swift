@@ -211,6 +211,9 @@ public extension Message {
     /// cloud chat's media timer (`AutoclearTimeoutMessageAttribute`), or an autoremove timer that `isMediaViewTimer`
     /// tells to be one.
     var hasMediaViewTimer: Bool {
+        if self.localTags.contains(.donutgramSavedViewOnce) {
+            return false
+        }
         for attribute in self.attributes {
             if let attribute = attribute as? AutoremoveTimeoutMessageAttribute {
                 if isMediaViewTimer(timeout: attribute.timeout, countdownBeginTime: attribute.countdownBeginTime, media: self.media) {

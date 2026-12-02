@@ -852,7 +852,8 @@ func storeSparseCalendarMessages(transaction: Transaction, messages: [StoreMessa
     }
     let notDeleted = fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: messages, logTag: "SparseMessageCalendar", logPrefix: "calendar page")
     let current = fetchedMessagesWithRecentEdits(transaction: transaction, messages: notDeleted, since: sentAt, logTag: "SparseMessageCalendar", logPrefix: "calendar page")
-    let _ = transaction.addMessages(current, location: .Random)
+    // Donutgram: these messages may already be stored; keep their local-only state.
+    let _ = transaction.addMessages(donutgramPreservingLocalState(transaction: transaction, messages: current), location: .Random)
     return true
 }
 

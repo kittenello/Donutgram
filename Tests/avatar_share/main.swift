@@ -54,7 +54,7 @@ final class MediaBox {
     func moveResourceData(from: Int64, to: Int64) {
         if let data = self.values.removeValue(forKey: from) { self.values[to] = data; self.writes.append(to) }
     }
-    func cachedRepresentationCompletePath(_ id: Int64, keepDuration: KeepDuration, representationId: String) -> String {
+    func cachedRepresentationStoragePath(_ id: Int64, keepDuration: KeepDuration, representationId: String) -> String {
         return FileManager.default.temporaryDirectory.appendingPathComponent("absent-frame-" + UUID().uuidString).path
     }
 }

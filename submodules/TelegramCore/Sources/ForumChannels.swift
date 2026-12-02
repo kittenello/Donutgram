@@ -627,7 +627,8 @@ func applyLoadMessageHistoryThreadsResultMerging(accountPeerId: PeerId, transact
     
     let notDeleted = fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: result.messages, logTag: "TopicList", logPrefix: "topic-list page")
     let messages = fetchedMessagesWithRecentEdits(transaction: transaction, messages: notDeleted, since: fetchStartedAt, logTag: "TopicList", logPrefix: "topic-list page")
-    let _ = InternalAccountState.addMessages(transaction: transaction, messages: messages, location: .Random)
+    // Donutgram: topic top messages may already be stored; keep their local-only state.
+    let _ = InternalAccountState.addMessages(transaction: transaction, messages: donutgramPreservingLocalState(transaction: transaction, messages: messages), location: .Random)
     
     for item in result.items {
         let info: StoredMessageHistoryThreadInfo?
