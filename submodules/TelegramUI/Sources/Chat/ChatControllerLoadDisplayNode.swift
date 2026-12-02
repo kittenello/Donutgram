@@ -1081,7 +1081,7 @@ extension ChatControllerImpl {
                 let transformedMessages = strongSelf.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone)
                 
                 if strongSelf.donutgramInterceptLinkSend(transformedMessages, peerId: peerId) {
-                    return
+                    return true
                 }
                 
                 var forwardedMessages: [[EnqueueMessage]] = []
