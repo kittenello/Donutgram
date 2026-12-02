@@ -1,5 +1,6 @@
 import Foundation
 import DGSimpleSettings
+import PeerInfoPaneNode
 import UIKit
 import Display
 import SwiftSignalKit
