@@ -127,7 +127,6 @@ import WallpaperGridScreen
 import VideoMessageCameraScreen
 import TopMessageReactions
 import AudioWaveform
-import DGSimpleSettings
 import PeerNameColorScreen
 import ChatEmptyNode
 import ChatMediaInputStickerGridItem

@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import SwiftSignalKit
@@ -184,7 +185,13 @@ final class ProfileSharingHandler: ProfileActionHandler {
 
     private func copyPhone() {
         let environment = self.environment
-        guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+        guard case let .user(user) = environment.userPeer else {
+            return
+        }
+        let isMyProfile = user.id == environment.context.account.peerId && profileEntryIsMyProfile(environment.entry)
+        let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectivePhone: String? = DGSimpleSettings.shared.hidePhoneNumber ? nil : (isMyProfile && DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty ? visualPhone : user.phone)
+        guard let phone = effectivePhone, !phone.isEmpty else {
             return
         }
         UIPasteboard.general.string = formatPhoneNumber(context: environment.context, number: phone)

@@ -493,31 +493,35 @@ func messageCounterReadAllTag(_ kind: MessageCounterKind) -> PeerOperationLogTag
     }
 }
 
-/// A read-all the log holds: its entry, and the version its read left on the key (nil: queued before counters, which
-/// confirms nothing).
+/// A read-all the log holds: its entry, max message id, and the version its read left on the key (nil: queued before
+/// counters, which confirms nothing).
 struct MessageCounterStoredReadAll: Equatable {
     let tagLocalIndex: Int32
+    let maxId: MessageId.Id
     let version: Int32?
 }
 
 /// The key of a read-all log entry of `kind`, and what it carries; nil for contents of another type.
 func messageCounterStoredReadAll(peerId: PeerId, tagLocalIndex: Int32, contents: PostboxCoding, kind: MessageCounterKind) -> (key: MessageCounterKey, readAll: MessageCounterStoredReadAll)? {
     let threadId: Int64?
+    let maxId: MessageId.Id
     let version: Int32?
     if kind == .mention {
         guard let operation = contents as? SynchronizeMarkAllUnseenPersonalMessagesOperation else {
             return nil
         }
         threadId = operation.threadId
+        maxId = operation.maxId
         version = operation.counterVersion
     } else {
         guard let operation = contents as? SynchronizeMarkAllUnseenReactionsOperation else {
             return nil
         }
         threadId = operation.threadId
+        maxId = operation.maxId
         version = operation.counterVersion
     }
-    return (MessageCounterKey(peerId: peerId, threadId: threadId, kind: kind), MessageCounterStoredReadAll(tagLocalIndex: tagLocalIndex, version: version))
+    return (MessageCounterKey(peerId: peerId, threadId: threadId, kind: kind), MessageCounterStoredReadAll(tagLocalIndex: tagLocalIndex, maxId: maxId, version: version))
 }
 
 /// The read-all of `key` the log holds now: the newest (the adders keep one per chat or thread).
@@ -576,36 +580,206 @@ func messageCounterReadAllPtsGroup(peerId: PeerId, pts: Int32, ptsCount: Int32) 
     return .updatePts(pts: pts, ptsCount: ptsCount)
 }
 
+/// Result of Donutgram's selective mention read in ghost mode: ordinary text mentions are marked via
+/// `readMessageContents` while voice/round/view-once mentions stay unconsumed on the server.
+enum DonutgramSelectiveMentionReadResult {
+    case completed(acknowledged: Bool, didReadAny: Bool, updateGroups: [UpdateGroup])
+    case definite(MTRpcError, updateGroups: [UpdateGroup])
+    case transient(updateGroups: [UpdateGroup])
+}
+
+func donutgramReadOrdinaryMentions(
+    transaction: Transaction,
+    network: Network,
+    accountPeerId: PeerId,
+    key: MessageCounterKey,
+    maxId: MessageId.Id,
+    mode: MessageCounterSend
+) -> Signal<DonutgramSelectiveMentionReadResult, NoError>? {
+    guard let peer = transaction.getPeer(key.peerId), let inputPeer = apiInputPeer(peer) else {
+        return nil
+    }
+    var flags: Int32 = 0
+    var topMsgId: Int32?
+    if let threadId = key.threadId {
+        if peer.isMonoForum {
+            return nil
+        }
+        flags |= 1 << 0
+        topMsgId = Int32(clamping: threadId)
+    }
+    let inputChannel = apiInputChannel(peer)
+    let peerIsForum = peer.isForumOrMonoForum
+    let limit: Int32 = 100
+
+    func page(offsetId: Int32, hasRemaining: Bool, didReadAny: Bool, updateGroups: [UpdateGroup]) -> Signal<DonutgramSelectiveMentionReadResult, NoError> {
+        return sendMessageCounterRequest(
+            network.request(Api.functions.messages.getUnreadMentions(
+                flags: flags,
+                peer: inputPeer,
+                topMsgId: topMsgId,
+                offsetId: offsetId,
+                addOffset: 0,
+                limit: limit,
+                maxId: 0,
+                minId: 0
+            )),
+            mode: mode,
+            logTag: "SynchronizeMarkAllUnseen",
+            describe: { "\(key): getUnreadMentions(\(offsetId))" }
+        )
+        |> mapToSignal { sent -> Signal<DonutgramSelectiveMentionReadResult, NoError> in
+            switch sent {
+            case .transient:
+                return .single(.transient(updateGroups: updateGroups))
+            case let .definite(error):
+                return .single(.definite(error, updateGroups: updateGroups))
+            case let .answered(result):
+                let messages: [Api.Message]
+                switch result {
+                case let .messages(messagesData):
+                    messages = messagesData.messages
+                case let .channelMessages(channelMessagesData):
+                    messages = channelMessagesData.messages
+                case .messagesNotModified:
+                    messages = []
+                case let .messagesSlice(messagesSliceData):
+                    messages = messagesSliceData.messages
+                }
+                var keptUnread = Set<MessageId>()
+                for message in messages {
+                    if let id = message.id(),
+                       let storeMessage = StoreMessage(apiMessage: message, accountPeerId: accountPeerId, peerIsForum: peerIsForum),
+                       storeMessage.attributes.contains(where: { ($0 as? ConsumableContentMessageAttribute)?.consumed == false }) {
+                        keptUnread.insert(id)
+                    }
+                }
+                let ids = messages.compactMap { $0.id() }
+                let hasNewerThanMax = maxId > 0 && ids.contains(where: { $0.id > maxId })
+                let nextHasRemaining = hasRemaining || !keptUnread.isEmpty || hasNewerThanMax
+                let filteredIds = ids.filter { (maxId <= 0 || $0.id <= maxId) && !keptUnread.contains($0) }
+                let minFetchedId = ids.min()?.id
+                let nextOffsetId: Int32? = (ids.count < Int(limit) || ids.isEmpty) ? nil : minFetchedId
+                let continueOrFinish: (Bool, [UpdateGroup]) -> Signal<DonutgramSelectiveMentionReadResult, NoError> = { nextDidReadAny, accumulatedGroups in
+                    if let nextOffsetId, nextOffsetId > 1, (offsetId == 0 || nextOffsetId < offsetId) {
+                        return page(offsetId: nextOffsetId, hasRemaining: nextHasRemaining, didReadAny: nextDidReadAny, updateGroups: accumulatedGroups)
+                    }
+                    return .single(.completed(acknowledged: !nextHasRemaining, didReadAny: nextDidReadAny, updateGroups: accumulatedGroups))
+                }
+                if filteredIds.isEmpty {
+                    return continueOrFinish(didReadAny, updateGroups)
+                }
+                if key.peerId.namespace == Namespaces.Peer.CloudChannel {
+                    guard let inputChannel else {
+                        return .single(.completed(acknowledged: false, didReadAny: didReadAny, updateGroups: updateGroups))
+                    }
+                    return sendMessageCounterRequest(
+                        network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: filteredIds.map { $0.id })),
+                        mode: mode,
+                        logTag: "SynchronizeMarkAllUnseen",
+                        describe: { "\(key): channels.readMessageContents" }
+                    )
+                    |> mapToSignal { readSent -> Signal<DonutgramSelectiveMentionReadResult, NoError> in
+                        switch readSent {
+                        case .transient:
+                            return .single(.transient(updateGroups: updateGroups))
+                        case let .definite(error):
+                            return .single(.definite(error, updateGroups: updateGroups))
+                        case .answered:
+                            donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
+                            return continueOrFinish(true, updateGroups)
+                        }
+                    }
+                } else {
+                    return sendMessageCounterRequest(
+                        network.request(Api.functions.messages.readMessageContents(id: filteredIds.map { $0.id })),
+                        mode: mode,
+                        logTag: "SynchronizeMarkAllUnseen",
+                        describe: { "\(key): messages.readMessageContents" }
+                    )
+                    |> mapToSignal { readSent -> Signal<DonutgramSelectiveMentionReadResult, NoError> in
+                        switch readSent {
+                        case .transient:
+                            return .single(.transient(updateGroups: updateGroups))
+                        case let .definite(error):
+                            return .single(.definite(error, updateGroups: updateGroups))
+                        case let .answered(affected):
+                            donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
+                            var nextGroups = updateGroups
+                            switch affected {
+                            case let .affectedMessages(affectedMessagesData):
+                                nextGroups.append(.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount))
+                            }
+                            return continueOrFinish(true, nextGroups)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return page(offsetId: 0, hasRemaining: false, didReadAny: false, updateGroups: [])
+}
+
 /// A read-all's request half on the core path: the read-all the log holds for the key, read in the transaction the
 /// request goes out from (what its commit removes), and the server's answer, or the failure classified (sent once).
 enum MessageCounterReadAllRequest {
     case answered(Api.messages.AffectedHistory, MessageCounterStoredReadAll)
-    case definite(MTRpcError, MessageCounterStoredReadAll)
-    case transient
+    case selectiveCompleted(acknowledged: Bool, didReadAny: Bool, updateGroups: [UpdateGroup], MessageCounterStoredReadAll)
+    case definite(MTRpcError, updateGroups: [UpdateGroup], MessageCounterStoredReadAll)
+    case transient(updateGroups: [UpdateGroup])
     /// Nothing sent: the log holds none for the key (nil), or its chat cannot be addressed.
     case unsent(MessageCounterStoredReadAll?)
 }
 
-func requestMessageCounterReadAll(postbox: Postbox, network: Network, key: MessageCounterKey) -> Signal<MessageCounterReadAllRequest, NoError> {
-    return postbox.transaction { transaction -> (MessageCounterStoredReadAll?, Signal<Api.messages.AffectedHistory, MTRpcError>?) in
-        guard let stored = messageCounterStoredReadAll(transaction: transaction, key: key) else {
-            return (nil, nil)
-        }
-        return (stored, messageCounterReadAllRequest(transaction: transaction, network: network, key: key))
+func requestMessageCounterReadAll(postbox: Postbox, network: Network, accountPeerId: PeerId, key: MessageCounterKey) -> Signal<MessageCounterReadAllRequest, NoError> {
+    enum PreparedReadAll {
+        case standard(MessageCounterStoredReadAll, Signal<Api.messages.AffectedHistory, MTRpcError>)
+        case selective(MessageCounterStoredReadAll, Signal<DonutgramSelectiveMentionReadResult, NoError>)
+        case unsent(MessageCounterStoredReadAll?)
     }
-    |> mapToSignal { stored, request -> Signal<MessageCounterReadAllRequest, NoError> in
-        guard let stored, let request else {
-            return .single(.unsent(stored))
+    return postbox.transaction { transaction -> PreparedReadAll in
+        guard let stored = messageCounterStoredReadAll(transaction: transaction, key: key) else {
+            return .unsent(nil)
         }
-        return sendMessageCounterRequest(request, mode: .once, logTag: "SynchronizeMarkAllUnseen", describe: { "\(key): read all" })
-        |> map { sent -> MessageCounterReadAllRequest in
-            switch sent {
-            case let .answered(answer):
-                return .answered(answer, stored)
-            case let .definite(error):
-                return .definite(error, stored)
-            case .transient:
-                return .transient
+        if key.kind == .mention && donutgramGhostModeBlocksContentReads() {
+            guard let selective = donutgramReadOrdinaryMentions(transaction: transaction, network: network, accountPeerId: accountPeerId, key: key, maxId: stored.maxId, mode: .once) else {
+                return .unsent(stored)
+            }
+            return .selective(stored, selective)
+        }
+        guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: key) else {
+            return .unsent(stored)
+        }
+        return .standard(stored, request)
+    }
+    |> mapToSignal { prepared -> Signal<MessageCounterReadAllRequest, NoError> in
+        switch prepared {
+        case let .unsent(stored):
+            return .single(.unsent(stored))
+        case let .selective(stored, signal):
+            return signal
+            |> map { result -> MessageCounterReadAllRequest in
+                switch result {
+                case let .completed(acknowledged, didReadAny, updateGroups):
+                    return .selectiveCompleted(acknowledged: acknowledged, didReadAny: didReadAny, updateGroups: updateGroups, stored)
+                case let .definite(error, updateGroups):
+                    return .definite(error, updateGroups: updateGroups, stored)
+                case let .transient(updateGroups):
+                    return .transient(updateGroups: updateGroups)
+                }
+            }
+        case let .standard(stored, request):
+            return sendMessageCounterRequest(request, mode: .once, logTag: "SynchronizeMarkAllUnseen", describe: { "\(key): read all" })
+            |> map { sent -> MessageCounterReadAllRequest in
+                switch sent {
+                case let .answered(answer):
+                    return .answered(answer, stored)
+                case let .definite(error):
+                    return .definite(error, updateGroups: [], stored)
+                case .transient:
+                    return .transient(updateGroups: [])
+                }
             }
         }
     }
@@ -616,7 +790,7 @@ func requestMessageCounterReadAll(postbox: Postbox, network: Network, key: Messa
 /// confirmed if nothing moved it since (`confirmMessageCounterReadAll`), unless a newer read-all of the key was stored
 /// meanwhile: its own acknowledgement confirms the key (this one's would move the version that one carries). Returns
 /// that newer one, to be sent in its turn.
-func endMessageCounterReadAll(postbox: Postbox, key: MessageCounterKey, stored: MessageCounterStoredReadAll?, acknowledged: Bool) -> Signal<MessageCounterStoredReadAll?, NoError> {
+func endMessageCounterReadAll(postbox: Postbox, key: MessageCounterKey, stored: MessageCounterStoredReadAll?, acknowledged: Bool, touched: Bool = false) -> Signal<MessageCounterStoredReadAll?, NoError> {
     return postbox.transaction { transaction -> MessageCounterStoredReadAll? in
         if let stored {
             let _ = transaction.operationLogRemoveEntry(peerId: key.peerId, tag: messageCounterReadAllTag(key.kind), tagLocalIndex: stored.tagLocalIndex)
@@ -624,6 +798,8 @@ func endMessageCounterReadAll(postbox: Postbox, key: MessageCounterKey, stored: 
         let remaining = messageCounterStoredReadAll(transaction: transaction, key: key)
         if acknowledged, let stored, remaining == nil {
             confirmMessageCounterReadAll(transaction: transaction, key: key, version: stored.version)
+        } else if touched, remaining == nil {
+            touchMessageCounterReadAll(transaction: transaction, key: key)
         }
         return remaining
     }

@@ -50,7 +50,7 @@ extension ProfileSnapshot {
             isVerified: peer.donutgramDisplayIsVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
-            emojiStatusFileId: emojiStatusFileId,
+            emojiStatusFileId: donutgramHidesPremiumStatus(peerId: peer.id, accountPeerId: context.account.peerId) ? nil : emojiStatusFileId,
             isPremium: false,
             isPremiumEnabled: false,
             isOwnPeer: false,

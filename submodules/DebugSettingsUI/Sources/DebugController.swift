@@ -2662,8 +2662,7 @@ private func debugControllerEntries(context: AccountContext?, sharedContext: Sha
         entries.append(.openWidgetProfilePage)
         #endif
         entries.append(.profileV2(experimentalSettings.profileV2))
-        entries.append(.chatListLegacy(experimentalSettings.chatListLegacy))
-        entries.append(.settingsV2(experimentalSettings.settingsV2))
+        // Donutgram: ChatList v2 and Settings v2 are currently disabled while classic screens carry Donutgram features.
         entries.append(.speechModels)
         entries.append(.concurrentAudioSession(experimentalSettings.concurrentAudioSession))
         entries.append(.deleteLocalTranscriptions)

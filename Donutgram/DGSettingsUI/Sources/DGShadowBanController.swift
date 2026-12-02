@@ -184,6 +184,7 @@ public func dgShadowBanController(context: AccountContext, focusKey: String? = n
         statePromise.set(stateValue.modify { f($0) })
     }
     var pushControllerImpl: ((ViewController) -> Void)?
+    var openPeerImpl: ((EnginePeer) -> Void)?
 
     let arguments = DGShadowBanArguments(context: context, setHideBlocked: { value in
         DGSimpleSettings.shared.hideBlockedMessages = value
@@ -213,9 +214,7 @@ public func dgShadowBanController(context: AccountContext, focusKey: String? = n
     }, removePeer: { peerId in
         DGSimpleSettings.shared.setShadowBanned(false, peerId: peerId.toInt64())
     }, openPeer: { peer in
-        if let controller = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
-            pushControllerImpl?(controller)
-        }
+        openPeerImpl?(peer)
     })
 
     let bannedPeers: Signal<([EnginePeer.Id], [EnginePeer.Id: EnginePeer]), NoError> = DonutgramShadowBan.stateSignal()
@@ -312,6 +311,16 @@ public func dgShadowBanController(context: AccountContext, focusKey: String? = n
     }
     pushControllerImpl = { [weak controller] pushed in
         (controller?.navigationController as? NavigationController)?.pushViewController(pushed)
+    }
+    openPeerImpl = { [weak controller] peer in
+        guard let controller, let navigationController = controller.navigationController as? NavigationController else {
+            return
+        }
+        Task { @MainActor in
+            context.sharedContext.pushPeerInfoController(context: context, peer: peer, source: controller, push: { peerController in
+                navigationController.pushViewController(peerController)
+            })
+        }
     }
     return controller
 }

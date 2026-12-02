@@ -1539,7 +1539,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     /// Draw snow over the wallpaper, behind messages and their transitions.
     private func updateDonutgramSnow(size: CGSize) {
-        guard case .standard(.default) = self.chatPresentationInterfaceState.mode else {
+        guard self.ownsBackgroundNode, case .standard(.default) = self.chatPresentationInterfaceState.mode else {
             return
         }
         let snowView: DGSnowView

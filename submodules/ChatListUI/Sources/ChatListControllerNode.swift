@@ -632,6 +632,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         panRecognizer.delegate = self.wrappedGestureRecognizerDelegate
         panRecognizer.delaysTouchesBegan = false
         panRecognizer.cancelsTouchesInView = true
+        panRecognizer.edgeDirectionsRequireHorizontalDominance = true
         self.panRecognizer = panRecognizer
         self.view.addGestureRecognizer(panRecognizer)
         

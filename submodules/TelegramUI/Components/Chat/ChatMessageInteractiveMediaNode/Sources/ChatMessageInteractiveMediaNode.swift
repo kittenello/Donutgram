@@ -2127,7 +2127,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                             autoFetchFullSizeThumbnail: true,
                                             // The node made here is the one the gallery takes over: protect it as the
                                             // gallery would.
-                                            captureProtected: associatedData.isCopyProtectionEnabled || message.isCopyProtected() || isExtendedMedia || message.paidContent != nil || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout,
+                                            captureProtected: ((associatedData.isCopyProtectionEnabled || message.isCopyProtected()) && !DGSimpleSettings.shared.allowProtectedScreenshots) || isExtendedMedia || message.paidContent != nil || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout,
                                             codecConfiguration: HLSCodecConfiguration(context: context),
                                             // These three reach only the base-file player used when no quality is
                                             // playable.

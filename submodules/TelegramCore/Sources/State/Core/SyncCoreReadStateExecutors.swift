@@ -295,7 +295,7 @@ private enum SyncCoreThreadReadRequest {
 /// A thread's push of `maxId`, sent once: `messages.readSavedHistory` for a monoforum (the thread is the sub-peer),
 /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
 /// named is a definite answer (the old path drops it, logged).
-private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCoreThreadReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
     return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
             return nil
@@ -326,6 +326,7 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: 
         }
         return syncCoreReadStateAnswer(sent
         |> map { _ -> SyncCoreReadStateAnswer in
+            donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
             return .pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId)))
         })
     }
@@ -358,7 +359,7 @@ extension AccountStateManager.Impl {
         if let threadId = slot.threadId {
             switch request {
             case let .push(mark):
-                signal = syncCoreThreadReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark))
+                signal = syncCoreThreadReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark))
             case .validate:
                 // A thread has nothing to validate (its reads are pushes only): the server is taken to have nothing,
                 // so a queued mark above it is pushed.

@@ -87,7 +87,7 @@ extension ReplayContext {
                 if updatedStates[i].0 == namespace {
                     switch updatedStates[i].1 {
                         case let .idBased(currentMaxIncomingReadId, maxOutgoingReadId, maxKnownId, currentCount, markedUnread):
-                            if localReadMarkIsAheadOfServer(localMaxIncomingReadId: currentMaxIncomingReadId, serverMaxIncomingReadId: maxIncomingReadId, serverCount: count, serverMarkedUnread: markedUnread) {
+                            if localReadMarkIsAheadOfServer(localMaxIncomingReadId: currentMaxIncomingReadId, serverMaxIncomingReadId: maxIncomingReadId, serverCount: count, serverMarkedUnread: markedUnread) && donutgramGhostLocalReadState(accountPeerId: accountPeerId, peerId: peerId) == nil {
                                 // The local mark, its count and its push are kept (R-2).
                                 updatedStates[i].1 = .idBased(maxIncomingReadId: currentMaxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: max(maxKnownId, maxIncomingReadId), count: currentCount, markedUnread: markedUnread)
                                 keepsLocalMark = true

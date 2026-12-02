@@ -2865,13 +2865,16 @@ snapshots' refresh and deletions ("Forum topics an answer carries"); topic edits
 updates use their enabled Core API conditions on this branch. Generic request wrappers forward their inner response
 parser without changing sync ordering.
 
-## donutgram local history state after the 13.2 merge
+## donutgram local history state after the 13.5 merge
 
-the split update interpreter and replay retain blocked-peer tracking, ghost read state, approximate activity,
-scheduled pseudo-reply transfer, edit history and unlimited recent stickers. history fills, topic resolution,
-comment roots and account resets preserve local message markers and saved view-once media when storing server copies.
+the split update interpreter, replay and Lean Sync Core executors (`SyncCoreHistoryExecutors`, `SyncCoreReadStateExecutors`,
+`SyncCoreChannelExecutors`, `SyncCoreCounterExecutors`, `SyncCoreTopicListExecutors` and `HistoryViewStateValidation`'s core path)
+retain blocked-peer tracking, ghost read state, approximate activity, scheduled pseudo-reply transfer, edit history and unlimited
+recent stickers. history fills, topic resolution, comment roots, News feed refreshes and account resets preserve local message
+markers and saved view-once media when storing server copies.
 
 received deletions from history confirmation and reset cleanup follow the same saving policy as pushed deletions.
 already saved deleted messages are excluded from confirmation candidates, reset tails and reopened holes, so a saved
 snapshot cannot cause the same history range to be fetched repeatedly. retained banned chats keep their local history,
-chat-list inclusion and pins across account resets. `DonutgramHistoryPreservationTests` pins the confirmation paths.
+chat-list inclusion, closed forum topic boundaries and local-only pins across account resets without polluting server
+pin bases. `DonutgramHistoryPreservationTests` pins the confirmation paths.

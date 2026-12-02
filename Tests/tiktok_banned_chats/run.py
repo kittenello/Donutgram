@@ -31,11 +31,13 @@ def prepare(directory):
     assert "donutgramIsPreservedBannedChat(transaction: transaction, peerId: archivedPeerId)" in holes
     # Every pinned list from the server leaves out a kept chat: reloading the chat list, a full reset, a pins sync.
     pinned_write = source("submodules/TelegramCore/Sources/State/PinnedChatsServerWrite.swift")
-    assert "server = donutgramKeepingPinnedBannedChats(transaction:" in pinned_write
+    assert "let effective = donutgramKeepingPinnedBannedChats(transaction:" in pinned_write
+    assert "transaction.operationLogUpdateEntry" in pinned_write and "SynchronizePinnedChatsOperation(previousItemIds: server)" in pinned_write
     assert "setServerPinnedItemIds(transaction: transaction, groupId: groupId," in holes
     assert "setServerPinnedItemIds(transaction: transaction, groupId: .root," in reset
     pins = source("submodules/TelegramCore/Sources/State/ManagedSynchronizePinnedChatsOperations.swift")
     assert "transaction.setPinnedItemIds(groupId: groupId, itemIds: donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: localItemIds, itemIds: serverItemIds))" in pins
+    assert "transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: serverItemIds)" in pins
     assert "if remoteItemIds == serverItemIds {" in pins and "for itemId in serverItemIds {" in pins and "setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)" not in pins
     cached = source("submodules/TelegramCore/Sources/TelegramEngine/Peers/UpdateCachedPeerData.swift")
     # getFullChannel fails in a channel the account is banned from; a kept chat must not lose its pin and migration link,

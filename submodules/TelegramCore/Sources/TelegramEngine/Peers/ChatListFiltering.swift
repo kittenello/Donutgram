@@ -1795,7 +1795,15 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                             state.filters = state.donutgramApplyingLocalColors(state.filters)
                         }
                         state.remoteFilters = serverFilters
-                        state.displayTags = localPresentation ? (state.donutgramLocalDisplayTags ?? remoteTagsEnabled) : remoteTagsEnabled
+                        let clearedLocalOverride = !localPresentation && state.donutgramLocalDisplayTags != nil
+                        if !localPresentation {
+                            state.donutgramLocalDisplayTags = nil
+                        }
+                        if localPresentation {
+                            state.displayTags = state.donutgramLocalDisplayTags ?? remoteTagsEnabled
+                        } else if clearedLocalOverride || state.displayTags == settings.displayTags {
+                            state.displayTags = remoteTagsEnabled
+                        }
                         state.remoteDisplayTags = remoteTagsEnabled
                         return state
                     })
@@ -2050,7 +2058,17 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                             succeededUpdates: succeededUpdates.with { $0 },
                             reordered: !reorderNeeded || reorderSucceeded.with { $0 }
                         )
-                        state.remoteDisplayTags = tagsNeeded && tagsSucceeded.with({ $0 }) ? localDisplayTags : remoteTagsEnabled
+                        let clearedLocalOverride = !localPresentation && state.donutgramLocalDisplayTags != nil
+                        if !localPresentation {
+                            state.donutgramLocalDisplayTags = nil
+                        }
+                        let effectiveRemoteDisplayTags = tagsNeeded && tagsSucceeded.with({ $0 }) ? localDisplayTags : remoteTagsEnabled
+                        if localPresentation {
+                            state.displayTags = state.donutgramLocalDisplayTags ?? effectiveRemoteDisplayTags
+                        } else if clearedLocalOverride {
+                            state.displayTags = effectiveRemoteDisplayTags
+                        }
+                        state.remoteDisplayTags = effectiveRemoteDisplayTags
                         return state
                     })
                 }

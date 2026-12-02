@@ -844,11 +844,24 @@ public func _internal_fillSavedMessageHistory(accountPeerId: PeerId, postbox: Po
 
 /// `iconEmojiId` (forums only) keeps the topics with that custom icon.
 func _internal_requestMessageHistoryThreads(accountPeerId: PeerId, postbox: Postbox, network: Network, peerId: PeerId, query: String?, iconEmojiId: Int64? = nil, offsetIndex: StoredPeerThreadCombinedState.Index?, limit: Int) -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> {
-    return postbox.transaction { transaction -> Peer? in
-        return transaction.getPeer(peerId)
+    return postbox.transaction { transaction -> (Peer?, Bool) in
+        let peer = transaction.getPeer(peerId)
+        let isPreservedBanned = peer.map { donutgramIsPreservedBannedChat(transaction: transaction, peerId: peerId, peer: $0) } ?? false
+        return (peer, isPreservedBanned)
     }
     |> castError(LoadMessageHistoryThreadsError.self)
-    |> mapToSignal { peer -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
+    |> mapToSignal { peer, isPreservedBanned -> Signal<LoadMessageHistoryThreadsResult, LoadMessageHistoryThreadsError> in
+        if isPreservedBanned {
+            return .single(LoadMessageHistoryThreadsResult(
+                peerId: peerId,
+                items: [],
+                messages: [],
+                pinnedThreadIds: nil,
+                combinedState: PeerThreadCombinedState(validIndexBoundary: StoredPeerThreadCombinedState.Index(timestamp: 0, threadId: 0, messageId: 1)),
+                users: [],
+                chats: []
+            ))
+        }
         guard let peer else {
             return .fail(.generic)
         }

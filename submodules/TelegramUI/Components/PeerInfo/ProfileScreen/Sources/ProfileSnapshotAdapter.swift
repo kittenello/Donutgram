@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import TelegramCore
 import TelegramPresentationData
@@ -68,7 +69,9 @@ extension ProfileSnapshot {
         }
 
         var level: Int?
-        if let starRating = cachedUserData?.starRating {
+        if isMyProfile && user.id == context.account.peerId, let visualLevel = DGSimpleSettings.shared.visualRatingLevel(accountId: context.account.peerId.toInt64()) {
+            level = visualLevel
+        } else if let starRating = cachedUserData?.starRating {
             level = Int(starRating.level)
         }
 
@@ -91,12 +94,13 @@ extension ProfileSnapshot {
         }
 
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        let hidesPremiumStatus = donutgramHidesPremiumStatus(peerId: peer.id, accountPeerId: context.account.peerId)
         let badges = profileBadges(
             isVerified: peer.donutgramDisplayIsVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
-            emojiStatusFileId: emojiStatusFileId,
-            isPremium: peer.isPremium,
+            emojiStatusFileId: hidesPremiumStatus ? nil : emojiStatusFileId,
+            isPremium: peer.isPremium && !hidesPremiumStatus,
             isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
             // Saved Messages' rule; My Profile shows the account's marks as today's (PeerInfoHeaderNode.swift:713).
             isOwnPeer: peer.id == context.account.peerId && !isMyProfile,
@@ -160,6 +164,9 @@ extension ProfileSnapshot {
             birthday = ProfileBirthday(text: stringForCompactBirthday(value, strings: strings, showAge: true), isToday: hasBirthdayToday(birthday: value))
         }
 
+        let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectivePhone: String? = DGSimpleSettings.shared.hidePhoneNumber ? nil : (isMyProfile && user.id == context.account.peerId && DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty ? visualPhone : user.phone)
+
         self.init(
             title: title,
             statusText: statusText,
@@ -174,7 +181,7 @@ extension ProfileSnapshot {
             isFake: user.isFake,
             isScam: user.isScam,
             isBlocked: cachedUserData?.isBlocked ?? false,
-            phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
+            phone: effectivePhone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
             usernames: usernames,
             birthday: birthday,
             about: cachedUserData?.about,
@@ -234,7 +241,11 @@ extension ProfileSnapshot {
         }
         self.hasVerification = DonutgramVerificationDisplay.verification(cachedUserData?.verification) != nil
         self.isHiddenStatus = data.status?.isHiddenStatus ?? false
-        self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        if isMyProfile && user.id == context.account.peerId, let visualBalance = DGSimpleSettings.shared.visualWalletBalance(accountId: context.account.peerId.toInt64()) {
+            self.walletBalanceNano = visualBalance
+        } else {
+            self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        }
         self.isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId

@@ -348,7 +348,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         })
         self.deviceMicrophoneSettingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { [weak self] _ in
             queue.async {
-                guard let self, self.recordingSessionActivated, let (type, outputMode) = self.currentTypeAndOutputMode, case .record = type else {
+                guard let self, !self.hasActiveCallHolder, self.recordingSessionActivated, let (type, outputMode) = self.currentTypeAndOutputMode, case .record = type else {
                     return
                 }
                 if DGSimpleSettings.shared.forceBuiltInMicrophone {
@@ -416,8 +416,15 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         }
     }
 
+    private var hasActiveCallHolder: Bool {
+        if self.callKitAudioSessionIsActive {
+            return true
+        }
+        return self.holders.contains(where: { $0.active && ($0.audioSessionType == .voiceCall || $0.audioSessionType == .videoCall) })
+    }
+
     private func updateRecordingInput() {
-        guard self.recordingSessionActivated, let (type, _) = self.currentTypeAndOutputMode,
+        guard !self.hasActiveCallHolder, self.recordingSessionActivated, let (type, _) = self.currentTypeAndOutputMode,
               case .record = type, DGSimpleSettings.shared.forceBuiltInMicrophone else {
             return
         }
@@ -766,6 +773,10 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                     self.deactivateTimer?.invalidate()
                     self.deactivateTimer = nil
                     
+                    if self.holders[lastIndex].audioSessionType == .voiceCall || self.holders[lastIndex].audioSessionType == .videoCall {
+                        self.recordingSessionActivated = false
+                        self.recordingInputOverride.reset()
+                    }
                     self.holders[lastIndex].active = true
                     self.holders[lastIndex].activate(self.holders[lastIndex].control)
                 }
@@ -978,6 +989,8 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
     public func callKitActivatedAudioSession() {
         self.queue.async {
             managedAudioSessionLog("ManagedAudioSession callKitActivatedAudioSession")
+            self.recordingSessionActivated = false
+            self.recordingInputOverride.reset()
             self.callKitAudioSessionIsActive = true
             self.updateHolders()
             

@@ -11,11 +11,14 @@ import Postbox
 /// The three-way merge of the pinned chats (`synchronizePinnedChats`'): the local list with the chats the server removed
 /// since `base` left out, then the chats the server has that were not removed locally since `base`. Secret chats are
 /// never the server's, so they count as neither removed.
-func mergedPinnedItemIds(base: [PinnedItemId], local: [PinnedItemId], server: [PinnedItemId]) -> [PinnedItemId] {
+func mergedPinnedItemIds(base: [PinnedItemId], local: [PinnedItemId], server: [PinnedItemId], isLocalOnly: (PinnedItemId) -> Bool = { _ in false }) -> [PinnedItemId] {
     if base == local {
         return server
     }
     let isCloud: (PinnedItemId) -> Bool = { item in
+        if isLocalOnly(item) {
+            return false
+        }
         switch item {
         case let .peer(peerId):
             return peerId.namespace != Namespaces.Peer.SecretChat
@@ -53,7 +56,6 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         Logger.shared.log("State", "pinned chats \(groupId.rawValue): the server's list read is older than the sync's write answered since; taking the write's")
         server = written
     }
-    server = donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: local ?? transaction.getPinnedItemIds(groupId: groupId), itemIds: server)
     let logPeerId = pinnedChatsLogPeerId(groupId)
     var queued: (index: Int32, base: [PinnedItemId])?
     transaction.operationLogEnumerateEntries(peerId: logPeerId, tag: OperationLogTags.SynchronizePinnedChats, { entry in
@@ -62,16 +64,25 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         }
         return true
     })
+    let stored = transaction.getPinnedItemIds(groupId: groupId)
+    let localItems = local ?? stored
     guard let queued else {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        let effective = donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: localItems, itemIds: server)
+        transaction.setPinnedItemIds(groupId: groupId, itemIds: effective)
         return
     }
-    let stored = transaction.getPinnedItemIds(groupId: groupId)
-    let merged = mergedPinnedItemIds(base: queued.base, local: local ?? stored, server: server)
+    let isPreservedBanned: (PinnedItemId) -> Bool = { item in
+        if case let .peer(peerId) = item {
+            return donutgramIsPreservedBannedChat(transaction: transaction, peerId: peerId)
+        }
+        return false
+    }
+    let merged = mergedPinnedItemIds(base: queued.base, local: localItems, server: server, isLocalOnly: isPreservedBanned)
+    let effective = donutgramKeepingPinnedBannedChats(transaction: transaction, currentItemIds: localItems, itemIds: merged)
     // A writer that passes `local` (the reset) has just changed the chat list, so the stored list is no guide: the merge
     // is always written.
-    if local != nil || merged != stored {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: merged)
+    if local != nil || effective != stored {
+        transaction.setPinnedItemIds(groupId: groupId, itemIds: effective)
     }
     transaction.operationLogUpdateEntry(peerId: logPeerId, tag: OperationLogTags.SynchronizePinnedChats, tagLocalIndex: queued.index, { entry in
         guard entry != nil else {

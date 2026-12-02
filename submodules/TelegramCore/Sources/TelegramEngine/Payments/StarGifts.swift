@@ -3158,10 +3158,36 @@ private final class ProfileGiftsContextImpl {
             return listedGift == gift
         }
         let previousCount = self.gifts.count
+        var removedDisplayedReferences = Set<StarGiftReference>()
+        var removedDisplayedSlugs = Set<String>()
+        var unkeyedInGifts = 0
+        var unkeyedInFiltered = 0
+        for item in self.gifts where matches(item.gift) && item.savedToProfile {
+            if let reference = item.reference {
+                removedDisplayedReferences.insert(reference)
+            } else if case let .unique(uniqueGift) = item.gift {
+                removedDisplayedSlugs.insert(uniqueGift.slug)
+            } else {
+                unkeyedInGifts += 1
+            }
+        }
+        for item in self.filteredGifts where matches(item.gift) && item.savedToProfile {
+            if let reference = item.reference {
+                removedDisplayedReferences.insert(reference)
+            } else if case let .unique(uniqueGift) = item.gift {
+                removedDisplayedSlugs.insert(uniqueGift.slug)
+            } else {
+                unkeyedInFiltered += 1
+            }
+        }
+        let removedDisplayedCount = removedDisplayedReferences.count + removedDisplayedSlugs.count + max(unkeyedInGifts, unkeyedInFiltered)
         self.gifts.removeAll(where: { matches($0.gift) })
         self.filteredGifts.removeAll(where: { matches($0.gift) })
         if let count = self.count {
             self.count = max(0, count - Int32(previousCount - self.gifts.count))
+        }
+        if let displayedCount = self.displayedCount, removedDisplayedCount > 0 {
+            self.displayedCount = max(0, displayedCount - Int32(removedDisplayedCount))
         }
         self.pushState()
     }
@@ -3233,9 +3259,35 @@ private final class ProfileGiftsContextImpl {
         }
         // Both lists: with a filter or a sorting other than by date the screen shows `filteredGifts`.
         let previousCount = self.gifts.count
+        var removedDisplayedReferences = Set<StarGiftReference>()
+        var removedDisplayedSlugs = Set<String>()
+        var unkeyedInGifts = 0
+        var unkeyedInFiltered = 0
+        for item in self.gifts where matches(item) && item.savedToProfile {
+            if let reference = item.reference {
+                removedDisplayedReferences.insert(reference)
+            } else if case let .unique(uniqueGift) = item.gift {
+                removedDisplayedSlugs.insert(uniqueGift.slug)
+            } else {
+                unkeyedInGifts += 1
+            }
+        }
+        for item in self.filteredGifts where matches(item) && item.savedToProfile {
+            if let reference = item.reference {
+                removedDisplayedReferences.insert(reference)
+            } else if case let .unique(uniqueGift) = item.gift {
+                removedDisplayedSlugs.insert(uniqueGift.slug)
+            } else {
+                unkeyedInFiltered += 1
+            }
+        }
+        let removedDisplayedCount = removedDisplayedReferences.count + removedDisplayedSlugs.count + max(unkeyedInGifts, unkeyedInFiltered)
         self.gifts.removeAll(where: matches)
         if let count = self.count {
             self.count = max(Int32(self.gifts.count), count - Int32(previousCount - self.gifts.count))
+        }
+        if let displayedCount = self.displayedCount, removedDisplayedCount > 0 {
+            self.displayedCount = max(0, displayedCount - Int32(removedDisplayedCount))
         }
         let previousFilteredCount = self.filteredGifts.count
         self.filteredGifts.removeAll(where: matches)

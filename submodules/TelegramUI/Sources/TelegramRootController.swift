@@ -263,6 +263,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             sharedContext.switchingData = (nil, nil, nil, nil)
         }
         
+        // Donutgram: always use classic PeerInfoScreenImpl(isSettings: true) until Donutgram settings are ported to Settings v2.
         let accountSettingsController = PeerInfoScreenImpl(context: self.context, updatedPresentationData: nil, peerId: self.context.account.peerId, avatarInitiallyExpanded: false, isOpenedFromChat: false, reactionSourceMessageId: nil, callMessages: [], isSettings: true)
         accountSettingsController.parentController = self
         accountSettingsController.tabBarItemDebugTapAction = { [weak self] in

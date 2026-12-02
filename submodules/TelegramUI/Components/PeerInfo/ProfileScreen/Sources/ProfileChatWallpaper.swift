@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import AsyncDisplayKit
 import Display
@@ -34,6 +35,16 @@ func profileChatLook(context: AccountContext, peerId: EnginePeer.Id, cache: Chat
         }
     }
     |> distinctUntilChanged
+    let disableCustomBackgrounds: Signal<Bool, NoError> = Signal { subscriber in
+        subscriber.putNext(DGSimpleSettings.shared.disableCustomBackgrounds)
+        let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { _ in
+            subscriber.putNext(DGSimpleSettings.shared.disableCustomBackgrounds)
+        }
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
     let resources = ChatLookThemeResources(mediaBox: context.sharedContext.accountManager.mediaBox)
     let isAccountPeer = peerId == context.account.peerId
     let forcesBubbleFreeMode = chatForcesBubbleFreeMode(peerId: peerId)
@@ -43,17 +54,18 @@ func profileChatLook(context: AccountContext, peerId: EnginePeer.Id, cache: Chat
         themeSettings,
         context.engine.themes.getChatThemes(accountManager: context.sharedContext.accountManager, onlyCached: true),
         peerLook,
-        uploadingWallpaper
+        uploadingWallpaper,
+        disableCustomBackgrounds
     )
-    |> map { presentationData, themeSettings, chatThemes, peerLook, uploadingWallpaper -> ChatLookResolution in
+    |> map { presentationData, themeSettings, chatThemes, peerLook, uploadingWallpaper, disableCustomBackgrounds -> ChatLookResolution in
         let (chatTheme, wallpaper) = peerLook
         return resolveChatLook(ChatLookInputs(
             base: ChatLook(theme: presentationData.theme, wallpaper: presentationData.chatWallpaper, bubbleCorners: presentationData.chatBubbleCorners),
             autoNightModeTriggered: presentationData.autoNightModeTriggered,
             themeSettings: themeSettings,
             chatThemes: chatThemes,
-            chatTheme: chatTheme,
-            chatWallpaper: uploadingWallpaper ?? wallpaper,
+            chatTheme: disableCustomBackgrounds ? nil : chatTheme,
+            chatWallpaper: disableCustomBackgrounds ? nil : (uploadingWallpaper ?? wallpaper),
             chatThemePreview: nil,
             darkAppearancePreview: nil,
             isAccountPeer: isAccountPeer,

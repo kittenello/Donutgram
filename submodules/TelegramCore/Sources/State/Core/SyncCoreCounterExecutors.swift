@@ -70,6 +70,8 @@ final class SyncCoreCountersAnswerBox {
         case fill(MessageCounterFillAnswer?)
         /// A read-all's answer; none when nothing was sent (the read-all it was for gone, or its chat not addressable).
         case readAll(Api.messages.AffectedHistory?)
+        /// Donutgram ghost-mode selective read of ordinary mentions via `readMessageContents`.
+        case readAllSelective(acknowledged: Bool, didReadAny: Bool, updateGroups: [UpdateGroup])
         /// Nothing to write.
         case nothing
     }
@@ -123,16 +125,22 @@ extension AccountStateManager.Impl {
             }
         case let .readAll(key, _):
             let counterKey = MessageCounterKey(key)
-            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, key: counterKey).start(next: { [weak host] request in
+            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, key: counterKey).start(next: { [weak host] request in
                 queue.async {
                     guard let host else {
                         return
                     }
                     let answer: SyncCoreCountersAnswer
                     switch request {
-                    case .transient:
+                    case let .transient(updateGroups):
+                        if !updateGroups.isEmpty {
+                            self.addUpdateGroups(updateGroups)
+                        }
                         answer = .failed(error: .transient)
-                    case let .definite(error, stored):
+                    case let .definite(error, updateGroups, stored):
+                        if !updateGroups.isEmpty {
+                            self.addUpdateGroups(updateGroups)
+                        }
                         host.recordCounterReadAllSent(counterKey, stored)
                         answer = .failed(error: .definite(code: UInt64(clamping: error.errorCode), description: error.errorDescription))
                     case let .unsent(stored):
@@ -141,6 +149,9 @@ extension AccountStateManager.Impl {
                     case let .answered(result, stored):
                         host.recordCounterReadAllSent(counterKey, stored)
                         answer = .answered(content: SyncCoreCountersAnswerBox(.readAll(result)))
+                    case let .selectiveCompleted(acknowledged, didReadAny, updateGroups, stored):
+                        host.recordCounterReadAllSent(counterKey, stored)
+                        answer = .answered(content: SyncCoreCountersAnswerBox(.readAllSelective(acknowledged: acknowledged, didReadAny: didReadAny, updateGroups: updateGroups)))
                     }
                     host.feedCounters(.answered(token: token, answer: answer))
                 }
@@ -212,8 +223,16 @@ extension AccountStateManager.Impl {
         case let .read(key, _, object):
             let counterKey = MessageCounterKey(key)
             let stored = host.takeCounterReadAllSent(counterKey)
+            let boxContent = content(object)
+            if case let .readAllSelective(acknowledged, didReadAny, updateGroups) = boxContent {
+                if !updateGroups.isEmpty {
+                    self.addUpdateGroups(updateGroups)
+                }
+                signal = self.syncCoreCounterReadAllEnded(host, token: token, key: counterKey, stored: stored, acknowledged: acknowledged, touched: didReadAny)
+                break
+            }
             var answer: Api.messages.AffectedHistory?
-            if case let .readAll(value) = content(object) {
+            if case let .readAll(value) = boxContent {
                 answer = value
             }
             if let answer, case let .affectedHistory(data) = answer {
@@ -243,9 +262,9 @@ extension AccountStateManager.Impl {
 
     /// A read-all ends: `stored` leaves the log (`endMessageCounterReadAll`), the commit is done, and the key's read-all
     /// still in the log, if any, is fed again (`SyncCoreHost.counterReadAllEnded`).
-    private func syncCoreCounterReadAllEnded(_ host: SyncCoreHost, token: SyncCoreToken, key: MessageCounterKey, stored: MessageCounterStoredReadAll?, acknowledged: Bool) -> Signal<Void, NoError> {
+    private func syncCoreCounterReadAllEnded(_ host: SyncCoreHost, token: SyncCoreToken, key: MessageCounterKey, stored: MessageCounterStoredReadAll?, acknowledged: Bool, touched: Bool = false) -> Signal<Void, NoError> {
         let queue = self.queue
-        return endMessageCounterReadAll(postbox: self.postbox, key: key, stored: stored, acknowledged: acknowledged)
+        return endMessageCounterReadAll(postbox: self.postbox, key: key, stored: stored, acknowledged: acknowledged, touched: touched)
         |> map { [weak host] remaining -> Void in
             queue.async {
                 guard let host else {

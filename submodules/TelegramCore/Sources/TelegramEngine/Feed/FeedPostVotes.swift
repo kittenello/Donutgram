@@ -29,6 +29,7 @@ func _internal_voteFeedPost(account: Account, id: MessageId, like: Bool) -> Sign
             return .complete()
         }
         |> mapToSignal { _ -> Signal<Never, NoError> in
+            donutgramRequestGhostOfflineAfterAction(accountPeerId: account.peerId)
             Logger.shared.log("ForYouFeed", "\(method) \(id): ok")
             return .complete()
         }

@@ -1597,6 +1597,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleAccessibilityText += ", \(presentationData.strings.Message_FakeAccount)"
         case .scam:
             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
+        case let .localText(text):
+            titleAccessibilityText += ", \(text)"
         case .none, .emojiStatus:
             break
         }

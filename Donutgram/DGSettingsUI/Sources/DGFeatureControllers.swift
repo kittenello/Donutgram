@@ -739,14 +739,6 @@ private func dgTranscriptionBackendTitle(_ backend: DGSimpleSettings.Transcripti
     }
 }
 
-private func dgTranscriptionBackendInfo(_ backend: DGSimpleSettings.TranscriptionBackend) -> String {
-    switch backend {
-    case .auto: return "Telegram, пока он может расшифровать сообщение сам — с Premium или бесплатными попытками. Иначе Apple: на устройстве или на серверах Apple."
-    case .telegram: return "Telegram использует облачный сервис распознавания."
-    case .apple: return "Apple распознаёт речь на устройстве, а если язык не поддерживается — на серверах Apple."
-    }
-}
-
 func dgMediaSettingsController(context: AccountContext, focusKey: String? = nil) -> ViewController {
     let s = DGSimpleSettings.shared
     let seekValues = [0, 5, 10, 15, 30]

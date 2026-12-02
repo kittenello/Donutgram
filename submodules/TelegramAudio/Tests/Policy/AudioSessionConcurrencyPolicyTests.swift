@@ -16,6 +16,7 @@ final class AudioSessionConcurrencyPolicyTests: XCTestCase {
         .play(mixWithOthers: false),
         .play(mixWithOthers: true),
         .playWithPossiblePortOverride,
+        .playWithPossiblePortOverrideAndMixWithOthers,
         .record(speaker: false, video: false, withOthers: false),
         .record(speaker: true, video: false, withOthers: true),
         .record(speaker: false, video: true, withOthers: true),
@@ -40,6 +41,9 @@ final class AudioSessionConcurrencyPolicyTests: XCTestCase {
         check(.playWithPossiblePortOverride, outputMode: .speakerIfNoHeadphones, category: .playback, mode: .default, options: [])
         check(.playWithPossiblePortOverride, outputMode: .custom(.builtin), category: .playback, mode: .default, options: [])
         check(.playWithPossiblePortOverride, outputMode: .system, headphones: true, category: .playback, mode: .default, options: [])
+        check(.playWithPossiblePortOverrideAndMixWithOthers, outputMode: .system, category: .playAndRecord, mode: .default, options: [.allowBluetoothA2DP, .mixWithOthers])
+        check(.playWithPossiblePortOverrideAndMixWithOthers, outputMode: .speakerIfNoHeadphones, category: .playback, mode: .default, options: [.mixWithOthers])
+        check(.playWithPossiblePortOverrideAndMixWithOthers, outputMode: .system, headphones: true, category: .playback, mode: .default, options: [.mixWithOthers])
         check(.record(speaker: false, video: false, withOthers: false), category: .playAndRecord, mode: .default, options: [.allowBluetoothHFP])
         check(.record(speaker: true, video: false, withOthers: true), category: .playAndRecord, mode: .default, options: [.allowBluetoothHFP, .mixWithOthers])
         check(.record(speaker: false, video: true, withOthers: true), category: .playAndRecord, mode: .videoRecording, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers])
@@ -162,6 +166,9 @@ final class AudioSessionConcurrencyPolicyTests: XCTestCase {
         // The other members of each class behave like the representative.
         XCTAssertEqual(audioSessionHolderRelation(newer: .videoCall, older: .voiceCall), .newerWaitsForOlder)
         XCTAssertEqual(audioSessionHolderRelation(newer: .playWithPossiblePortOverride, older: .play(mixWithOthers: false)), .newerSuspendsOlder)
+        XCTAssertEqual(audioSessionHolderRelation(newer: .playWithPossiblePortOverride, older: .playWithPossiblePortOverrideAndMixWithOthers), .newerSuspendsOlder)
+        XCTAssertEqual(audioSessionHolderRelation(newer: .playWithPossiblePortOverrideAndMixWithOthers, older: .playWithPossiblePortOverrideAndMixWithOthers), .newerSuspendsOlder)
+        XCTAssertEqual(audioSessionHolderRelation(newer: .playWithPossiblePortOverrideAndMixWithOthers, older: .play(mixWithOthers: false)), .coexist)
         XCTAssertEqual(audioSessionHolderRelation(newer: .play(mixWithOthers: true), older: .voiceCall), .coexist)
         XCTAssertEqual(audioSessionHolderRelation(newer: mixingRecorder, older: mixingRecorder), .newerSuspendsOlder)
     }

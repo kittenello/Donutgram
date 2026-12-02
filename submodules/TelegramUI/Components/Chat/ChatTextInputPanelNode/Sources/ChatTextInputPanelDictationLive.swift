@@ -493,7 +493,7 @@ extension ChatTextInputPanelDictation {
         }
         let glassContainer = panel.glassBackgroundContainer.contentView
         let island = panel.attachmentButtonBackground
-        guard panel.isAIEnabled && !DGSimpleSettings.shared.hideAIFeatures, island.superview === glassContainer, island.alpha > 0.0 else {
+        guard panel.isAIEnabled, island.superview === glassContainer, island.alpha > 0.0 else {
             card.setEnhanceShown(true, animated: true)
             return
         }

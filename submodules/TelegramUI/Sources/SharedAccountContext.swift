@@ -2771,41 +2771,23 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     /// killswitch value that account's server sent and the debug opt-out (`ChatListV2Switch`); later calls return the
     /// first decision.
     func latchChatListV2(appConfiguration: AppConfiguration, accountId: AccountRecordId) -> Bool {
+        // Donutgram: classic ChatListControllerImpl is used until Donutgram chat list features are ported to v2.
         return self.chatListV2Latch.decide {
-            let debugOptOut = self.immediateExperimentalUISettings.chatListLegacy
-            let serverKillswitch = ChatListV2Switch.serverKillswitch(hasServerConfiguration: appConfiguration.data != nil, appConfigurationValue: { key in
-                return appConfiguration.data?[key]
-            })
-            let rememberedKillswitch = ChatListV2SwitchMemory().remembered(accountId: accountId.int64)
-            let result = ChatListV2Switch.opensV2(debugOptOut: debugOptOut, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch)
-            Logger.shared.log("ChatListV2", "opens v2: \(result) (debug opt-out \(debugOptOut), server \(String(describing: serverKillswitch)), remembered \(String(describing: rememberedKillswitch)))")
-            return result
+            return false
         }
     }
     
     /// Decides Settings v2 for this process as `latchChatListV2` decides the chat list (`SettingsV2Switch`); later calls
     /// return the first decision.
     func latchSettingsV2(appConfiguration: AppConfiguration, accountId: AccountRecordId) -> Bool {
+        // Donutgram: classic PeerInfoScreenImpl(isSettings: true) is used until Donutgram settings are ported to v2.
         return self.settingsV2Latch.decide {
-            var debugFlag = self.immediateExperimentalUISettings.settingsV2
-            #if DEBUG
-            // `SIMCTL_CHILD_TG_SETTINGS_V2=1 xcrun simctl launch …`: Settings v2 for this launch only, without the Debug
-            // Settings row (a shared simulator keeps its owner's flags).
-            if ProcessInfo.processInfo.environment["TG_SETTINGS_V2"] == "1" {
-                debugFlag = true
-            }
-            #endif
-            let serverKillswitch = SettingsV2Switch.serverKillswitch(hasServerConfiguration: appConfiguration.data != nil, appConfigurationValue: { key in
-                return appConfiguration.data?[key]
-            })
-            let rememberedKillswitch = SettingsV2SwitchMemory().remembered(accountId: accountId.int64)
-            let result = SettingsV2Switch.opensV2(debugFlag: debugFlag, serverKillswitch: serverKillswitch, rememberedKillswitch: rememberedKillswitch)
-            Logger.shared.log("SettingsV2", "opens v2: \(result) (debug flag \(debugFlag), server \(String(describing: serverKillswitch)), remembered \(String(describing: rememberedKillswitch)))")
-            return result
+            return false
         }
     }
 
     public func makeChatListController(context: AccountContext, location: ChatListControllerLocation, controlsHistoryPreload: Bool, hideNetworkActivityStatus: Bool, previewing: Bool, enableDebugActions: Bool, isSideList: Bool) -> ChatListController {
+        // Donutgram: always use classic ChatListControllerImpl while v2 port is pending.
         return ChatListControllerImpl(context: context, location: location, controlsHistoryPreload: controlsHistoryPreload, hideNetworkActivityStatus: hideNetworkActivityStatus, previewing: previewing, enableDebugActions: enableDebugActions, isSideList: isSideList)
     }
     

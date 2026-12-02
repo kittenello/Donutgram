@@ -92,6 +92,7 @@ final class FeedSponsoredMessagesContextImpl {
     private var postsBetween: Int32?
     private var removedIds = Set<Data>()
     private var isRequesting = false
+    private var lastDisableAds = DGSimpleSettings.shared.disableAds
 
     private let statePromise = ValuePromise<FeedSponsoredMessagesContext.State>(ignoreRepeated: true)
     private let cacheDisposable = MetaDisposable()
@@ -107,7 +108,7 @@ final class FeedSponsoredMessagesContextImpl {
         self.request = request
         self.hold = FeedRequestHold(isHeld: requestsHeld)
         self.cacheDisposable.set(loadCache().start(next: { [weak self] cache in
-            guard let self else {
+            guard let self, !self.lastDisableAds else {
                 return
             }
             self.cache = cache
@@ -143,6 +144,24 @@ final class FeedSponsoredMessagesContextImpl {
         self.startRequest()
     }
 
+    func setAdsDisabled(_ disableAds: Bool) {
+        guard disableAds != self.lastDisableAds else {
+            return
+        }
+        self.lastDisableAds = disableAds
+        if disableAds {
+            self.cacheDisposable.set(nil)
+            self.requestDisposable.set(nil)
+            self.isRequesting = false
+            self.cache = nil
+            if self.hasPublished || !self.entries.isEmpty {
+                self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
+            }
+        } else {
+            self.refresh()
+        }
+    }
+
     /// Reported or hidden: gone from the state, from the cache, and from later answers.
     func remove(opaqueId: Data) {
         guard self.removedIds.insert(opaqueId).inserted else {
@@ -161,7 +180,7 @@ final class FeedSponsoredMessagesContextImpl {
 
     /// Before any answer of its own, once released and loaded: a cache under `cacheLifetime` old.
     private func publishCacheIfFresh() {
-        guard !self.hold.isHeld, self.isCacheLoaded, !self.hasPublished, let cache = self.cache, self.now() - cache.timestamp < FeedSponsoredMessagesContextImpl.cacheLifetime else {
+        guard !self.lastDisableAds, !self.hold.isHeld, self.isCacheLoaded, !self.hasPublished, let cache = self.cache, self.now() - cache.timestamp < FeedSponsoredMessagesContextImpl.cacheLifetime else {
             return
         }
         self.apply(firstAfterPosts: cache.firstAfterPosts, postsBetween: cache.postsBetween, entries: cache.entries)
@@ -226,6 +245,7 @@ public final class FeedSponsoredMessagesContext {
 
     private let queue: Queue = .mainQueue()
     private let impl: QueueLocalObject<FeedSponsoredMessagesContextImpl>
+    private var settingsObserver: NSObjectProtocol?
 
     /// Nothing until the hold is released.
     public var state: Signal<State, NoError> {
@@ -274,6 +294,21 @@ public final class FeedSponsoredMessagesContext {
                 }
             )
         })
+        self.settingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else {
+                return
+            }
+            let disableAds = DGSimpleSettings.shared.disableAds
+            self.impl.with { impl in
+                impl.setAdsDisabled(disableAds)
+            }
+        }
+    }
+
+    deinit {
+        if let settingsObserver = self.settingsObserver {
+            NotificationCenter.default.removeObserver(settingsObserver)
+        }
     }
 
     /// Ends the hold `requestsHeld` began. Later calls do nothing.

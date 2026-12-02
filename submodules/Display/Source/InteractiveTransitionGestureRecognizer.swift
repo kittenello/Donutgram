@@ -123,6 +123,10 @@ public class InteractiveTransitionGestureRecognizer: UIPanGestureRecognizer {
     /// recognizer with centre directions only takes those drags from the content. A pager without edge directions
     /// (News: no page swipe starts in the screen's edge strips) sets it.
     public var centerDirectionsYieldToHorizontalGestures = false
+    /// Donutgram: when enabled, `.rightEdge` / `.leftEdge` waits for horizontal directional dominance instead of
+    /// validating unconditionally on the first move, so vertical scrolling and opposite-direction row swipes near the
+    /// screen edge are not swallowed.
+    public var edgeDirectionsRequireHorizontalDominance = false
     
     public init(target: Any?, action: Selector?, allowedDirections: @escaping (CGPoint) -> InteractiveTransitionGestureRecognizerDirections, edgeWidth: InteractiveTransitionGestureRecognizerEdgeWidth = .constant(16.0)) {
         self.allowedDirections = allowedDirections
@@ -222,9 +226,51 @@ public class InteractiveTransitionGestureRecognizer: UIPanGestureRecognizer {
                 }
                 
                 if self.currentAllowedDirections.contains(.rightEdge) && self.firstLocation.x < edgeWidth {
-                    self.validatedGesture = true
+                    if self.edgeDirectionsRequireHorizontalDominance {
+                        if translation.x < 0.0 {
+                            self.state = .failed
+                        } else {
+                            let totalMovement = sqrt(absTranslationX * absTranslationX + absTranslationY * absTranslationY)
+                            if totalMovement > 10.0 {
+                                if absTranslationX >= absTranslationY && translation.x > 0.0 {
+                                    self.validatedGesture = true
+                                    fireBegan = true
+                                } else {
+                                    self.state = .failed
+                                }
+                            } else if absTranslationY > 2.0 && absTranslationY > absTranslationX * 2.0 {
+                                self.state = .failed
+                            } else if translation.x > self.minimumCenterMovement && absTranslationY * 2.0 < absTranslationX {
+                                self.validatedGesture = true
+                                fireBegan = true
+                            }
+                        }
+                    } else {
+                        self.validatedGesture = true
+                    }
                 } else if self.currentAllowedDirections.contains(.leftEdge) && self.firstLocation.x > size.width - edgeWidth {
-                    self.validatedGesture = true
+                    if self.edgeDirectionsRequireHorizontalDominance {
+                        if translation.x > 0.0 {
+                            self.state = .failed
+                        } else {
+                            let totalMovement = sqrt(absTranslationX * absTranslationX + absTranslationY * absTranslationY)
+                            if totalMovement > 10.0 {
+                                if absTranslationX >= absTranslationY && translation.x < 0.0 {
+                                    self.validatedGesture = true
+                                    fireBegan = true
+                                } else {
+                                    self.state = .failed
+                                }
+                            } else if absTranslationY > 2.0 && absTranslationY > absTranslationX * 2.0 {
+                                self.state = .failed
+                            } else if -translation.x > self.minimumCenterMovement && absTranslationY * 2.0 < absTranslationX {
+                                self.validatedGesture = true
+                                fireBegan = true
+                            }
+                        }
+                    } else {
+                        self.validatedGesture = true
+                    }
                 } else if !self.currentAllowedDirections.contains(.leftCenter) && translation.x < 0.0 {
                     self.state = .failed
                 } else if !self.currentAllowedDirections.contains(.rightCenter) && translation.x > 0.0 {

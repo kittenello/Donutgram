@@ -69,6 +69,9 @@ final class SyncCoreTopicListPageBox {
 /// The stored topics of `peerId` inside a page's span the page leaves out: below the hole's boundary (none: from the
 /// top) and not below the page's own boundary (complete: down to the bottom), and not among the page's topics.
 func syncCoreTopicListLeftOut(transaction: Transaction, entry: ForumTopicListHolesEntry, result: LoadMessageHistoryThreadsResult) -> [Int64] {
+    if donutgramIsPreservedBannedChat(transaction: transaction, peerId: entry.peerId) {
+        return []
+    }
     let pageThreads = Set(result.items.map(\.threadId))
     var lower: StoredPeerThreadCombinedState.Index?
     if let boundary = result.combinedState.validIndexBoundary, boundary.messageId != 1 {
@@ -139,6 +142,9 @@ extension AccountStateManager.Impl {
         let peerId = SyncCoreTopicListHoleKey(hole).peerId
         let threadIds = ids.map { Int64(bitPattern: $0) }
         let signal: Signal<[Int64], MTRpcError> = self.postbox.transaction { transaction -> (Peer?, [Int64: Peer]) in
+            if donutgramIsPreservedBannedChat(transaction: transaction, peerId: peerId) {
+                return (nil, [:])
+            }
             var threadPeers: [Int64: Peer] = [:]
             for threadId in threadIds {
                 if let peer = transaction.getPeer(PeerId(threadId)) {

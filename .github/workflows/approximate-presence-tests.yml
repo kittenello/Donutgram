@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [master]
     paths:
+      - 'Donutgram/DGSimpleSettings/Sources/DGSimpleSettings.swift'
       - 'submodules/TelegramCore/Sources/Donutgram/DonutgramApproximatePresence.swift'
       - 'submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramUserPresence.swift'
       - 'submodules/TelegramCore/Sources/UpdatePeers.swift'

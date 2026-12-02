@@ -98,6 +98,14 @@ def harness():
 
     profile = (ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift").read_text(encoding="utf-8")
     assert profile.count("DonutgramVerificationDisplay.verification((data.cachedData as?") == 2
+    profile_v2 = (ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift").read_text(encoding="utf-8")
+    assert profile_v2.count("DonutgramVerificationDisplay.verification(cachedData.verification)") == 2
+    for name in ["ProfileSnapshotAdapter.swift", "ProfileChannelSnapshotAdapter.swift", "ProfileGroupSnapshotAdapter.swift"]:
+        adapter = (ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources" / name).read_text(encoding="utf-8")
+        assert "DonutgramVerificationDisplay.verification(" in adapter, f"Missing verification filter in {name}"
+    for name in ["WebAppTitleView.swift", "FullscreenControlsComponent.swift"]:
+        web_view = (ROOT / "submodules/WebUI/Sources" / name).read_text(encoding="utf-8")
+        assert "DonutgramVerificationDisplay.iconFileId(" in web_view, f"Missing iconFileId filter in {name}"
     panels = (ROOT / "submodules/TelegramUI/Sources/ChatInterfaceTitlePanelNodes.swift").read_text(encoding="utf-8")
     assert "if !DonutgramVerificationDisplay.isHidden, let _ = chatPresentationInterfaceState.peerVerification" in panels
     card = (ROOT / "submodules/TelegramUI/Components/Chat/ChatUserInfoItem/Sources/ChatUserInfoItem.swift").read_text(encoding="utf-8")

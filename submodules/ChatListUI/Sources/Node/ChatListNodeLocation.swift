@@ -203,7 +203,7 @@ public func chatListFilterPredicate(filter: ChatListFilterData, accountPeerId: E
 /// chats bypass its rules (`ChatListFilterPredicate.includes`), so the mode moves them into the `include` closure,
 /// where the unread rule applies to them too. Pinned chats lose their pinned place while the mode is on.
 func chatListUnreadOnlyFilterPredicate(base: ChatListFilterPredicate?) -> ChatListFilterPredicate {
-    return ChatListFilterPredicate(includePeerIds: Set(), excludePeerIds: base?.excludePeerIds ?? Set(), pinnedPeerIds: [], messageCounterKind: .mention, includeAdditionalPeerGroupIds: base?.includeAdditionalPeerGroupIds ?? [], include: { peer, isMuted, isUnread, isContact, messageTagSummaryResult in
+    return ChatListFilterPredicate(includePeerIds: Set(), excludePeerIds: base?.excludePeerIds ?? Set(), pinnedPeerIds: [], messageCounterKind: DGSimpleSettings.shared.removePings ? nil : .mention, includeAdditionalPeerGroupIds: base?.includeAdditionalPeerGroupIds ?? [], include: { peer, isMuted, isUnread, isContact, messageTagSummaryResult in
         if !isUnread && messageTagSummaryResult != true {
             return false
         }

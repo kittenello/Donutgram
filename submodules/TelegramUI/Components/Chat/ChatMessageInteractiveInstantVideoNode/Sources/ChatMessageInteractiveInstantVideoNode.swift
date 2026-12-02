@@ -2052,6 +2052,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                             break
                         case .cancelled:
                             strongSelf.audioTranscriptionState = .collapsed
+                            strongSelf.updateTranscriptionExpanded?(strongSelf.audioTranscriptionState)
                             strongSelf.requestUpdateLayout(true)
                         }
                     })

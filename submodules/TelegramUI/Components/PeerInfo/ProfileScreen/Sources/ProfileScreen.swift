@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import MessageWidget
 import MessageWidgetStorage
 import UIKit
@@ -101,6 +102,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private var widgetPageTouchLock: MessageWidgetChatLockRecognizer?
     /// The widgets' availability notice (the kill switch, the isolation switch): the page is a live state (design §6.1).
     private var widgetAvailabilityObserver: NSObjectProtocol?
+    private var donutgramSettingsObserver: NSObjectProtocol?
     private var lastLayout: ContainerViewLayout?
     /// The initial data's, until the data subscription's first value: the replay of the data init applied.
     private var initialDataReplay: PeerInfoScreenData?
@@ -212,7 +214,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         // The first data, in the first layout (the async opening): the data subscription applies what follows.
         self.currentData = firstData
         self.isContactForced = firstData.forceIsContact
-        self.disablesScreenshots = peerInfoIsCopyProtected(data: firstData, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
+        self.disablesScreenshots = !DGSimpleSettings.shared.allowProtectedScreenshots && peerInfoIsCopyProtected(data: firstData, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
         self.initialDataReplay = firstData
         // Before the reaction's message arrives (`reactionState`).
         var initialReaction: ProfileReactionState?
@@ -450,7 +452,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
                 self.search.prepareMembersSearch(peerId: peerId)
             }
             self.memberHandler.record(data.members)
-            self.disablesScreenshots = peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic)
+            self.disablesScreenshots = !DGSimpleSettings.shared.allowProtectedScreenshots && peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic)
             if self.isNodeLoaded {
                 setLayerDisableScreenshots(self.displayNode.layer, self.disablesScreenshots)
             }
@@ -794,6 +796,9 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         if let observer = self.widgetAvailabilityObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let observer = self.donutgramSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     /// `animated`: the bar's 0.2 s switch over the expanded photo (slice 2b).
@@ -981,6 +986,16 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         // in place (design §6.1), as a bubble lays itself out again.
         self.widgetAvailabilityObserver = NotificationCenter.default.addObserver(forName: MessageWidgetAvailability.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
             self?.updateWidgetPage()
+        })
+        self.donutgramSettingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.disablesScreenshots = !DGSimpleSettings.shared.allowProtectedScreenshots && (self.currentData.map { peerInfoIsCopyProtected(data: $0, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic) } ?? false)
+            if self.isNodeLoaded {
+                setLayerDisableScreenshots(self.displayNode.layer, self.disablesScreenshots)
+            }
+            self.relayoutPage()
         })
         self.updateWidgetPage()
     }

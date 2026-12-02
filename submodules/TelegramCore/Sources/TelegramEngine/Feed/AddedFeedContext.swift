@@ -406,6 +406,7 @@ final class AddedFeedContextImpl {
             }
         }).start(next: { updates in
             if let updates {
+                donutgramRequestGhostOfflineAfterAction(accountPeerId: services.accountPeerId)
                 services.addUpdates(updates)
             }
         }))

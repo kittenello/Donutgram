@@ -126,6 +126,16 @@ func acknowledgeMessageCounterRead(transaction: Transaction, id: MessageId) {
     }
 }
 
+func touchMessageCounterReadAll(transaction: Transaction, key: MessageCounterKey) {
+    let now = messageCounterClearClock()
+    transaction.touchMessageCounter(key)
+    transaction.noteMessageCounterClear(key, at: now)
+    for other in transaction.getMessageCounterKeys(peerId: key.peerId) where other != key && other.kind == key.kind && (key.threadId == nil || other.threadId == nil) {
+        transaction.touchMessageCounter(other)
+        transaction.noteMessageCounterClear(other, at: now)
+    }
+}
+
 func confirmMessageCounterReadAll(transaction: Transaction, key: MessageCounterKey, version: Int32?) {
     if let version, transaction.getMessageCounterVersion(key) == version {
         transaction.setMessageCounterConfirmed(key, confirmed: true)
@@ -134,13 +144,7 @@ func confirmMessageCounterReadAll(transaction: Transaction, key: MessageCounterK
     // its local read moved (`zeroMessageCounterForReadAll`): a thread's read-all left the chat's key unconfirmed, a
     // chat's zeroed its threads' keys. Otherwise the chat's equal pre-read count confirmed it (plan 3's final review).
     // Each is a clear (`messageCounterClearWindow`).
-    let now = messageCounterClearClock()
-    transaction.touchMessageCounter(key)
-    transaction.noteMessageCounterClear(key, at: now)
-    for other in transaction.getMessageCounterKeys(peerId: key.peerId) where other != key && other.kind == key.kind && (key.threadId == nil || other.threadId == nil) {
-        transaction.touchMessageCounter(other)
-        transaction.noteMessageCounterClear(other, at: now)
-    }
+    touchMessageCounterReadAll(transaction: transaction, key: key)
 }
 
 /// How long after a clear (a read-all's commit, a read's acknowledgement: the server changed the key without an update the

@@ -333,7 +333,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                             // The server holds this list now: a read of its pinned chats sent before is older (owner,
                             // 2026-11-05: "Epoch guard, both (Recommended)"; `setServerPinnedItemIds(since:)`).
                             if case .boolTrue = result {
-                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: resultingItemIds)
+                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: serverItemIds)
                             }
                         }
                     }

@@ -1237,7 +1237,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
 
-        if messages.count == 1, canStopOwnLiveLocation(message: message, timestamp: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)) {
+        if messages.count == 1, !isDonutgramDeleted, canStopOwnLiveLocation(message: message, timestamp: Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)) {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Map_StopLiveLocation, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/LocationOff"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
@@ -2533,11 +2533,19 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     let _ = (donutgramMessageRevisions(postbox: context.account.postbox, messageId: message.id)
                     |> deliverOnMainQueue).start(next: { revisions in
                         c?.dismiss(completion: {
+                            let currentText: String
+                            if !message.text.isEmpty {
+                                currentText = message.text
+                            } else if let richTextAttribute = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
+                                currentText = instantPageTranslationText(richTextAttribute.fullInstantPage ?? richTextAttribute.instantPage)
+                            } else {
+                                currentText = ""
+                            }
                             controllerInteraction.navigationController()?.pushViewController(
                                 donutgramEditHistoryController(
                                     context: context,
                                     revisions: revisions,
-                                    currentText: message.text,
+                                    currentText: currentText,
                                     currentTimestamp: message.editedTime ?? message.timestamp,
                                     incoming: message.flags.contains(.Incoming)
                                 )

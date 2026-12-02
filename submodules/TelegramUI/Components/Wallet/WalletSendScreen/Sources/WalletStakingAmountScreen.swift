@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import AccountContext
@@ -107,9 +108,14 @@ private final class WalletStakingAmountScreenComponent: Component {
         private var bannerLineIconsColor: UIColor?
         private var hasActivatedInput = false
         private var lastActionAmount: Int64 = 0
+        private var donutgramSettingsObserver: NSObjectProtocol?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+
+            self.donutgramSettingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.requestUpdate(transition: .immediate)
+            }
 
             self.addSubview(self.bannerBackgroundView)
             self.bannerBackgroundView.addSubview(self.bannerIconView)
@@ -147,6 +153,9 @@ private final class WalletStakingAmountScreenComponent: Component {
         }
 
         deinit {
+            if let observer = self.donutgramSettingsObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
             self.stateDisposable.dispose()
             self.updatesDisposable.dispose()
             self.accessDisposable.dispose()
@@ -839,7 +848,8 @@ private final class WalletStakingAmountScreenComponent: Component {
             let balanceString: String
             switch component.mode {
             case .stake:
-                balanceString = strings.Wallet_Send_Balance(totalText(self.balance)).string
+                let displayBalance = DGSimpleSettings.shared.visualWalletBalance(accountId: component.context.account.peerId.toInt64()) ?? self.balance
+                balanceString = strings.Wallet_Send_Balance(totalText(displayBalance)).string
             case .unstake:
                 balanceString = strings.Wallet_Staking_StakedBalance(totalText(self.info?.staked)).string
             }

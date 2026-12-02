@@ -120,7 +120,7 @@ public final class WebAppTitleView: UIView {
         // As the chat header's third-party verification icon: 20pt, 4pt before the title.
         let verificationIconSpacing: CGFloat = 4.0
         var verificationIconSize: CGSize?
-        if let verificationIconFileId = self.title.verificationIconFileId {
+        if let verificationIconFileId = DonutgramVerificationDisplay.iconFileId(self.title.verificationIconFileId) {
             let titleVerificationIconView: ComponentHostView<Empty>
             if let current = self.titleVerificationIconView {
                 titleVerificationIconView = current

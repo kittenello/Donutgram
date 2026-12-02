@@ -3154,7 +3154,7 @@ public class VideoMessageCameraScreen: ViewController {
         if let current = self.audioSessionType {
             // A reacquired session keeps the type the screen opened with, so the capture's category does not change.
             audioSessionType = current
-        } else if self.context.sharedContext.currentMediaInputSettings.with({ $0 }).pauseMusicOnRecording && !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.roundVideos) { 
+        } else if !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.roundVideos) {
             audioSessionType = .record(speaker: false, video: false, withOthers: false)
         } else {
             audioSessionType = .record(speaker: false, video: false, withOthers: true)

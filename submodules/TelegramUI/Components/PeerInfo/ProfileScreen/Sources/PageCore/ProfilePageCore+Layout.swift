@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import ComponentFlow
@@ -107,7 +108,8 @@ extension ProfilePageCore {
         }
         var balanceAmount: String?
         let balanceTitle = strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
-        if profileShowsWalletBalance(balanceNano: snapshot.walletBalanceNano), let balance = snapshot.walletBalanceNano {
+        let showsVisualWalletBalance = snapshot.isMyProfile && DGSimpleSettings.shared.visualWalletBalance(accountId: context.account.peerId.toInt64()) != nil
+        if (showsVisualWalletBalance || profileShowsWalletBalance(balanceNano: snapshot.walletBalanceNano)), let balance = snapshot.walletBalanceNano {
             let amount = formatTonAmountText(balance, dateTimeFormat: dateTimeFormat, maxDecimalPositions: 2)
             balanceAmount = amount
             input.balancePillSize = ProfileHeaderPillView.measure(ProfileHeaderView.balanceContent(title: balanceTitle, amount: amount, decimalSeparator: dateTimeFormat.decimalSeparator, color: .white, iconColor: .white), style: ProfileHeaderPillView.balanceStyle)

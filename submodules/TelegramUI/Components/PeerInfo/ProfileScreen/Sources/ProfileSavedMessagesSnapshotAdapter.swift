@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import TelegramCore
 import TelegramPresentationData
@@ -31,7 +32,7 @@ extension ProfileSnapshot {
         }
         title = title.replacingOccurrences(of: "\u{1160}", with: "").replacingOccurrences(of: "\u{3164}", with: "")
         if title.replacingOccurrences(of: "\u{fe0e}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if case let .user(user) = headerPeer, let phone = user.phone {
+            if case let .user(user) = headerPeer, !DGSimpleSettings.shared.hidePhoneNumber, let phone = user.phone {
                 title = formatPhoneNumber(context: context, number: phone)
             } else if let addressName = headerPeer?.addressName {
                 title = "@\(addressName)"
@@ -52,12 +53,13 @@ extension ProfileSnapshot {
             }
         }
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        let hidesPremiumStatus = headerPeer.map { donutgramHidesPremiumStatus(peerId: $0.id, accountPeerId: context.account.peerId) } ?? false
         let badges = profileBadges(
             isVerified: headerPeer?.donutgramDisplayIsVerified ?? false,
             isFake: isAccount ? false : (headerPeer?.isFake ?? false),
             isScam: isAccount ? false : (headerPeer?.isScam ?? false),
-            emojiStatusFileId: emojiStatusFileId,
-            isPremium: isAccount ? false : (headerPeer?.isPremium ?? false),
+            emojiStatusFileId: hidesPremiumStatus ? nil : emojiStatusFileId,
+            isPremium: isAccount ? false : ((headerPeer?.isPremium ?? false) && !hidesPremiumStatus),
             isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
             isOwnPeer: isAccount,
             isSuspiciousPeer: false,

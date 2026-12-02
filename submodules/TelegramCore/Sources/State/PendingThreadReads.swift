@@ -82,7 +82,7 @@ private enum ThreadReadRequest {
 
 /// One queued read, pushed until the server has it (a transient error asked again with the backoff), then dropped; a
 /// definite answer, or a chat or sub-peer that is not stored or cannot be named, drops it, logged.
-private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThreadReads.Item) -> Signal<Never, NoError> {
+private func pushThreadRead(postbox: Postbox, network: Network, accountPeerId: PeerId?, item: PendingThreadReads.Item) -> Signal<Never, NoError> {
     let peerId = PeerId(item.peerId)
     return postbox.transaction { transaction -> ThreadReadRequest? in
         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
@@ -104,12 +104,18 @@ private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThr
             sent = .single(Void())
         case let .discussion(inputPeer)?:
             sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readDiscussion(\(item.maxId))" })
-            |> map { _ -> Void in
+            |> map { result -> Void in
+                if result != nil, let accountPeerId {
+                    donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
+                }
                 return Void()
             }
         case let .savedHistory(inputPeer, subPeer)?:
             sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readSavedHistory(\(item.maxId))" })
-            |> map { _ -> Void in
+            |> map { result -> Void in
+                if result != nil, let accountPeerId {
+                    donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
+                }
                 return Void()
             }
         }
@@ -148,13 +154,15 @@ private final class ManagedThreadReadPushesContext {
     private let queue: Queue
     private let postbox: Postbox
     private let network: Network
+    private let accountPeerId: PeerId?
     private var pushes: [Key: Push] = [:]
     private var nextId = 0
 
-    init(queue: Queue, postbox: Postbox, network: Network) {
+    init(queue: Queue, postbox: Postbox, network: Network, accountPeerId: PeerId?) {
         self.queue = queue
         self.postbox = postbox
         self.network = network
+        self.accountPeerId = accountPeerId
     }
 
     /// One push per thread: a running one goes on while its item is unchanged, and is replaced when the mark moves.
@@ -170,7 +178,7 @@ private final class ManagedThreadReadPushesContext {
             self.nextId += 1
             let disposable = MetaDisposable()
             self.pushes[key] = Push(id: id, maxId: item.maxId, disposable: disposable)
-            disposable.set((pushThreadRead(postbox: self.postbox, network: self.network, item: item)
+            disposable.set((pushThreadRead(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, item: item)
             |> deliverOn(self.queue)).start(completed: { [weak self] in
                 guard let self else {
                     return
@@ -204,10 +212,11 @@ func managedThreadReadPushes(postbox: Postbox, network: Network, stateManager: A
             stateManager.showReadStates(stored, threads: true)
         }
     }
+    let accountPeerId = stateManager?.accountPeerId
     return Signal { _ in
         let queue = Queue()
         let context = QueueLocalObject(queue: queue, generate: {
-            return ManagedThreadReadPushesContext(queue: queue, postbox: postbox, network: network)
+            return ManagedThreadReadPushesContext(queue: queue, postbox: postbox, network: network, accountPeerId: accountPeerId)
         })
         let disposable = (postbox.preferencesView(keys: [PreferencesKeys.pendingThreadReads])
         |> map { view -> [PendingThreadReads.Item] in

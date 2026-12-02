@@ -145,6 +145,35 @@ private func syncCoreStoredReadAlls(postbox: Postbox, stateManager: AccountState
 /// no mentions, and the request has no saved peer), repeated while the server reports more (`applyMarkAllUnseenAnswer`).
 private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenPersonalMessagesOperation) -> Signal<Void, NoError> {
     let key = MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .mention)
+    if donutgramGhostModeBlocksContentReads() {
+        guard let selective = donutgramReadOrdinaryMentions(transaction: transaction, network: network, accountPeerId: stateManager.accountPeerId, key: key, maxId: operation.maxId, mode: .retrying) else {
+            return .complete()
+        }
+        return selective
+        |> mapToSignal { result -> Signal<Void, NoError> in
+            switch result {
+            case let .completed(acknowledged, didReadAny, updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
+                }
+                guard acknowledged || didReadAny else {
+                    return .complete()
+                }
+                return postbox.transaction { transaction -> Void in
+                    if acknowledged {
+                        confirmMessageCounterReadAll(transaction: transaction, key: key, version: operation.counterVersion)
+                    } else if didReadAny {
+                        touchMessageCounterReadAll(transaction: transaction, key: key)
+                    }
+                }
+            case let .definite(_, updateGroups), let .transient(updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
+                }
+                return .complete()
+            }
+        }
+    }
     guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: key) else {
         return .complete()
     }

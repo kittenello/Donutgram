@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import SwiftSignalKit
@@ -86,10 +87,30 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
 
     private func openLevelInfo() {
         let environment = self.environment
-        guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
+        guard let peer = environment.userPeer else {
             return
         }
-        environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: starRating, pendingStarRating: cachedUserData.pendingStarRating, customTheme: environment.presentationData.theme))
+        let cachedUserData = environment.data?.cachedData as? CachedUserData
+        let isMyProfile = peer.id == environment.context.account.peerId && profileEntryIsMyProfile(environment.entry)
+        let starRating: TelegramStarRating?
+        let pendingStarRating: TelegramStarPendingRating?
+        if isMyProfile, let visualLevel = DGSimpleSettings.shared.visualRatingLevel(accountId: environment.context.account.peerId.toInt64()) {
+            let realRating = cachedUserData?.starRating
+            starRating = TelegramStarRating(
+                level: Int32(visualLevel),
+                currentLevelStars: realRating?.currentLevelStars ?? 0,
+                stars: realRating?.stars ?? 0,
+                nextLevelStars: realRating?.nextLevelStars
+            )
+            pendingStarRating = nil
+        } else {
+            starRating = cachedUserData?.starRating
+            pendingStarRating = cachedUserData?.pendingStarRating
+        }
+        guard let starRating else {
+            return
+        }
+        environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: starRating, pendingStarRating: pendingStarRating, customTheme: environment.presentationData.theme))
     }
 
     /// The Premium intro, from the emoji status the header shows (with its pack, resolved first) or the Premium badge.
