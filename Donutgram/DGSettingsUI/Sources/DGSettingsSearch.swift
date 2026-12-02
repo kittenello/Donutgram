@@ -132,6 +132,7 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("hideTabBar", "Скрыть панель вкладок", "ВКЛАДКИ"),
         ("contacts", "Вкладка «Контакты»", "ВКЛАДКИ"),
         ("calls", "Вкладка «Звонки»", "ВКЛАДКИ"),
+        ("hideNewsTab", "Скрыть ленту новостей", "ВКЛАДКИ"),
         ("wideTabBar", "Широкая панель вкладок", "ВКЛАДКИ")
     ])
     add("messages", "Сообщения", [

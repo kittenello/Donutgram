@@ -374,6 +374,7 @@ private let dgEnglishStrings: [String: String] = [
     "Скрыть архив из списка чатов": "Hide Archive from Chat List",
     "Скрыть истории": "Hide Stories",
     "Индикатор онлайна — точка «в сети» у аватарок в списке чатов и в группах.": "The online indicator is the dot on avatars in the chat list and in groups.",
+    "Скрыть ленту новостей": "Hide News Feed Tab",
     "Вкладка «Контакты»": "Contacts Tab",
     "Вкладка «Звонки»": "Calls Tab",
     "Широкая панель вкладок": "Wide Tab Bar",

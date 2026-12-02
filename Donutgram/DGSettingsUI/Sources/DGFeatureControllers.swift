@@ -225,7 +225,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(22, 2, "hideTabBar", "Скрыть панель вкладок", s.hideTabBar, true),
             .toggle(23, 2, "contacts", "Вкладка «Контакты»", s.showContactsTab, true),
             .toggle(24, 2, "calls", "Вкладка «Звонки»", s.showCallsTab, true),
-            .toggle(25, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
+            .toggle(25, 2, "hideNewsTab", "Скрыть ленту новостей", s.hideNewsTab, true),
+            .toggle(26, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
         ]
         return result
     }, restartRequiredKeys: ["hideStories"], toggle: { key, value in
@@ -244,6 +245,7 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         case "onlineIndicator": s.showOnlineIndicator = value
         case "avatarGlow": s.avatarGlow = value
         case "hideTabBar": s.hideTabBar = value
+        case "hideNewsTab": s.hideNewsTab = value
         case "contacts": s.showContactsTab = value
         case "calls": s.showCallsTab = value
         case "wideTabBar": s.wideTabBar = value

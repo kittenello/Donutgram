@@ -100,6 +100,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     // built: the tabs follow these settings at once, without a restart.
     private var showCallsTab: Bool = true
     private var showNewsTab: Bool = false
+    private var appliedHideNewsTab: Bool?
     private var appliedShowContactsTab: Bool?
     private var appliedShowCallsTab: Bool?
     // «Скрыть панель вкладок» as the tab bar was last laid out for it.
@@ -249,7 +250,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab {
+        if showNewsTab && !DGSimpleSettings.shared.hideNewsTab {
             controllers.append(newsController)
         }
         controllers.append(chatListController)
@@ -284,6 +285,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.appliedHideTabBar = DGSimpleSettings.shared.hideTabBar
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
+        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
         self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
         self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
         if self.donutgramTabsObserver == nil {
@@ -292,7 +294,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                     return
                 }
                 let settings = DGSimpleSettings.shared
-                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab {
+                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab || settings.hideNewsTab != self.appliedHideNewsTab {
                     self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
                 }
                 if settings.hideTabBar != self.appliedHideTabBar {
@@ -317,6 +319,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
+        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
         self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
         self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
         var controllers: [ViewController] = []
@@ -326,7 +329,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(self.callListController!)
         }
-        if showNewsTab, let newsController = self.newsController {
+        if showNewsTab, !DGSimpleSettings.shared.hideNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)

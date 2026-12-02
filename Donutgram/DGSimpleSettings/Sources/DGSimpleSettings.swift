@@ -91,12 +91,14 @@ public struct DGTabBarLayout: Equatable {
     public let hidden: Bool
     public let contacts: Bool
     public let calls: Bool
+    public let news: Bool
     public let wide: Bool
 
-    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool) {
+    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
         self.hidden = hidden
         self.contacts = contacts
         self.calls = calls
+        self.news = news
         self.wide = wide
     }
 }
@@ -209,6 +211,7 @@ public final class DGSimpleSettings {
 
         static let hideTabBar = "donutgram.appearance.hideTabBar"
         static let showContactsTab = "donutgram.appearance.showContactsTab"
+        static let hideNewsTab = "donutgram.appearance.hideNewsTab"
         static let showCallsTab = "donutgram.appearance.showCallsTab"
         static let wideTabBar = "donutgram.appearance.wideTabBar"
         static let showProfileId = "donutgram.appearance.showProfileId"
@@ -754,6 +757,7 @@ public final class DGSimpleSettings {
 
     public var hideTabBar: Bool { get { bool(Key.hideTabBar) } set { setBool(newValue, Key.hideTabBar) } }
     public var showContactsTab: Bool { get { bool(Key.showContactsTab) } set { setBool(newValue, Key.showContactsTab) } }
+    public var hideNewsTab: Bool { get { bool(Key.hideNewsTab) } set { setBool(newValue, Key.hideNewsTab) } }
     public var showCallsTab: Bool { get { bool(Key.showCallsTab) } set { setBool(newValue, Key.showCallsTab) } }
     public var wideChannelPosts: Bool { get { bool(Key.wideChannelPosts) } set { setBool(newValue, Key.wideChannelPosts) } }
     public var channelBottomButton: ChannelBottomButton {
@@ -761,7 +765,7 @@ public final class DGSimpleSettings {
         set { setInteger(newValue.rawValue, Key.channelBottomButton) }
     }
     public var tabBarLayout: DGTabBarLayout {
-        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar)
+        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: !hideNewsTab)
     }
     public var wideTabBar: Bool { get { bool(Key.wideTabBar) } set { setBool(newValue, Key.wideTabBar) } }
     public var showProfileId: Bool { get { bool(Key.showProfileId) } set { setBool(newValue, Key.showProfileId) } }
