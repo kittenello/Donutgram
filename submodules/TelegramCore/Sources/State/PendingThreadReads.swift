@@ -3,6 +3,7 @@ import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
+import DGSimpleSettings
 
 // M6's decision 0, R-6: a read of a forum topic, a comment thread or a monoforum's saved dialog (`messages.readDiscussion`,
 // `messages.readSavedHistory`) was sent once and forgotten, so a failure lost it. It is now kept, across launches, in
@@ -98,6 +99,40 @@ private func removePendingThreadRead(transaction: Transaction, item: PendingThre
     })
 }
 
+private func sendThreadRead<Result>(_ request: Signal<Result, MTRpcError>, item: PendingThreadReads.Item, accountPeerId: PeerId?, describe: @escaping () -> String) -> Signal<Bool, NoError> {
+    let attempt = deferred { () -> Signal<Bool, MTRpcError> in
+        if item.isExplicit != true && donutgramGhostModeBlocksContentReads() {
+            return .single(true)
+        }
+        return request
+        |> map { _ -> Bool in
+            if let accountPeerId {
+                donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
+            }
+            return false
+        }
+    }
+    let sent = readStateRequestRetryingTransientErrors(attempt, describe: describe)
+    |> map { $0 == true }
+    if item.isExplicit == true {
+        return sent
+    }
+    return Signal<Bool, NoError> { subscriber in
+        let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil) { _ in
+            subscriber.putNext(donutgramGhostModeBlocksContentReads())
+        }
+        subscriber.putNext(donutgramGhostModeBlocksContentReads())
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
+    |> mapToSignal { isBlocked in
+        return isBlocked ? .single(true) : sent
+    }
+    |> take(1)
+}
+
 private enum ThreadReadRequest {
     case discussion(Api.InputPeer)
     case savedHistory(Api.InputPeer, Api.InputPeer)
@@ -126,32 +161,20 @@ private func pushThreadRead(postbox: Postbox, network: Network, accountPeerId: P
         return .discussion(inputPeer)
     }
     |> mapToSignal { request -> Signal<Never, NoError> in
-        let sent: Signal<Void, NoError>
+        let sent: Signal<Bool, NoError>
         switch request {
         case nil:
             Logger.shared.log("SynchronizePeerReadStates", "\(peerId) thread \(item.threadId): read to \(item.maxId) cannot be sent (the chat is not stored or cannot be named); dropped")
-            sent = .single(Void())
+            sent = .single(false)
         case let .discussion(inputPeer)?:
-            sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readDiscussion(\(item.maxId))" })
-            |> map { result -> Void in
-                if result != nil, let accountPeerId {
-                    donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
-                }
-                return Void()
-            }
+            sent = sendThreadRead(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: item.maxId)), item: item, accountPeerId: accountPeerId, describe: { "\(peerId) thread \(item.threadId): messages.readDiscussion(\(item.maxId))" })
         case let .savedHistory(inputPeer, subPeer)?:
-            sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readSavedHistory(\(item.maxId))" })
-            |> map { result -> Void in
-                if result != nil, let accountPeerId {
-                    donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
-                }
-                return Void()
-            }
+            sent = sendThreadRead(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: item.maxId)), item: item, accountPeerId: accountPeerId, describe: { "\(peerId) thread \(item.threadId): messages.readSavedHistory(\(item.maxId))" })
         }
         return sent
-        |> mapToSignal { _ -> Signal<Never, NoError> in
+        |> mapToSignal { ghostSuppressed -> Signal<Never, NoError> in
             return postbox.transaction { transaction -> Void in
-                removePendingThreadRead(transaction: transaction, item: item)
+                removePendingThreadRead(transaction: transaction, item: item, ghostSuppressed: ghostSuppressed)
             }
             |> ignoreValues
         }

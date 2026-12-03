@@ -1771,10 +1771,10 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
     switch operation.content {
     case .sync:
         let settings = transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-        let localPresentation = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
+        let localPresentationAtStart = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
         let localFilters = settings.donutgramServerFilters(settings.filters)
         let locallyKnownRemoteFilters = settings.remoteFilters ?? []
-        let localDisplayTags = (localPresentation || settings.donutgramLocalDisplayTags != nil) ? (settings.remoteDisplayTags ?? false) : settings.displayTags
+        let localDisplayTags = (localPresentationAtStart || settings.donutgramLocalDisplayTags != nil) ? (settings.remoteDisplayTags ?? false) : settings.displayTags
         let locallyKnownRemoteDisplayTags = settings.remoteDisplayTags ?? false
         
         return requestChatListFilters(accountPeerId: accountPeerId, postbox: postbox, network: network, once: once)
@@ -1784,6 +1784,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
         |> mapToSignal { remoteFilters, remoteTagsEnabled -> Signal<Never, NoError> in
             if localFilters == locallyKnownRemoteFilters && localDisplayTags == locallyKnownRemoteDisplayTags {
                 return postbox.transaction { transaction -> Void in
+                    let localPresentation = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
                         let currentFilters = state.filters
@@ -1873,11 +1874,11 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             // server holds; the last transaction below stores the same base, computed from every answer, as before. The
             // base moved only there, so a kill in between lost every answered call (a folder deleted elsewhere
             // meanwhile was then sent again as new, a local deletion undone).
-            let storeAnswered: (@escaping (inout ChatListFiltersState) -> Void) -> Signal<Never, NoError> = { f in
+            let storeAnswered: (@escaping (Transaction, inout ChatListFiltersState) -> Void) -> Signal<Never, NoError> = { f in
                 return postbox.transaction { transaction -> Void in
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
-                        f(&state)
+                        f(transaction, &state)
                         return state
                     })
                 }
@@ -1895,7 +1896,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                         |> afterCompleted {
                             let _ = succeededDeletions.modify { $0.union([id]) }
                         }
-                        |> then(storeAnswered({ state in
+                        |> then(storeAnswered({ _, state in
                             state.remoteFilters = (state.remoteFilters ?? []).filter { $0.id != id }
                         }) |> castError(RequestUpdateChatListFilterError.self))
                         |> `catch` { _ -> Signal<Never, NoError> in
@@ -1923,7 +1924,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                         |> afterCompleted {
                             let _ = succeededUpdates.modify { $0.union([id]) }
                         }
-                        |> then(storeAnswered({ state in
+                        |> then(storeAnswered({ _, state in
                             var base = state.remoteFilters ?? []
                             if let index = base.firstIndex(where: { $0.id == id }) {
                                 base[index] = filter
@@ -1955,7 +1956,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                     guard reorderSucceeded.with({ $0 }) else {
                         return .complete()
                     }
-                    return storeAnswered({ state in
+                    return storeAnswered({ _, state in
                         let position: (ChatListFilter) -> Int = { filter in
                             return mergedFilterIds.firstIndex(of: filter.id) ?? mergedFilterIds.count
                         }
@@ -1974,7 +1975,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             }
             
             let updateTagsEnabled: Signal<Never, NoError>
-            let tagsNeeded = !localPresentation && settings.donutgramLocalDisplayTags == nil && localDisplayTags != remoteTagsEnabled
+            let tagsNeeded = !localPresentationAtStart && settings.donutgramLocalDisplayTags == nil && localDisplayTags != remoteTagsEnabled
             if tagsNeeded {
                 updateTagsEnabled = requestRetryingTransientErrors(network.request(Api.functions.messages.toggleDialogFilterTags(enabled: localDisplayTags ? .boolTrue : .boolFalse)), once: once, logTag: "SynchronizeChatListFilters", describe: { "messages.toggleDialogFilterTags" })
                 |> ignoreValues
@@ -1996,7 +1997,8 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             // The local folders move with it (the merge applied onto them, as the last write does), so a sync stopped
             // after this write leaves the two agreeing: the base alone moved made a folder made elsewhere read as
             // deleted here, and one deleted elsewhere as made here, by the next sync.
-            let storeAtAnswer = storeAnswered({ state in
+            let storeAtAnswer = storeAnswered({ transaction, state in
+                let localPresentation = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
                 state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)
                 if localPresentation {
                     state.filters = state.donutgramApplyingLocalColors(state.filters)
@@ -2046,6 +2048,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             )
             |> then(
                 postbox.transaction { transaction -> Void in
+                    let localPresentation = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
                         state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)

@@ -446,8 +446,7 @@ final class ManagedAudioRecorderContext {
     
         if self.audioSessionDisposable == nil {
             let queue = self.queue
-            let _ = self.pauseMusicOnRecording
-            let pauseMusicOnRecording = !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.voiceRecording)
+            let pauseMusicOnRecording = self.pauseMusicOnRecording && !DGSimpleSettings.shared.musicPlaybackExceptions.contains(.voiceRecording)
             // A voice message may record during a call (concurrent session only; the call mutes itself meanwhile).
             self.audioSessionDisposable = self.mediaManager.audioSession.push(audioSessionType: .voiceMessageRecording(beginWithTone: self.beginWithTone, pauseMusicOnRecording: pauseMusicOnRecording), recordsDuringCalls: true, activate: { [weak self] state in
                 queue.async {

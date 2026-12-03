@@ -3,6 +3,7 @@ import XCTest
 import SwiftSignalKit
 import Postbox
 import TelegramApi
+import DGSimpleSettings
 @testable import TelegramCore
 
 /// M6's decision 0, the read-state defects fixed on both paths (`docs/superpowers/plans/2026-11-01-lean-sync-core-m6.md`,
@@ -365,6 +366,43 @@ final class ReadStateFixesTests: StateSyncTestCase {
         pushes.dispose()
 
         XCTAssertEqual(self.count("messages.readDiscussion"), 2, "the failed read was not asked again: \(self.server.requestNames)")
+    }
+
+    func testEnablingGhostModeDropsAnAutomaticThreadReadInFlight() {
+        let settings = DGSimpleSettings.shared
+        let previous = (
+            enabled: settings.ghostModeEnabled,
+            readMessages: settings.ghostReadMessages,
+            readStories: settings.ghostReadStories,
+            sendOnline: settings.ghostSendOnline,
+            sendTyping: settings.ghostSendTyping,
+            automaticOffline: settings.ghostAutomaticOffline
+        )
+        defer {
+            settings.ghostModeEnabled = previous.enabled
+            settings.ghostReadMessages = previous.readMessages
+            settings.ghostReadStories = previous.readStories
+            settings.ghostSendOnline = previous.sendOnline
+            settings.ghostSendTyping = previous.sendTyping
+            settings.ghostAutomaticOffline = previous.automaticOffline
+        }
+        settings.ghostModeEnabled = false
+
+        self.launchIdle()
+        let channel = self.seedChannel(self.channelId, pts: 10, storedMessageId: nil)
+        self.queueThreadRead(channel, threadId: 5, maxId: 20)
+        self.server.on("messages.readDiscussion", .hold)
+        self.server.on("messages.readDiscussion", .result(Api.Bool.boolTrue))
+
+        let pushes = managedThreadReadPushes(postbox: self.fixture.postbox, network: self.network).start()
+        defer { pushes.dispose() }
+        self.fixture.eventually { self.server.heldNames.contains("messages.readDiscussion") }
+
+        settings.ghostModeEnabled = true
+        let _ = self.server.release("messages.readDiscussion", with: .error(code: 500, text: "INTERNAL"))
+        self.fixture.eventually { self.pendingThreadReads().isEmpty }
+
+        XCTAssertEqual(self.count("messages.readDiscussion"), 1)
     }
 
     /// R-6: a definite answer drops the read, logged.

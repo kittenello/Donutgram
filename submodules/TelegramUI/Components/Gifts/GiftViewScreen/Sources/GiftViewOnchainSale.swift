@@ -145,6 +145,12 @@ public func unlistStarGiftOnchainWithSigningAccess(context: AccountContext, gift
 /// The user's Grams as the gift screens show them: the built-in wallet's balance plus the Gram earnings available to
 /// withdraw, in nanotons. The earnings are requested on subscription, not when the signal is made.
 public func giftGramsBalance(context: AccountContext) -> Signal<Int64, NoError> {
+    return giftGramsBalances(context: context)
+    |> map { $0.displayed }
+    |> distinctUntilChanged
+}
+
+public func giftGramsBalances(context: AccountContext) -> Signal<(actual: Int64, displayed: Int64), NoError> {
     return deferred {
         let earningsContext = context.engine.payments.peerStarsRevenueContext(peerId: context.account.peerId, ton: true)
         let earnings: Signal<Int64, NoError> = earningsContext.state
@@ -169,18 +175,18 @@ public func giftGramsBalance(context: AccountContext) -> Signal<Int64, NoError> 
             walletContext.state
             |> map { $0.balance.currentValue ?? 0 }
         } ?? .single(0)
-        let wallet: Signal<Int64, NoError> = combineLatest(realWallet, visualBalance)
-        |> map { realWallet, visualBalance -> Int64 in
-            return visualBalance ?? realWallet
-        }
-        return combineLatest(wallet, earnings)
-        |> map { wallet, earnings -> Int64 in
+        return combineLatest(realWallet, visualBalance, earnings)
+        |> map { realWallet, visualBalance, earnings -> (actual: Int64, displayed: Int64) in
             // Keeps the earnings context, which loads and updates the earnings, alive while the balance is observed.
             let _ = earningsContext
-            let (sum, overflow) = wallet.addingReportingOverflow(earnings)
-            return overflow ? Int64.max : sum
+            let addEarnings: (Int64) -> Int64 = { balance in
+                let (sum, overflow) = balance.addingReportingOverflow(earnings)
+                return overflow ? Int64.max : sum
+            }
+            let actual = addEarnings(realWallet)
+            return (actual, visualBalance.map(addEarnings) ?? actual)
         }
-        |> distinctUntilChanged
+        |> distinctUntilChanged(isEqual: { lhs, rhs in lhs.actual == rhs.actual && lhs.displayed == rhs.displayed })
     }
 }
 

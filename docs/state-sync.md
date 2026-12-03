@@ -2878,3 +2878,6 @@ already saved deleted messages are excluded from confirmation candidates, reset 
 snapshot cannot cause the same history range to be fetched repeatedly. retained banned chats keep their local history,
 chat-list inclusion, closed forum topic boundaries and local-only pins across account resets without polluting server
 pin bases. `DonutgramHistoryPreservationTests` pins the confirmation paths.
+
+the legacy thread-read sender drops an automatic queued receipt when ghost mode starts hiding reads. it cancels the
+pending request and checks the setting again before each retry. explicit receipts still use the normal retry policy.
