@@ -554,7 +554,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
     // into a reactions footer above a comments row or after an album of files.
     if item.bubbleStyle.isBubbleless && !reactionsAreInline && !isAction && !hideAllAdditionalInfo {
         let statusReactionClasses: [AnyClass] = [ChatMessageTextBubbleContentNode.self, ChatMessageWebpageBubbleContentNode.self, ChatMessageRichDataBubbleContentNode.self, ChatMessageFactCheckBubbleContentNode.self, ChatMessageFileBubbleContentNode.self, ChatMessageGameBubbleContentNode.self, ChatMessageInvoiceBubbleContentNode.self, ChatMessageRestrictedBubbleContentNode.self]
-        let hasReactions = mergedMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId))?.reactions.isEmpty == false
+        let hasReactions = donutgramVisibleMessageReactions(attributes: firstMessage.attributes, isTags: firstMessage.areReactionsTags(accountPeerId: item.context.account.peerId))?.reactions.isEmpty == false
         let endsWithComments = result.last?.1 == ChatMessageCommentFooterContentNode.self
         switch chatMessageBubblelessReactionsPlacement(
             style: item.bubbleStyle,
@@ -1895,7 +1895,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         var allowFullWidth = false
         let chatLocationPeerId: PeerId = item.chatLocation.peerId ?? item.content.firstMessage.id.peerId
         let wideChannelPost: Bool
-        if DGSimpleSettings.shared.wideChannelPosts, firstMessage.id.peerId == chatLocationPeerId,
+        if DGSimpleSettings.shared.wideChannelPosts, !item.associatedData.hidesBubbleBackground, firstMessage.id.peerId == chatLocationPeerId,
            !firstMessage.media.contains(where: { ($0 as? TelegramMediaFile)?.isInstantVideo == true }),
            let channel = item.chatLocation.peerId.flatMap({ firstMessage.peers[$0] }) as? TelegramChannel,
            case .broadcast = channel.info, firstMessage.adAttribute == nil {

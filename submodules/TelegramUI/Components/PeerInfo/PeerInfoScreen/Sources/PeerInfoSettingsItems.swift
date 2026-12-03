@@ -238,13 +238,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.CallSettings_RecentCalls, icon: PresentationResourcesSettings.recentCalls, action: {
         interaction.openSettings(.recentCalls)
     }))
-    // Premium from the settings data's own account peer, which rebuilds these rows: `context.isPremium` follows it later,
-    // so a purchase made here would leave Contacts' row out while the tab bar already swapped Contacts for News.
-    var isAccountPremium = context.isPremium
-    if case let .user(user) = data.peer {
-        isAccountPremium = user.isPremium
-    }
-    if !DGSimpleSettings.shared.showContactsTab || DGSimpleSettings.shared.hideTabBar || isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: isAccountPremium) {
+    if !DGSimpleSettings.shared.showContactsTab || DGSimpleSettings.shared.hideTabBar {
         let contactsWarning = data.globalSettings?.contactsWarning ?? false
         items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
             interaction.openSettings(.contacts)

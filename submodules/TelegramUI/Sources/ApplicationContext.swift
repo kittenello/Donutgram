@@ -172,9 +172,10 @@ final class AuthorizedApplicationContext {
         DGSimpleSettings.shared.setBlockedPeersShownAccountId(context.account.peerId.toInt64())
         
         self.showCallsTab = showCallsTab
-        // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
-        // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
-        self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+        // `context.isServerPremium` is the stored account peer's real server Premium status from the context's creation
+        // (`AccountInitialData.premium`), ignoring Donutgram's local Premium toggle so `news_feed = premium` never opens
+        // a News tab that the server rejects with `PREMIUM_ACCOUNT_REQUIRED`.
+        self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isServerPremium)
         // Before the root controller: its chat list comes from the factory, which follows this decision.
         let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         // Before the root controller too: its Settings tab follows this decision.
@@ -834,10 +835,10 @@ final class AuthorizedApplicationContext {
             }
         })
 
-        // `news_feed = premium` follows the account's Premium status too: the tab comes and goes with a subscription.
+        // `news_feed = premium` follows the account's real server Premium status (not local Premium).
         let isPremiumSignal = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         |> map { peer -> Bool in
-            return peer?.isPremium ?? false
+            return peer?.isServerPremium ?? false
         }
         |> distinctUntilChanged
         self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)

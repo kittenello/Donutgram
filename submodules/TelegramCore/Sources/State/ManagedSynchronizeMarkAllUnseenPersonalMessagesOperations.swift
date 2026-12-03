@@ -166,7 +166,17 @@ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox
                         touchMessageCounterReadAll(transaction: transaction, key: key)
                     }
                 }
-            case let .definite(_, updateGroups), let .transient(updateGroups):
+            case let .definite(_, didReadAny, updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
+                }
+                guard didReadAny else {
+                    return .complete()
+                }
+                return postbox.transaction { transaction -> Void in
+                    touchMessageCounterReadAll(transaction: transaction, key: key)
+                }
+            case let .transient(updateGroups):
                 if !updateGroups.isEmpty {
                     stateManager.addUpdateGroups(updateGroups)
                 }

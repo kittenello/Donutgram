@@ -125,7 +125,7 @@ extension AccountStateManager.Impl {
             }
         case let .readAll(key, _):
             let counterKey = MessageCounterKey(key)
-            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, key: counterKey).start(next: { [weak host] request in
+            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, key: counterKey).start(next: { [weak self, weak host] request in
                 queue.async {
                     guard let host else {
                         return
@@ -134,13 +134,15 @@ extension AccountStateManager.Impl {
                     switch request {
                     case let .transient(updateGroups):
                         if !updateGroups.isEmpty {
-                            self.addUpdateGroups(updateGroups)
+                            self?.addUpdateGroups(updateGroups)
                         }
                         answer = .failed(error: .transient)
-                    case let .definite(error, updateGroups, stored):
+                    case let .definite(error, didReadAny, updateGroups, stored):
                         if !updateGroups.isEmpty {
-                            self.addUpdateGroups(updateGroups)
+                            self?.addUpdateGroups(updateGroups)
                         }
+                        var stored = stored
+                        stored.touched = didReadAny
                         host.recordCounterReadAllSent(counterKey, stored)
                         answer = .failed(error: .definite(code: UInt64(clamping: error.errorCode), description: error.errorDescription))
                     case let .unsent(stored):
@@ -247,7 +249,8 @@ extension AccountStateManager.Impl {
             Logger.shared.log("MessageCounterConfirmation", "SyncCoreHost: \(request): a definite answer (\(error)); not asked again")
             if case let .readAll(key, _) = request {
                 let counterKey = MessageCounterKey(key)
-                signal = self.syncCoreCounterReadAllEnded(host, token: token, key: counterKey, stored: host.takeCounterReadAllSent(counterKey), acknowledged: false)
+                let stored = host.takeCounterReadAllSent(counterKey)
+                signal = self.syncCoreCounterReadAllEnded(host, token: token, key: counterKey, stored: stored, acknowledged: false, touched: stored?.touched ?? false)
                 break
             }
             var filled: MessageCounterKey?

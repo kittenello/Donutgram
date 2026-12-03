@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import TelegramCore
@@ -20,15 +21,19 @@ extension SettingsScreen {
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var actions: [ContextMenuAction] = []
-        if let phone = user.phone, !phone.isEmpty {
-            actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
-                guard let self else {
-                    return
-                }
-                UIPasteboard.general.string = formatPhoneNumber(context: self.context, number: phone)
-                let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-                self.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
-            }))
+        if !DGSimpleSettings.shared.hidePhoneNumber {
+            let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectivePhone = (DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty) ? visualPhone : user.phone
+            if let phone = effectivePhone, !phone.isEmpty {
+                actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    UIPasteboard.general.string = formatPhoneNumber(context: self.context, number: phone)
+                    let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+                    self.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                }))
+            }
         }
         if let username = user.addressName, !username.isEmpty {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyUsername, accessibilityLabel: presentationData.strings.Settings_CopyUsername), action: { [weak self] in

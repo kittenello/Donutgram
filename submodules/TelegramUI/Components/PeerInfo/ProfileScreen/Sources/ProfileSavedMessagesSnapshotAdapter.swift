@@ -32,8 +32,16 @@ extension ProfileSnapshot {
         }
         title = title.replacingOccurrences(of: "\u{1160}", with: "").replacingOccurrences(of: "\u{3164}", with: "")
         if title.replacingOccurrences(of: "\u{fe0e}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if case let .user(user) = headerPeer, !DGSimpleSettings.shared.hidePhoneNumber, let phone = user.phone {
-                title = formatPhoneNumber(context: context, number: phone)
+            let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            if case let .user(user) = headerPeer, !DGSimpleSettings.shared.hidePhoneNumber {
+                let effectivePhone = (isAccount && DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty) ? visualPhone : user.phone
+                if let phone = effectivePhone, !phone.isEmpty {
+                    title = formatPhoneNumber(context: context, number: phone)
+                } else if let addressName = headerPeer?.addressName {
+                    title = "@\(addressName)"
+                } else {
+                    title = "_"
+                }
             } else if let addressName = headerPeer?.addressName {
                 title = "@\(addressName)"
             } else {

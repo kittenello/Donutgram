@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import ComponentFlow
@@ -169,7 +170,7 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
-                    if showsBalance, let balance = data.globalSettings?.walletBalance {
+                    if showsBalance, let balance = DGSimpleSettings.shared.visualWalletBalance(accountId: context.account.peerId.toInt64()) ?? data.globalSettings?.walletBalance {
                         value = .attributed(walletBalanceText(balance, fontSize: c.fontSize, color: c.colors.label, dateTimeFormat: dateTimeFormat))
                     } else {
                         value = .none
@@ -275,10 +276,10 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
         } else {
             isUser = false
         }
-        f.suggestion = settingsSuggestion(gracePremium: settings.premiumGracePeriod, validatePhone: settings.suggestPhoneNumberConfirmation && isUser, validatePassword: settings.suggestPasswordConfirmation, setupPassword: settings.suggestPasswordSetup)
+        f.suggestion = settingsSuggestion(gracePremium: settings.premiumGracePeriod, validatePhone: settings.suggestPhoneNumberConfirmation && !DGSimpleSettings.shared.hidePhoneNumber && isUser, validatePassword: settings.suggestPasswordConfirmation, setupPassword: settings.suggestPasswordSetup)
         f.otherAccounts = settings.accountsAndPeers.map { SettingsAccount(id: $0.0.account.id.int64, unread: $0.2) }
         f.walletAvailable = WalletConfiguration.with(appConfiguration: appConfiguration).isAvailable
-        f.walletBalanceNano = settings.walletBalance
+        f.walletBalanceNano = DGSimpleSettings.shared.visualWalletBalance(accountId: context.account.peerId.toInt64()) ?? settings.walletBalance
         if !settings.proxySettings.servers.isEmpty {
             if settings.proxySettings.enabled, let activeServer = settings.proxySettings.activeServer {
                 switch activeServer.connection {
@@ -301,10 +302,10 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
         f.hasPassport = settings.hasPassport
         f.hasWatchApp = settings.hasWatchApp
     }
-    // Premium from the settings data's account peer, as `f.isPremium`: `context.isPremium` follows it later.
-    var isAccountPremium = context.isPremium
+    // Real server Premium from the settings data's account peer (ignoring local Premium).
+    var isAccountPremium = context.isServerPremium
     if case let .user(user) = data.peer {
-        isAccountPremium = user.isPremium
+        isAccountPremium = user.isServerPremium
     }
     f.newsFeedEnabled = isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isAccountPremium)
     #if DEBUG

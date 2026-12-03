@@ -234,6 +234,9 @@ extension HarnessSharedAccountContext {
     public func makeArchiveSettingsController(context: AccountContext) -> ViewController {
         fatalError("harness: SharedAccountContext.makeArchiveSettingsController is not provided")
     }
+    public func makeDonutgramIconAndIslandController(context: AccountContext) -> ViewController {
+        fatalError("harness: SharedAccountContext.makeDonutgramIconAndIslandController is not provided")
+    }
     public func makeFilterSettingsController(context: AccountContext, modal: Bool, scrollToTags: Bool, dismissed: (() -> Void)?) -> ViewController {
         fatalError("harness: SharedAccountContext.makeFilterSettingsController is not provided")
     }

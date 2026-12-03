@@ -104,13 +104,26 @@ final class ProfileSharingHandler: ProfileActionHandler {
         self.environment.toast(.copy(text: text))
     }
 
+    private func effectivePhone(for user: TelegramUser) -> String? {
+        if DGSimpleSettings.shared.hidePhoneNumber {
+            return nil
+        }
+        let isMyProfile = user.id == self.environment.context.account.peerId && profileEntryIsMyProfile(self.environment.entry)
+        let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let phone = (isMyProfile && DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty) ? visualPhone : user.phone
+        guard let phone, !phone.isEmpty else {
+            return nil
+        }
+        return phone
+    }
+
     // MARK: - Contact
 
     /// The share sheet with the user's contact card; the "forwarded to …" toast names where it went.
     private func shareContact() {
         let environment = self.environment
         let context = environment.context
-        guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+        guard case let .user(user) = environment.userPeer, let phone = self.effectivePhone(for: user) else {
             return
         }
         let contact = TelegramMediaContact(firstName: user.firstName ?? "", lastName: user.lastName ?? "", phoneNumber: phone, peerId: user.id, vCardData: nil)
@@ -127,7 +140,7 @@ final class ProfileSharingHandler: ProfileActionHandler {
     private func openPhoneCollectible() {
         let environment = self.environment
         let context = environment.context
-        guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+        guard case let .user(user) = environment.userPeer, let phone = self.effectivePhone(for: user) else {
             return
         }
         let _ = (context.sharedContext.makeCollectibleItemInfoScreenInitialData(context: context, peerId: user.id, subject: .phoneNumber(phone))
@@ -147,7 +160,7 @@ final class ProfileSharingHandler: ProfileActionHandler {
 
     private func openPhoneCall() {
         let environment = self.environment
-        guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+        guard case let .user(user) = environment.userPeer, let phone = self.effectivePhone(for: user) else {
             return
         }
         let number = formatPhoneNumber(context: environment.context, number: phone).replacingOccurrences(of: " ", with: "")
@@ -186,13 +199,7 @@ final class ProfileSharingHandler: ProfileActionHandler {
 
     private func copyPhone() {
         let environment = self.environment
-        guard case let .user(user) = environment.userPeer else {
-            return
-        }
-        let isMyProfile = user.id == environment.context.account.peerId && profileEntryIsMyProfile(environment.entry)
-        let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectivePhone: String? = DGSimpleSettings.shared.hidePhoneNumber ? nil : (isMyProfile && DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty ? visualPhone : user.phone)
-        guard let phone = effectivePhone, !phone.isEmpty else {
+        guard case let .user(user) = environment.userPeer, let phone = self.effectivePhone(for: user) else {
             return
         }
         UIPasteboard.general.string = formatPhoneNumber(context: environment.context, number: phone)

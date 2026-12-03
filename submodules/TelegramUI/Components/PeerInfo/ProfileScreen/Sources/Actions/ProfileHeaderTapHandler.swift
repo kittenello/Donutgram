@@ -185,7 +185,9 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                         profileGifts?.updateStarGiftAddedToProfile(reference: reference, added: added)
                     },
                     convertToStars: { [weak profileGifts] reference in
-                        profileGifts?.convertStarGift(reference: reference)
+                        profileGifts?.convertStarGift(reference: reference, completion: {
+                            context.starsContext?.load(force: true)
+                        })
                     },
                     dropOriginalDetails: { [weak profileGifts] reference in
                         return profileGifts?.dropOriginalDetails(reference: reference) ?? .complete()

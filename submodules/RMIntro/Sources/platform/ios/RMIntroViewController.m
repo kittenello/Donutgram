@@ -367,7 +367,10 @@ typedef enum {
         planeView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
         [_glkView addSubview:planeView];
 
-        [self.view addSubview:_glkView];
+        [self.view insertSubview:_glkView atIndex:0];
+        if (_welcomeLogoView != nil) {
+            _glkView.alpha = 1.0 - _welcomeLogoView.alpha;
+        }
         _isOpenGLLoaded = true;
     }
 #else

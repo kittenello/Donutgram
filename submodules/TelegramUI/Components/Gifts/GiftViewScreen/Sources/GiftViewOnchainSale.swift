@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import SwiftSignalKit
@@ -153,15 +154,31 @@ public func giftGramsBalance(context: AccountContext) -> Signal<Int64, NoError> 
             }
             return 0
         }
-        let wallet: Signal<Int64, NoError> = context.walletContext.flatMap { walletContext in
+        let accountId = context.account.peerId.toInt64()
+        let visualBalance: Signal<Int64?, NoError> = Signal { subscriber in
+            subscriber.putNext(DGSimpleSettings.shared.visualWalletBalance(accountId: accountId))
+            let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: nil) { _ in
+                subscriber.putNext(DGSimpleSettings.shared.visualWalletBalance(accountId: accountId))
+            }
+            return ActionDisposable {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> distinctUntilChanged
+        let realWallet: Signal<Int64, NoError> = context.walletContext.flatMap { walletContext in
             walletContext.state
             |> map { $0.balance.currentValue ?? 0 }
         } ?? .single(0)
+        let wallet: Signal<Int64, NoError> = combineLatest(realWallet, visualBalance)
+        |> map { realWallet, visualBalance -> Int64 in
+            return visualBalance ?? realWallet
+        }
         return combineLatest(wallet, earnings)
         |> map { wallet, earnings -> Int64 in
             // Keeps the earnings context, which loads and updates the earnings, alive while the balance is observed.
             let _ = earningsContext
-            return wallet + earnings
+            let (sum, overflow) = wallet.addingReportingOverflow(earnings)
+            return overflow ? Int64.max : sum
         }
         |> distinctUntilChanged
     }

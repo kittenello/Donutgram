@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import TelegramCore
@@ -34,8 +35,12 @@ enum ProfileMyProfileEditPage {
             }
         }
         var phone = ""
-        if case let .user(user) = data?.peer, let number = user.phone {
-            phone = formatPhoneNumber(context: context, number: number)
+        if !DGSimpleSettings.shared.hidePhoneNumber, case let .user(user) = data?.peer {
+            let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = (DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty) ? visualPhone : user.phone
+            if let number, !number.isEmpty {
+                phone = formatPhoneNumber(context: context, number: number)
+            }
         }
         var username = ""
         if let addressName = data?.peer?.addressName, !addressName.isEmpty {

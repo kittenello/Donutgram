@@ -38,8 +38,13 @@ final class NewsAddedFeedBinding {
     var shownAds: [NewsAdIdentity: NewsFeedAd] {
         return self.ads.placedAds
     }
+    var areAdsDisabled: Bool {
+        return self.ads.isDisabled
+    }
     private(set) var state: AddedFeedContext.State?
     private var messages: [EngineMessage.Id: EngineMessage] = [:]
+    private var shadowBanState = DonutgramShadowBan.State.current
+    private var shadowBanDisposable: Disposable?
     /// The loaded messages are the window's own (`newsWindowIsResolved`): a window first arrives with the previous one's.
     private var isWindowResolved = false
     /// The last rows handed out were the skeleton: a window whose messages are still loading keeps what the list shows.
@@ -96,7 +101,8 @@ final class NewsAddedFeedBinding {
                 self.pullRefresh = pull
                 if ended && newsWindowIsResolved(entries: state.entries, loadedIds: loaded.ids) {
                     self.pullRefresh = nil
-                    let fresh = newsAddedFreshPostKeys(entries: state.entries, above: pull.top)
+                    let visibleEntries = state.entries.filter { !self.isHiddenByShadowBan($0, state: self.shadowBanState) }
+                    let fresh = newsAddedFreshPostKeys(entries: visibleEntries, above: pull.top)
                     self.heldBack = Set(fresh)
                     self.onPullRefreshEnded?(fresh.isEmpty ? .nothing : .posts(fresh.count))
                 }
@@ -121,10 +127,19 @@ final class NewsAddedFeedBinding {
         self.ads.updated = { [weak self] in
             self?.updated?(false)
         }
+        self.shadowBanDisposable = (DonutgramShadowBan.stateSignal()
+        |> deliverOnMainQueue).start(next: { [weak self] shadowBanState in
+            guard let self, shadowBanState != self.shadowBanState else {
+                return
+            }
+            self.shadowBanState = shadowBanState
+            self.updated?(false)
+        })
     }
 
     deinit {
         self.stateDisposable?.dispose()
+        self.shadowBanDisposable?.dispose()
     }
 
     /// News is shown for the first time: the feed's held requests go out.
@@ -229,6 +244,12 @@ final class NewsAddedFeedBinding {
         })
     }
 
+    private func isHiddenByShadowBan(_ entry: EngineFeedEntry, state: DonutgramShadowBan.State) -> Bool {
+        return entry.messageIds.contains(where: { id in
+            self.messages[id].map { DonutgramShadowBan.isHiddenInFeed($0, state: state) } ?? false
+        })
+    }
+
     func rows(environment: NewsFeedItemEnvironment) -> Rows {
         let rows = self.makeRows(environment: environment)
         self.lastRowsWereLoading = rows.isLoading
@@ -250,7 +271,10 @@ final class NewsAddedFeedBinding {
             // The list the jump slides in shows its skeleton.
             return Rows(items: [], positions: [:], firstUnreadItemIndex: nil, isLoading: true)
         }
-        let entries = newsResolvedEntries(state.entries, availableMessageIds: Set(self.messages.keys)).filter { !self.heldBack.contains(newsPostIdentity($0)) }
+        let shadowBanState = self.shadowBanState
+        let entries = newsResolvedEntries(state.entries, availableMessageIds: Set(self.messages.keys)).filter { entry in
+            return !self.heldBack.contains(newsPostIdentity(entry)) && !self.isHiddenByShadowBan(entry, state: shadowBanState)
+        }
         if entries.isEmpty, !state.entries.isEmpty, !self.isWindowResolved {
             // The window's messages are still loading: the list keeps what it shows. Blank before the stored window,
             // whose posts then appear still; the skeleton during a load from the network, which they then cascade out

@@ -669,9 +669,9 @@ public enum DeviceMetrics: CaseIterable, Equatable {
                 return 18.0
             case .iPhone14ProMax, .iPhone15Plus, .iPhone15ProMax, .iPhone16Plus:
                 return 19.0
-            case .iPhone16Pro, .iPhone17, .iPhone17Pro:
+            case .iPhone16Pro, .iPhone17, .iPhone17Pro, .iPhone18Pro:
                 return 21.0
-            case .iPhone16ProMax, .iPhone17ProMax, .iPhoneAir:
+            case .iPhone16ProMax, .iPhone17ProMax, .iPhoneAir, .iPhone18ProMax:
                 return 22.0
             default:
                 return nil

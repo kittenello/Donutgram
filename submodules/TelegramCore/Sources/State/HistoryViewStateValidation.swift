@@ -985,6 +985,9 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                     }
                                     
                                     transaction.updateMessage(id, update: { currentMessage in
+                                        if currentMessage.localTags.contains(.donutgramDeleted) {
+                                            return .skip
+                                        }
                                         if updatedTimestamp != timestamp {
                                             var updatedLocalTags = message.localTags
                                             if currentMessage.localTags.contains(.OutgoingLiveLocation) {
@@ -1229,6 +1232,9 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                                 }
                                 
                                 transaction.updateMessage(id, update: { currentMessage in
+                                    if currentMessage.localTags.contains(.donutgramDeleted) {
+                                        return .skip
+                                    }
                                     if updatedTimestamp != timestamp {
                                         var updatedLocalTags = message.localTags
                                         if currentMessage.localTags.contains(.OutgoingLiveLocation) {

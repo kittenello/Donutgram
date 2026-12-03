@@ -20,6 +20,7 @@ final class NewsFeedAdsModel {
     private var lastPosts: [AnyHashable] = []
     /// The ads the last pass placed, by row identity.
     private(set) var placedAds: [NewsAdIdentity: NewsFeedAd] = [:]
+    private(set) var isDisabled: Bool = false
     private var stateDisposable: Disposable?
     /// A new answer (or the first): the rows need a pass.
     var updated: (() -> Void)?
@@ -30,6 +31,17 @@ final class NewsFeedAdsModel {
         self.stateDisposable = (self.context.state
         |> deliverOnMainQueue).start(next: { [weak self] state in
             guard let self else {
+                return
+            }
+            self.isDisabled = state.isDisabled
+            if state.isDisabled {
+                self.slots = NewsAdSlots(firstAfterPosts: nil, postsBetween: nil)
+                self.answer = []
+                self.known.removeAll()
+                self.shown.removeAll()
+                self.lastPlacements = []
+                self.placedAds = [:]
+                self.updated?()
                 return
             }
             self.slots = NewsAdSlots(firstAfterPosts: state.firstAfterPosts, postsBetween: state.postsBetween)
@@ -75,7 +87,7 @@ final class NewsFeedAdsModel {
 
     /// The ad was half on screen while its list was shown and read: it keeps its post from now on.
     func markShown(opaqueId: Data) {
-        guard self.shown[opaqueId] == nil, let placement = self.lastPlacements.first(where: { $0.ad == opaqueId }), placement.afterPost < self.lastPosts.count else {
+        guard !self.isDisabled, self.shown[opaqueId] == nil, let placement = self.lastPlacements.first(where: { $0.ad == opaqueId }), placement.afterPost < self.lastPosts.count else {
             return
         }
         self.shown[opaqueId] = NewsShownAdAnchor(post: self.lastPosts[placement.afterPost], postAbove: placement.afterPost > 0 ? self.lastPosts[placement.afterPost - 1] : nil)
@@ -84,6 +96,12 @@ final class NewsFeedAdsModel {
     /// The ad after each post for one pass of a list's rows (`posts`: the post rows' identities, in order).
     /// `debugFixture`: with `TG_NEWS_DEBUG_ADS=1` and no ad from the server, the fixture's ad, after the second post.
     func ads(posts: [AnyHashable], debugFixture: () -> NewsFeedAd?) -> [AnyHashable: NewsFeedAd] {
+        if self.isDisabled {
+            self.lastPlacements = []
+            self.lastPosts = posts
+            self.placedAds = [:]
+            return [:]
+        }
         var answer = self.answer.filter { ad in
             return ad.attribute.map { !self.removedAdIds.contains($0.opaqueId) } ?? false
         }

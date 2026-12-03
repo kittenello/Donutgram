@@ -1330,7 +1330,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     /// toast says why.
     private func copyFromWidgetPage(_ text: String) {
         let presentationData = self.presentationData
-        let copyProtected = self.currentData.map { peerInfoIsCopyProtected(data: $0, sharedMediaFromForumTopic: nil) } ?? false
+        let copyProtected = (self.currentData.map { peerInfoIsCopyProtected(data: $0, sharedMediaFromForumTopic: nil) } ?? false) && !DGSimpleSettings.shared.bypassForwardRestrictions
         let content: UndoOverlayContent
         if copyProtected {
             content = .info(title: nil, text: presentationData.strings.Conversation_CopyProtectionInfoPrivate(self.currentData?.peer?.compactDisplayTitle ?? "").string, timeout: nil, customUndoText: nil)
@@ -1349,7 +1349,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
             return
         }
         let entries = profileWidgetPageMenu(buttons: snapshot.buttons, notification: snapshot.notification, moreMenu: snapshot.moreMenu, buttonOpensApp: page.phase == .openApp, canAddToGroup: snapshot.bot?.worksWithGroups ?? false)
-        let _ = self.menuPresenter.present(.single(entries), tip: nil, anchor: .barButton(sourceView), gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: {})
+        let extraItems = self.menuPresenter.donutgramShadowBanMenuItems()
+        let _ = self.menuPresenter.present(.single(entries), extraItems: extraItems, tip: nil, anchor: .barButton(sourceView), gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: {})
     }
 
     /// The page's geometry from the screen's layout: the device's edges (the status bar, the home indicator, the sides)

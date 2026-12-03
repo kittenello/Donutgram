@@ -55,6 +55,7 @@ swift_library(
         ":ProfileScreenBundle",
     ],
     deps = [
+        "//Donutgram/DGSettingsUI",
         "//Donutgram/DGSimpleSettings",
         "//submodules/AccountContext",
         "//submodules/AccountUtils",

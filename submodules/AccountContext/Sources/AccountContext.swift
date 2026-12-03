@@ -2040,6 +2040,7 @@ public protocol AccountContext: AnyObject {
     var availableMessageEffects: Signal<AvailableMessageEffects?, NoError> { get }
     
     var isPremium: Bool { get }
+    var isServerPremium: Bool { get }
     var isFrozen: Bool { get }
     var userLimits: EngineConfiguration.UserLimits { get }
     var peerNameColors: PeerNameColors { get }
@@ -2486,6 +2487,12 @@ public extension SharedAccountContext {
     @MainActor
     func pushPeerInfoController(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, mode: PeerInfoControllerMode = .generic, avatarInitiallyExpanded: Bool = false, fromChat: Bool = false, source: ViewController? = nil, push: @escaping (ViewController) -> Void) {
         self.pushPeerInfoController(context: context, updatedPresentationData: updatedPresentationData, peer: peer, mode: mode, avatarInitiallyExpanded: avatarInitiallyExpanded, fromChat: fromChat, requestsContext: nil, source: source, push: push)
+    }
+}
+
+public extension AccountContext {
+    var isServerPremium: Bool {
+        return self.isPremium
     }
 }
 

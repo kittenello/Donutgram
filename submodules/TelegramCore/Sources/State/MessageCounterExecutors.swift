@@ -499,6 +499,7 @@ struct MessageCounterStoredReadAll: Equatable {
     let tagLocalIndex: Int32
     let maxId: MessageId.Id
     let version: Int32?
+    var touched: Bool = false
 }
 
 /// The key of a read-all log entry of `kind`, and what it carries; nil for contents of another type.
@@ -584,7 +585,7 @@ func messageCounterReadAllPtsGroup(peerId: PeerId, pts: Int32, ptsCount: Int32) 
 /// `readMessageContents` while voice/round/view-once mentions stay unconsumed on the server.
 enum DonutgramSelectiveMentionReadResult {
     case completed(acknowledged: Bool, didReadAny: Bool, updateGroups: [UpdateGroup])
-    case definite(MTRpcError, updateGroups: [UpdateGroup])
+    case definite(MTRpcError, didReadAny: Bool, updateGroups: [UpdateGroup])
     case transient(updateGroups: [UpdateGroup])
 }
 
@@ -633,7 +634,7 @@ func donutgramReadOrdinaryMentions(
             case .transient:
                 return .single(.transient(updateGroups: updateGroups))
             case let .definite(error):
-                return .single(.definite(error, updateGroups: updateGroups))
+                return .single(.definite(error, didReadAny: didReadAny, updateGroups: updateGroups))
             case let .answered(result):
                 let messages: [Api.Message]
                 switch result {
@@ -659,7 +660,7 @@ func donutgramReadOrdinaryMentions(
                 let nextHasRemaining = hasRemaining || !keptUnread.isEmpty || hasNewerThanMax
                 let filteredIds = ids.filter { (maxId <= 0 || $0.id <= maxId) && !keptUnread.contains($0) }
                 let minFetchedId = ids.min()?.id
-                let nextOffsetId: Int32? = (ids.count < Int(limit) || ids.isEmpty) ? nil : minFetchedId
+                let nextOffsetId: Int32? = (messages.count < Int(limit) || ids.isEmpty) ? nil : minFetchedId
                 let continueOrFinish: (Bool, [UpdateGroup]) -> Signal<DonutgramSelectiveMentionReadResult, NoError> = { nextDidReadAny, accumulatedGroups in
                     if let nextOffsetId, nextOffsetId > 1, (offsetId == 0 || nextOffsetId < offsetId) {
                         return page(offsetId: nextOffsetId, hasRemaining: nextHasRemaining, didReadAny: nextDidReadAny, updateGroups: accumulatedGroups)
@@ -684,7 +685,7 @@ func donutgramReadOrdinaryMentions(
                         case .transient:
                             return .single(.transient(updateGroups: updateGroups))
                         case let .definite(error):
-                            return .single(.definite(error, updateGroups: updateGroups))
+                            return .single(.definite(error, didReadAny: didReadAny, updateGroups: updateGroups))
                         case .answered:
                             donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
                             return continueOrFinish(true, updateGroups)
@@ -702,7 +703,7 @@ func donutgramReadOrdinaryMentions(
                         case .transient:
                             return .single(.transient(updateGroups: updateGroups))
                         case let .definite(error):
-                            return .single(.definite(error, updateGroups: updateGroups))
+                            return .single(.definite(error, didReadAny: didReadAny, updateGroups: updateGroups))
                         case let .answered(affected):
                             donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
                             var nextGroups = updateGroups
@@ -726,7 +727,7 @@ func donutgramReadOrdinaryMentions(
 enum MessageCounterReadAllRequest {
     case answered(Api.messages.AffectedHistory, MessageCounterStoredReadAll)
     case selectiveCompleted(acknowledged: Bool, didReadAny: Bool, updateGroups: [UpdateGroup], MessageCounterStoredReadAll)
-    case definite(MTRpcError, updateGroups: [UpdateGroup], MessageCounterStoredReadAll)
+    case definite(MTRpcError, didReadAny: Bool, updateGroups: [UpdateGroup], MessageCounterStoredReadAll)
     case transient(updateGroups: [UpdateGroup])
     /// Nothing sent: the log holds none for the key (nil), or its chat cannot be addressed.
     case unsent(MessageCounterStoredReadAll?)
@@ -763,8 +764,8 @@ func requestMessageCounterReadAll(postbox: Postbox, network: Network, accountPee
                 switch result {
                 case let .completed(acknowledged, didReadAny, updateGroups):
                     return .selectiveCompleted(acknowledged: acknowledged, didReadAny: didReadAny, updateGroups: updateGroups, stored)
-                case let .definite(error, updateGroups):
-                    return .definite(error, updateGroups: updateGroups, stored)
+                case let .definite(error, didReadAny, updateGroups):
+                    return .definite(error, didReadAny: didReadAny, updateGroups: updateGroups, stored)
                 case let .transient(updateGroups):
                     return .transient(updateGroups: updateGroups)
                 }
@@ -776,7 +777,7 @@ func requestMessageCounterReadAll(postbox: Postbox, network: Network, accountPee
                 case let .answered(answer):
                     return .answered(answer, stored)
                 case let .definite(error):
-                    return .definite(error, updateGroups: [], stored)
+                    return .definite(error, didReadAny: false, updateGroups: [], stored)
                 case .transient:
                     return .transient(updateGroups: [])
                 }

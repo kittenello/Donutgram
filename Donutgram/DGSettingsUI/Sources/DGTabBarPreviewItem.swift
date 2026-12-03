@@ -117,7 +117,7 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
         var visibleTabs: [UITabBarItem] = []
         if item.layout.contacts { visibleTabs.append(self.tabs[0]) }
         if item.layout.calls { visibleTabs.append(self.tabs[1]) }
-        if item.layout.news && isNewsFeedEnabled(appConfiguration: item.context.currentAppConfiguration.with { $0 }, isPremium: item.context.isPremium) {
+        if item.layout.news && isNewsFeedEnabled(appConfiguration: item.context.currentAppConfiguration.with { $0 }, isPremium: item.context.isServerPremium) {
             visibleTabs.append(self.tabs[2])
         }
         visibleTabs.append(contentsOf: [self.tabs[3], self.tabs[4]])

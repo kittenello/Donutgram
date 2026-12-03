@@ -20,6 +20,11 @@ final class NewsForYouFeedBinding {
     var shownAds: [NewsAdIdentity: NewsFeedAd] {
         return self.ads.placedAds
     }
+    var areAdsDisabled: Bool {
+        return self.ads.isDisabled
+    }
+    private var shadowBanState = DonutgramShadowBan.State.current
+    private var shadowBanDisposable: Disposable?
     /// The local selection while the 1 s autosave is pending or in flight.
     private var pendingSelection: [Int32]?
     private var saveTimer: SwiftSignalKit.Timer?
@@ -89,7 +94,14 @@ final class NewsForYouFeedBinding {
                 } else if pull.sawRefreshing {
                     // Past the resolve guard above: the new posts' messages are loaded, so they can be shown.
                     self.pullRefresh = nil
-                    let fresh = newsForYouFreshPostKeys(knownKeys: pull.knownKeys, items: state.items)
+                    let shadowBanState = self.shadowBanState
+                    let visibleItems = state.items.filter { item in
+                        if case let .post(entry) = item {
+                            return !self.isHiddenByShadowBan(entry, state: shadowBanState)
+                        }
+                        return true
+                    }
+                    let fresh = newsForYouFreshPostKeys(knownKeys: pull.knownKeys, items: visibleItems)
                     self.heldBack = Set(fresh)
                     self.onPullRefreshEnded?(fresh.isEmpty ? .nothing : .posts(fresh.count))
                 }
@@ -102,8 +114,16 @@ final class NewsForYouFeedBinding {
                 } else if open.sawRefreshing {
                     // Past the resolve guard: the batch's messages are loaded, so its posts go in now.
                     self.openRefresh = nil
-                    self.newPosts.add(newsForYouFreshPostKeys(knownKeys: open.knownKeys, items: state.items))
-                    insertsAbove = true
+                    let shadowBanState = self.shadowBanState
+                    let visibleItems = state.items.filter { item in
+                        if case let .post(entry) = item {
+                            return !self.isHiddenByShadowBan(entry, state: shadowBanState)
+                        }
+                        return true
+                    }
+                    let fresh = newsForYouFreshPostKeys(knownKeys: open.knownKeys, items: visibleItems)
+                    self.newPosts.add(fresh)
+                    insertsAbove = !fresh.isEmpty
                 }
             }
             if self.wantsOpenRefresh {
@@ -124,11 +144,20 @@ final class NewsForYouFeedBinding {
             self.interests = interests
             self.updated?(false)
         })
+        self.shadowBanDisposable = (DonutgramShadowBan.stateSignal()
+        |> deliverOnMainQueue).start(next: { [weak self] shadowBanState in
+            guard let self, shadowBanState != self.shadowBanState else {
+                return
+            }
+            self.shadowBanState = shadowBanState
+            self.updated?(false)
+        })
     }
 
     deinit {
         self.stateDisposable?.dispose()
         self.interestsDisposable?.dispose()
+        self.shadowBanDisposable?.dispose()
         self.interestsRefreshDisposable.dispose()
         self.saveDisposable.dispose()
         self.saveTimer?.invalidate()
@@ -143,6 +172,12 @@ final class NewsForYouFeedBinding {
 
     private var selectedInterestIds: Set<Int32> {
         return Set(self.pendingSelection ?? self.interests?.selectedIds ?? [])
+    }
+
+    private func isHiddenByShadowBan(_ entry: EngineFeedEntry, state: DonutgramShadowBan.State) -> Bool {
+        return entry.messageIds.contains(where: { id in
+            self.messages[id].map { DonutgramShadowBan.isHiddenInFeed($0, state: state) } ?? false
+        })
     }
 
     /// A sponsored post reported (or hidden by the report's answer): it leaves the feed for the screen's lifetime.
@@ -362,11 +397,14 @@ final class NewsForYouFeedBinding {
             case post(EngineFeedEntry)
             case interests
         }
+        let shadowBanState = self.shadowBanState
         var rows: [Row] = []
         for item in newsForYouItemsShowingInterests(self.holdingSnapshot.map { newsForYouHeldItems(snapshot: $0, current: state.items) } ?? state.items) {
             switch item {
             case let .post(entry):
-                if let resolved = newsResolvedEntries([entry], availableMessageIds: available).first, environment.feedback?.isShown(resolved) ?? true {
+                if let resolved = newsResolvedEntries([entry], availableMessageIds: available).first,
+                   environment.feedback?.isShown(resolved) ?? true,
+                   !self.isHiddenByShadowBan(resolved, state: shadowBanState) {
                     rows.append(.post(resolved))
                 }
             case .interests:
@@ -431,7 +469,14 @@ final class NewsForYouFeedBinding {
             }
         }
         // Without posts, `result` holds only the interests block, which stays above the status row.
-        switch newsForYouListStatus(hasPosts: hasPosts, didLoadSnapshot: state.didLoadSnapshot, isLoadingMore: state.isLoadingMore, isExhausted: state.isExhausted, hasError: state.hasError) {
+        let hasRawPosts = state.items.contains(where: {
+            if case .post = $0 {
+                return true
+            }
+            return false
+        })
+        let isEffectivelyExhausted = state.isExhausted || (hasRawPosts && !state.isLoadingMore && !state.isRefreshing)
+        switch newsForYouListStatus(hasPosts: hasPosts, didLoadSnapshot: state.didLoadSnapshot, isLoadingMore: state.isLoadingMore, isExhausted: isEffectivelyExhausted, hasError: state.hasError) {
         case .awaitingSnapshot:
             return ([], false, false)
         case .placeholders:

@@ -298,6 +298,33 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
 }
 
 private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
+    // Donutgram: in ghost mode reading reactions/poll votes sends readMessageContents, which also
+    // marks voice/round/view-once media on that message as played and signals chat activity.
+    if donutgramGhostModeBlocksContentReads() {
+        transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: nil)
+        transaction.updateMessage(id, update: { currentMessage in
+            var storeForwardInfo: StoreMessageForwardInfo?
+            if let forwardInfo = currentMessage.forwardInfo {
+                storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+            }
+            var attributes = currentMessage.attributes
+            loop: for j in 0 ..< attributes.count {
+                if let attribute = attributes[j] as? ReactionsMessageAttribute, attribute.hasUnseen {
+                    attributes[j] = attribute.withAllSeen()
+                    break loop
+                }
+            }
+            var media = currentMessage.media
+            for j in 0 ..< media.count {
+                if let poll = media[j] as? TelegramMediaPoll {
+                    media[j] = poll.withoutUnreadResults()
+                }
+            }
+            let updatedTags = currentMessage.tags
+            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
+        })
+        return .complete()
+    }
     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" })
         |> map(Optional.init)
@@ -306,6 +333,7 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
         }
         |> mapToSignal { result -> Signal<Void, NoError> in
             if let result = result {
+                donutgramRequestGhostOfflineAfterAction(accountPeerId: stateManager.accountPeerId)
                 switch result {
                     case let .affectedMessages(affectedMessagesData):
                         let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
@@ -346,6 +374,9 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
                 return .single(.boolFalse)
             }
             |> mapToSignal { result -> Signal<Void, NoError> in
+                if case .boolTrue = result {
+                    donutgramRequestGhostOfflineAfterAction(accountPeerId: stateManager.accountPeerId)
+                }
                 return postbox.transaction { transaction -> Void in
                     acknowledgeMessageCounterRead(transaction: transaction, id: id)
                     transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: nil)

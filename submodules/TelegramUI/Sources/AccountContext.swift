@@ -314,6 +314,7 @@ public final class AccountContextImpl: AccountContext {
     public private(set) var audioTranscriptionTrial: AudioTranscription.TrialState
     
     public private(set) var isPremium: Bool
+    public private(set) var isServerPremium: Bool
     
     private var isFrozenDisposable: Disposable?
     public private(set) var isFrozen: Bool
@@ -322,7 +323,7 @@ public final class AccountContextImpl: AccountContext {
     
     /// `premium`, the stored account peer's Premium status and the user limits for it, seeds `isPremium` and `userLimits`
     /// until the account peer's subscription delivers them; without it they start as a non-Premium account's defaults.
-    public init(sharedContext: SharedAccountContextImpl, account: Account, limitsConfiguration: LimitsConfiguration, contentSettings: ContentSettings, appConfiguration: AppConfiguration, availableReplyColors: EngineAvailableColorOptions, availableProfileColors: EngineAvailableColorOptions, premium: (isPremium: Bool, userLimits: EngineConfiguration.UserLimits)? = nil, temp: Bool = false)
+    public init(sharedContext: SharedAccountContextImpl, account: Account, limitsConfiguration: LimitsConfiguration, contentSettings: ContentSettings, appConfiguration: AppConfiguration, availableReplyColors: EngineAvailableColorOptions, availableProfileColors: EngineAvailableColorOptions, premium: (isPremium: Bool, isServerPremium: Bool, userLimits: EngineConfiguration.UserLimits)? = nil, temp: Bool = false)
     {
         self.sharedContextImpl = sharedContext
         self.account = account
@@ -334,6 +335,7 @@ public final class AccountContextImpl: AccountContext {
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         self.audioTranscriptionTrial = AudioTranscription.TrialState.defaultValue
         self.isPremium = premium?.isPremium ?? false
+        self.isServerPremium = premium?.isServerPremium ?? false
         self.isFrozen = false
         
         self.downloadedMediaStoreManager = DownloadedMediaStoreManagerImpl(postbox: account.postbox, accountManager: sharedContext.accountManager)
@@ -612,18 +614,20 @@ public final class AccountContextImpl: AccountContext {
         })
         
         self.userLimitsConfigurationDisposable = (self.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
-        |> mapToSignal { peer -> Signal<(Bool, EngineConfiguration.UserLimits), NoError> in
+        |> mapToSignal { peer -> Signal<(Bool, Bool, EngineConfiguration.UserLimits), NoError> in
             let isPremium = peer?.isPremium ?? false
+            let isServerPremium = peer?.isServerPremium ?? false
             return self.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: isPremium))
             |> map { userLimits in
-                return (isPremium, userLimits)
+                return (isPremium, isServerPremium, userLimits)
             }
         }
-        |> deliverOnMainQueue).startStrict(next: { [weak self] isPremium, userLimits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] isPremium, isServerPremium, userLimits in
             guard let self = self else {
                 return
             }
             self.isPremium = isPremium
+            self.isServerPremium = isServerPremium
             self.userLimits = userLimits
         })
         

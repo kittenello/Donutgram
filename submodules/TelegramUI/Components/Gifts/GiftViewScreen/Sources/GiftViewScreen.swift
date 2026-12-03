@@ -1017,6 +1017,9 @@ private final class GiftViewSheetContent: CombinedComponent {
         }
 
         var canDeleteGift: Bool {
+            if (self.getController() as? GiftViewScreen)?.deleteDisappearedGift != nil {
+                return false
+            }
             guard let arguments = self.subject.arguments, arguments.reference != nil, case let .generic(gift) = arguments.gift, gift.availability == nil else {
                 return false
             }
@@ -3761,6 +3764,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                 isChannelGift = false
                 isMyOwnedUniqueGift = false
                 isMyHostedUniqueGift = false
+                isMyWalletGift = false
                 canGiftUpgrade = false
                 canUpgrade = false
             }
@@ -4695,9 +4699,9 @@ private final class GiftViewSheetContent: CombinedComponent {
                         originY += 7.0
                     }
                     if case let .uniqueGift(_, recipientPeerId) = component.subject, recipientPeerId != nil {
-                    } else if let uniqueGift, isMyWalletGift || state.isMyListedOnchainSale(uniqueGift) {
+                    } else if !isDisappearedGift, let uniqueGift, isMyWalletGift || state.isMyListedOnchainSale(uniqueGift) {
                         // The user's own lot (in their wallet, or in the sale contract): nobody else is selling it.
-                    } else if ownerPeerId != component.context.account.peerId, let uniqueGift, !uniqueGiftSellerName(uniqueGift, peerMap: state.peerMap).isEmpty {
+                    } else if !isDisappearedGift, ownerPeerId != component.context.account.peerId, let uniqueGift, !uniqueGiftSellerName(uniqueGift, peerMap: state.peerMap).isEmpty {
                         // "X is selling this gift" is shown only with a name to put in it.
                         selling = true
                     }
@@ -5960,10 +5964,10 @@ private final class GiftViewSheetContent: CombinedComponent {
             }
             // The user's own lot on sale that no profile shows: neither "selling" nor "on the TON Blockchain" applies.
             var isMyUndisplayedOnchainSale = false
-            if let uniqueGift, state.isMyListedOnchainSale(uniqueGift), state.onchainProfileDisplayState(uniqueGift) == nil {
+            if !isDisappearedGift, let uniqueGift, state.isMyListedOnchainSale(uniqueGift), state.onchainProfileDisplayState(uniqueGift) == nil {
                 isMyUndisplayedOnchainSale = true
             }
-            if ((incoming && !converted && !upgraded) || exported || selling || isChatTheme) && (!showUpgradePreview && !showWearPreview && !isDismantled) && !isMyUndisplayedOnchainSale {
+            if ((incoming && !converted && !upgraded) || (exported && uniqueGift?.giftAddress != nil) || selling || isChatTheme) && (!showUpgradePreview && !showWearPreview && !isDismantled) && !isMyUndisplayedOnchainSale {
                 let textFont = Font.regular(13.0)
                 let textColor = theme.list.itemSecondaryTextColor
                 let linkColor = theme.actionSheet.controlAccentColor
@@ -5982,7 +5986,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                     descriptionText = strings.Gift_View_OpenChatTheme
                 } else if let uniqueGift, selling {
                     descriptionText = strings.Gift_View_SellingGiftInfo(uniqueGiftSellerName(uniqueGift, peerMap: state.peerMap)).string
-                } else if let uniqueGift, let displayed = state.onchainProfileDisplayState(uniqueGift) {
+                } else if !isDisappearedGift, let uniqueGift, let displayed = state.onchainProfileDisplayState(uniqueGift) {
                     toggledSavedToProfile = !displayed
                     descriptionText = displayed ? strings.Gift_View_DisplayedInfoNew : strings.Gift_View_HiddenInfoNew
                     if !displayed {
@@ -6661,8 +6665,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                         state.openMore()
                     }
                 ))
-            }
-            if uniqueGift == nil && !showUpgradePreview && state.canDeleteGift {
+            } else if uniqueGift == nil && !showUpgradePreview && state.canDeleteGift {
                 rightControlItems.append(GlassControlGroupComponent.Item(
                     id: AnyHashable("more"),
                     content: .animation("anim_morewide"),
@@ -7482,6 +7485,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     fileprivate let shareStory: ((StarGift.UniqueGift) -> Void)?
     fileprivate let openChatTheme: (() -> Void)?
     fileprivate let customAction: CustomAction?
+    fileprivate let headerText: String?
     fileprivate let deleteDisappearedGift: (() -> Void)?
     
     public var disposed: () -> Void = {}
@@ -7516,6 +7520,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
     ) {
         self.context = context
         self.subject = subject
+        self.headerText = headerText
         self.deleteDisappearedGift = deleteDisappearedGift
         
         self.profileGiftsContext = profileGiftsContext
@@ -7650,6 +7655,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
             items: items,
             index: index,
             itemSpacing: 10.0,
+            headerText: self.headerText,
             updated: { [weak self] _, _ in
                 self?.dismissAllTooltips()
             },
@@ -7746,7 +7752,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
         
         self.view.disablesInteractiveModalDismiss = true
                 
-        if let arguments = self.subject.arguments, let resellAmounts = self.subject.arguments?.resellAmounts, !resellAmounts.isEmpty {
+        if self.deleteDisappearedGift == nil, let arguments = self.subject.arguments, let resellAmounts = self.subject.arguments?.resellAmounts, !resellAmounts.isEmpty {
             if case let .unique(uniqueGift) = arguments.gift, case .peerId(self.context.account.peerId) = uniqueGift.owner {
             } else if case let .unique(uniqueGift) = arguments.gift, isUniqueGiftOwnedByMyWallet(context: self.context, gift: uniqueGift) {
             } else {

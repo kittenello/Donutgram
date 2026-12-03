@@ -266,7 +266,7 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
             
             // Kept until the server has it (R-6): it was sent once and forgotten.
             if peer.isForum || peer.isMonoForum {
-                addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
+                addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id, isExplicit: true)
             }
         }
     }
@@ -299,7 +299,7 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
         
         // Kept until the server has it (R-6): it was sent once and forgotten.
         if peer.isForum || peer.isMonoForum {
-            addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
+            addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id, isExplicit: true)
         }
     }
 }
@@ -336,7 +336,7 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                 
                 // Kept until the server has it (R-6): it was sent once and forgotten.
                 if peer.isForum || peer.isMonoForum {
-                    addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: item.threadId, maxId: messageIndex.id.id)
+                    addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: item.threadId, maxId: messageIndex.id.id, isExplicit: true)
                 }
             }
         }

@@ -319,7 +319,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 if let validLayout = strongSelf.validLayout {
                     var updatedLayout = validLayout
                     
-                    if strongSelf.tabBarControllerNode.sidePlacement(for: validLayout) == nil {
+                    if strongSelf.tabBarControllerNode.sidePlacement(for: validLayout) == nil && !(strongSelf.hidesTabBarForController?(strongSelf.controllers[index]) ?? false) {
                         var tabBarHeight: CGFloat
                         var options: ContainerViewLayoutInsetOptions = []
                         if validLayout.metrics.widthClass == .regular {

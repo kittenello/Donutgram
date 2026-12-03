@@ -22,6 +22,14 @@ struct PendingThreadReads: Codable, Equatable {
         var peerId: Int64
         var threadId: Int64
         var maxId: Int32
+        var isExplicit: Bool?
+
+        init(peerId: Int64, threadId: Int64, maxId: Int32, isExplicit: Bool? = nil) {
+            self.peerId = peerId
+            self.threadId = threadId
+            self.maxId = maxId
+            self.isExplicit = isExplicit
+        }
     }
 
     var items: [Item]
@@ -34,16 +42,23 @@ private func pendingThreadReadItems(_ entry: PreferencesEntry?) -> [PendingThrea
 /// Queues a read of `peerId`'s thread `threadId` up to `maxId`, keeping the highest mark queued for the thread. Pushed
 /// by `managedThreadReadPushes`: `messages.readSavedHistory` for a monoforum (the thread is the sub-peer),
 /// `messages.readDiscussion` otherwise.
-func addPendingThreadRead(transaction: Transaction, peerId: PeerId, threadId: Int64, maxId: Int32) {
+func addPendingThreadRead(transaction: Transaction, peerId: PeerId, threadId: Int64, maxId: Int32, isExplicit: Bool = false) {
     transaction.updatePreferencesEntry(key: PreferencesKeys.pendingThreadReads, { entry in
         var items = pendingThreadReadItems(entry)
         if let index = items.firstIndex(where: { $0.peerId == peerId.toInt64() && $0.threadId == threadId }) {
             if items[index].maxId >= maxId {
+                if isExplicit && items[index].isExplicit != true {
+                    items[index].isExplicit = true
+                    return PreferencesEntry(PendingThreadReads(items: items))
+                }
                 return entry
             }
             items[index].maxId = maxId
+            if isExplicit {
+                items[index].isExplicit = true
+            }
         } else {
-            items.append(PendingThreadReads.Item(peerId: peerId.toInt64(), threadId: threadId, maxId: maxId))
+            items.append(PendingThreadReads.Item(peerId: peerId.toInt64(), threadId: threadId, maxId: maxId, isExplicit: isExplicit ? true : nil))
         }
         return PreferencesEntry(PendingThreadReads(items: items))
     })
@@ -64,10 +79,18 @@ func pendingThreadReadPushed(postbox: Postbox, peerId: PeerId, threadId: Int64) 
 
 /// Drops the thread's queued read when it is at or below `maxId`, the mark the server has (or definitely refused); a
 /// higher one queued since stays.
-private func removePendingThreadRead(transaction: Transaction, item: PendingThreadReads.Item) {
+private func removePendingThreadRead(transaction: Transaction, item: PendingThreadReads.Item, ghostSuppressed: Bool = false) {
     transaction.updatePreferencesEntry(key: PreferencesKeys.pendingThreadReads, { entry in
         let items = pendingThreadReadItems(entry)
-        let updated = items.filter { !($0.peerId == item.peerId && $0.threadId == item.threadId && $0.maxId <= item.maxId) }
+        let updated = items.filter { stored in
+            guard stored.peerId == item.peerId && stored.threadId == item.threadId && stored.maxId <= item.maxId else {
+                return true
+            }
+            if ghostSuppressed && stored.isExplicit == true {
+                return true
+            }
+            return false
+        }
         if updated == items {
             return entry
         }
@@ -83,6 +106,12 @@ private enum ThreadReadRequest {
 /// One queued read, pushed until the server has it (a transient error asked again with the backoff), then dropped; a
 /// definite answer, or a chat or sub-peer that is not stored or cannot be named, drops it, logged.
 private func pushThreadRead(postbox: Postbox, network: Network, accountPeerId: PeerId?, item: PendingThreadReads.Item) -> Signal<Never, NoError> {
+    if donutgramGhostModeBlocksContentReads() && item.isExplicit != true {
+        return postbox.transaction { transaction -> Void in
+            removePendingThreadRead(transaction: transaction, item: item, ghostSuppressed: true)
+        }
+        |> ignoreValues
+    }
     let peerId = PeerId(item.peerId)
     return postbox.transaction { transaction -> ThreadReadRequest? in
         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
@@ -138,11 +167,13 @@ private final class ManagedThreadReadPushesContext {
     private final class Push {
         let id: Int
         let maxId: Int32
+        let isExplicit: Bool
         let disposable: Disposable
 
-        init(id: Int, maxId: Int32, disposable: Disposable) {
+        init(id: Int, maxId: Int32, isExplicit: Bool, disposable: Disposable) {
             self.id = id
             self.maxId = maxId
+            self.isExplicit = isExplicit
             self.disposable = disposable
         }
 
@@ -171,13 +202,14 @@ private final class ManagedThreadReadPushesContext {
         for item in items {
             let key = Key(peerId: item.peerId, threadId: item.threadId)
             seen.insert(key)
-            if let current = self.pushes[key], current.maxId == item.maxId {
+            let itemIsExplicit = item.isExplicit == true
+            if let current = self.pushes[key], current.maxId == item.maxId && current.isExplicit == itemIsExplicit {
                 continue
             }
             let id = self.nextId
             self.nextId += 1
             let disposable = MetaDisposable()
-            self.pushes[key] = Push(id: id, maxId: item.maxId, disposable: disposable)
+            self.pushes[key] = Push(id: id, maxId: item.maxId, isExplicit: itemIsExplicit, disposable: disposable)
             disposable.set((pushThreadRead(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, item: item)
             |> deliverOn(self.queue)).start(completed: { [weak self] in
                 guard let self else {

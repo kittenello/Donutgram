@@ -2533,14 +2533,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     let _ = (donutgramMessageRevisions(postbox: context.account.postbox, messageId: message.id)
                     |> deliverOnMainQueue).start(next: { revisions in
                         c?.dismiss(completion: {
-                            let currentText: String
-                            if !message.text.isEmpty {
-                                currentText = message.text
-                            } else if let richTextAttribute = message.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute {
-                                currentText = instantPageTranslationText(richTextAttribute.fullInstantPage ?? richTextAttribute.instantPage)
-                            } else {
-                                currentText = ""
-                            }
+                            let currentText = donutgramMessageRevisionText(text: message.text, attributes: message.attributes)
                             controllerInteraction.navigationController()?.pushViewController(
                                 donutgramEditHistoryController(
                                     context: context,

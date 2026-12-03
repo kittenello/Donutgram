@@ -1774,7 +1774,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
         let localPresentation = donutgramUsesLocalFolderPresentation(transaction: transaction, accountPeerId: accountPeerId)
         let localFilters = settings.donutgramServerFilters(settings.filters)
         let locallyKnownRemoteFilters = settings.remoteFilters ?? []
-        let localDisplayTags = settings.donutgramLocalDisplayTags != nil ? (settings.remoteDisplayTags ?? false) : settings.displayTags
+        let localDisplayTags = (localPresentation || settings.donutgramLocalDisplayTags != nil) ? (settings.remoteDisplayTags ?? false) : settings.displayTags
         let locallyKnownRemoteDisplayTags = settings.remoteDisplayTags ?? false
         
         return requestChatListFilters(accountPeerId: accountPeerId, postbox: postbox, network: network, once: once)
@@ -1798,6 +1798,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                         let clearedLocalOverride = !localPresentation && state.donutgramLocalDisplayTags != nil
                         if !localPresentation {
                             state.donutgramLocalDisplayTags = nil
+                            state.donutgramLocalFolderColors = [:]
                         }
                         if localPresentation {
                             state.displayTags = state.donutgramLocalDisplayTags ?? remoteTagsEnabled
@@ -1973,7 +1974,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             }
             
             let updateTagsEnabled: Signal<Never, NoError>
-            let tagsNeeded = settings.donutgramLocalDisplayTags == nil && localDisplayTags != remoteTagsEnabled
+            let tagsNeeded = !localPresentation && settings.donutgramLocalDisplayTags == nil && localDisplayTags != remoteTagsEnabled
             if tagsNeeded {
                 updateTagsEnabled = requestRetryingTransientErrors(network.request(Api.functions.messages.toggleDialogFilterTags(enabled: localDisplayTags ? .boolTrue : .boolFalse)), once: once, logTag: "SynchronizeChatListFilters", describe: { "messages.toggleDialogFilterTags" })
                 |> ignoreValues
@@ -1999,6 +2000,8 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                 state.filters = chatListFiltersMergedOntoCurrent(current: state.donutgramServerFilters(state.filters), read: localFilters, merged: mergedFilters)
                 if localPresentation {
                     state.filters = state.donutgramApplyingLocalColors(state.filters)
+                } else {
+                    state.donutgramLocalFolderColors = [:]
                 }
                 var base = state.remoteFilters ?? []
                 for remoteFilter in remoteFilters {
@@ -2061,6 +2064,7 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                         let clearedLocalOverride = !localPresentation && state.donutgramLocalDisplayTags != nil
                         if !localPresentation {
                             state.donutgramLocalDisplayTags = nil
+                            state.donutgramLocalFolderColors = [:]
                         }
                         let effectiveRemoteDisplayTags = tagsNeeded && tagsSucceeded.with({ $0 }) ? localDisplayTags : remoteTagsEnabled
                         if localPresentation {

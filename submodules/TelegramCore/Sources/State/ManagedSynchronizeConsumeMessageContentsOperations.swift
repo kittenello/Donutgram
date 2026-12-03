@@ -130,6 +130,10 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+    // Donutgram: drop offline-queued content read receipts if ghost mode blocks content reads.
+    if donutgramGhostModeBlocksContentReads() {
+        return .complete()
+    }
     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
         |> map(Optional.init)
@@ -138,6 +142,7 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, network
         }
         |> mapToSignal { result -> Signal<Void, NoError> in
             if let result = result {
+                donutgramRequestGhostOfflineAfterAction(accountPeerId: stateManager.accountPeerId)
                 switch result {
                     case let .affectedMessages(affectedMessagesData):
                         let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
@@ -154,6 +159,9 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, network
                 return .single(nil)
             }
             |> mapToSignal { result -> Signal<Void, NoError> in
+                if case .boolTrue? = result {
+                    donutgramRequestGhostOfflineAfterAction(accountPeerId: stateManager.accountPeerId)
+                }
                 return .complete()
             }
         } else {

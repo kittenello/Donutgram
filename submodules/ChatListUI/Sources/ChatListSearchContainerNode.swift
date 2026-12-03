@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import AsyncDisplayKit
 import Display
@@ -1294,7 +1295,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                 })))
             }
             
-            if !message._asMessage().isCopyProtected() && !message.containsSecretMedia {
+            if (!message._asMessage().isCopyProtected() || DGSimpleSettings.shared.bypassForwardRestrictions) && !message.containsSecretMedia {
                 items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, _ in
                     c?.dismiss(completion: { [weak self] in
                         if let strongSelf = self {

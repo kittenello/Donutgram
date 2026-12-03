@@ -92,7 +92,7 @@ final class FeedSponsoredMessagesContextImpl {
     private var postsBetween: Int32?
     private var removedIds = Set<Data>()
     private var isRequesting = false
-    private var lastDisableAds = DGSimpleSettings.shared.disableAds
+    private var lastDisableAds: Bool
 
     private let statePromise = ValuePromise<FeedSponsoredMessagesContext.State>(ignoreRepeated: true)
     private let cacheDisposable = MetaDisposable()
@@ -102,7 +102,8 @@ final class FeedSponsoredMessagesContextImpl {
         return self.statePromise.get()
     }
 
-    init(queue: Queue, requestsHeld: Bool, now: @escaping () -> Int32, loadCache: @escaping () -> Signal<CachedFeedSponsoredMessages?, NoError>, storeCache: @escaping (CachedFeedSponsoredMessages?) -> Void, request: @escaping () -> Signal<FeedSponsoredMessagesAnswer?, NoError>) {
+    init(queue: Queue, requestsHeld: Bool, isAdsDisabled: Bool = false, now: @escaping () -> Int32, loadCache: @escaping () -> Signal<CachedFeedSponsoredMessages?, NoError>, storeCache: @escaping (CachedFeedSponsoredMessages?) -> Void, request: @escaping () -> Signal<FeedSponsoredMessagesAnswer?, NoError>) {
+        self.lastDisableAds = isAdsDisabled
         self.now = now
         self.storeCache = storeCache
         self.request = request
@@ -154,10 +155,12 @@ final class FeedSponsoredMessagesContextImpl {
             self.requestDisposable.set(nil)
             self.isRequesting = false
             self.cache = nil
-            if self.hasPublished || !self.entries.isEmpty {
-                self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
-            }
+            self.storeCache(nil)
+            self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
         } else {
+            if self.hasPublished {
+                self.pushState()
+            }
             self.refresh()
         }
     }
@@ -188,6 +191,10 @@ final class FeedSponsoredMessagesContextImpl {
 
     private func startRequest() {
         guard !self.isRequesting else {
+            return
+        }
+        if self.lastDisableAds {
+            self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
             return
         }
         self.isRequesting = true
@@ -225,7 +232,8 @@ final class FeedSponsoredMessagesContextImpl {
             messages: self.entries.enumerated().map { index, entry in
                 return EngineMessage(entry.toFeedMessage(index: index))
             },
-            generation: self.generation
+            generation: self.generation,
+            isDisabled: self.lastDisableAds
         ))
     }
 }
@@ -241,6 +249,16 @@ public final class FeedSponsoredMessagesContext {
         public var messages: [EngineMessage]
         /// Rises with each answer published (the cache's or a request's).
         public var generation: Int
+        /// Donutgram: true while «Отключить рекламу» is enabled so UI models drop previously shown ads immediately.
+        public var isDisabled: Bool
+
+        public init(firstAfterPosts: Int32?, postsBetween: Int32?, messages: [EngineMessage], generation: Int, isDisabled: Bool = false) {
+            self.firstAfterPosts = firstAfterPosts
+            self.postsBetween = postsBetween
+            self.messages = messages
+            self.generation = generation
+            self.isDisabled = isDisabled
+        }
     }
 
     private let queue: Queue = .mainQueue()
@@ -267,6 +285,7 @@ public final class FeedSponsoredMessagesContext {
             return FeedSponsoredMessagesContextImpl(
                 queue: queue,
                 requestsHeld: requestsHeld,
+                isAdsDisabled: DGSimpleSettings.shared.disableAds,
                 now: {
                     return Int32(Date().timeIntervalSince1970)
                 },

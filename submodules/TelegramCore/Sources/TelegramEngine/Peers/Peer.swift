@@ -527,6 +527,10 @@ public extension EnginePeer {
     var isPremium: Bool {
         return self._asPeer().isPremium
     }
+
+    var isServerPremium: Bool {
+        return self._asPeer().isServerPremium
+    }
     
     var isSubscription: Bool {
         return self._asPeer().isSubscription

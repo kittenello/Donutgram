@@ -3858,10 +3858,13 @@ final class ProfileScreenComponent: Component {
                     return
                 }
             case .more:
+                let shadowBanItems = controller.menuPresenter.donutgramShadowBanMenuItems()
                 if let channel = snapshot.channel {
                     // A channel's More menu (slice 6b).
                     if let menu = channel.menu {
-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
+                        self.presentButtonMenu(profileGroupMoreMenu(menu), extraItems: shadowBanItems, kind: kind, view: view, gesture: gesture, controller: controller)
+                    } else if !shadowBanItems.isEmpty {
+                        self.presentButtonMenu([], extraItems: shadowBanItems, kind: kind, view: view, gesture: gesture, controller: controller)
                     } else {
                         gesture?.cancel()
                     }
@@ -3870,12 +3873,15 @@ final class ProfileScreenComponent: Component {
                 if let group = snapshot.group {
                     // A group's More menu (slice 5b).
                     if let menu = group.menu {
-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
+                        self.presentButtonMenu(profileGroupMoreMenu(menu), extraItems: shadowBanItems, kind: kind, view: view, gesture: gesture, controller: controller)
+                        return
+                    } else if !shadowBanItems.isEmpty {
+                        self.presentButtonMenu([], extraItems: shadowBanItems, kind: kind, view: view, gesture: gesture, controller: controller)
                         return
                     }
                     action = nil
                 } else {
-                    self.presentButtonMenu(profileUserMoreMenu(snapshot.moreMenu), kind: kind, view: view, gesture: gesture, controller: controller)
+                    self.presentButtonMenu(profileUserMoreMenu(snapshot.moreMenu), extraItems: shadowBanItems, kind: kind, view: view, gesture: gesture, controller: controller)
                     return
                 }
             case .stop:
@@ -3920,9 +3926,9 @@ final class ProfileScreenComponent: Component {
         }
 
         /// The other buttons dim while the menu is open, as today's header does.
-        private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
+        private func presentButtonMenu(_ entries: [ProfileMenuEntry], extraItems: [ContextMenuItem] = [], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
             self.buttonsView.setHighlighted(kind)
-            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
+            controller.menuPresenter.present(entries, extraItems: extraItems, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
                 self?.buttonsView.setHighlighted(nil)
             })
         }

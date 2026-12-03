@@ -1667,7 +1667,9 @@ private final class WalletScreenComponent: Component {
                 subtitleColor = theme.list.itemDisclosureActions.constructive.fillColor
 
                 // The whole position's yield once the rest of the balance is in it.
-                let remaining = max(0, (self.walletState?.balance.currentValue ?? 0) - WalletContext.stakingDepositReserve)
+                let realBalance = self.walletState?.balance.currentValue ?? 0
+                let effectiveBalance = min(realBalance, self.displayBalance ?? realBalance)
+                let remaining = max(0, effectiveBalance - WalletContext.stakingDepositReserve)
                 let remainingReward = WalletContext.stakingYearlyReward(amount: info.staked + remaining, apr: info.apr)
                 if info.canStake, remaining >= 1_000_000_000, remainingReward > 0 {
                     let textColor = theme.list.freeTextColor

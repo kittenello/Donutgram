@@ -200,7 +200,7 @@ extension ProfileSnapshot {
                 isSupport: user.flags.contains(.isSupport),
                 isDeleted: user.isDeleted,
                 isBlocked: cachedUserData?.isBlocked ?? false,
-                hasPhone: user.phone != nil,
+                hasPhone: effectivePhone?.isEmpty == false,
                 hasEncryptionKey: data.encryptionKeyFingerprint != nil,
                 sendsPaidMessages: cachedUserData?.sendPaidMessageStars != nil,
                 giftsDisallowed: cachedUserData?.disallowedGifts == TelegramDisallowedGifts.All,
@@ -272,7 +272,7 @@ extension ProfileSnapshot {
             // My Profile (slice 7b, O §2-§4): the constant "online", no buttons, no contact rows, the rows' own menus;
             // nothing to report. Edit mode is Task 3's.
             self.isMyProfile = true
-            self.statusText = strings.Presence_online
+            self.statusText = DGSimpleSettings.shared.ghostHidesOnline ? (data.status?.text ?? strings.Channel_NotificationLoading) : strings.Presence_online
             self.buttons = []
             self.headerHasMore = false
             self.canReport = false

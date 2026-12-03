@@ -58,6 +58,10 @@ func _internal_setFeedInterestCategories(account: Account, ids: [Int32]) -> Sign
     }
     |> mapToSignal { previous -> Signal<Never, NoError> in
         return account.network.request(Api.functions.feed.setInterestCategories(categoryIds: ids))
+        |> map { _ -> Void in
+            donutgramRequestGhostOfflineAfterAction(accountPeerId: account.peerId)
+            return Void()
+        }
         |> ignoreValues
         |> `catch` { error -> Signal<Never, NoError> in
             if error.errorDescription == "CATEGORY_ID_INVALID" {

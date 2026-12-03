@@ -634,27 +634,44 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         let context = self.context
         let navigationController = controller.navigationController as? NavigationController
-        let _ = (context.sharedContext.resolveUrl(context: context, peerId: nil, url: url, skipUrlAuth: true)
-        |> deliverOnMainQueue).start(next: { [weak self, weak controller] resolved in
-            guard let self, let controller else {
-                return
-            }
-            switch resolved {
-            case .externalUrl, .urlAuth:
-                reportResolved?(.openLink(.external))
-            case .instantView:
-                reportResolved?(.openInstantView)
-            default:
-                reportResolved?(.openLink(.inApp))
-            }
-            context.sharedContext.openResolvedUrl(resolved, context: context, urlContext: .generic, navigationController: navigationController, forceExternal: false, forceUpdate: false, openPeer: { [weak self] peer, _ in
-                self?.openPeer(peer)
-            }, sendFile: nil, sendSticker: nil, sendEmoji: nil, requestMessageActionUrlAuth: nil, joinVoiceChat: nil, present: { [weak controller] c, a in
+        let _ = context.sharedContext.openUserGeneratedUrl(
+            context: context,
+            peerId: nil,
+            url: url,
+            webpage: nil,
+            concealed: false,
+            forceConcealed: false,
+            skipUrlAuth: true,
+            skipConcealedAlert: false,
+            forceDark: false,
+            present: { [weak controller] c in
                 c.acceptsFocusWhenInOverlay = !(c is UndoOverlayController)
-                controller?.present(c, in: .window(.root), with: a)
-            }, dismissInput: {
-            }, contentContext: nil, progress: nil, completion: nil)
-        })
+                controller?.present(c, in: .window(.root))
+            },
+            openResolved: { [weak self, weak controller] resolved in
+                guard let self, let controller else {
+                    return
+                }
+                switch resolved {
+                case .externalUrl, .urlAuth:
+                    reportResolved?(.openLink(.external))
+                case .instantView:
+                    reportResolved?(.openInstantView)
+                default:
+                    reportResolved?(.openLink(.inApp))
+                }
+                context.sharedContext.openResolvedUrl(resolved, context: context, urlContext: .generic, navigationController: navigationController, forceExternal: false, forceUpdate: false, openPeer: { [weak self] peer, _ in
+                    self?.openPeer(peer)
+                }, sendFile: nil, sendSticker: nil, sendEmoji: nil, requestMessageActionUrlAuth: nil, joinVoiceChat: nil, present: { [weak controller] c, a in
+                    c.acceptsFocusWhenInOverlay = !(c is UndoOverlayController)
+                    controller?.present(c, in: .window(.root), with: a)
+                }, dismissInput: {
+                }, contentContext: nil, progress: nil, completion: nil)
+            },
+            progress: nil,
+            alertDisplayUpdated: nil,
+            concealedAlertOption: nil
+        )
     }
 
     private func openPeer(_ peer: EnginePeer) {
@@ -1378,6 +1395,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     /// An ad's link opened from the row (`media`: from its picture), the click reported (not the debug fixture's).
     private func openAdLink(_ attribute: AdMessageAttribute, media: Bool) {
+        let adsDisabled = self.selectedSegment == 0 ? self.forYou.areAdsDisabled : self.added.areAdsDisabled
+        guard !adsDisabled else {
+            return
+        }
         if attribute.opaqueId != NewsFeedAd.debugFixtureOpaqueId {
             self.context.engine.messages.markAdAction(opaqueId: attribute.opaqueId, media: media, fullscreen: false)
         }
@@ -1388,6 +1409,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// fixture's), and from then on it keeps its post (`markAdShown`).
     private func reportAdViews() {
         guard self.isScreenVisible, self.isInForeground, !self.isCovered, !self.isSearchActive else {
+            return
+        }
+        let adsDisabled = self.selectedSegment == 0 ? self.forYou.areAdsDisabled : self.added.areAdsDisabled
+        guard !adsDisabled else {
             return
         }
         let list: NewsFeedListView

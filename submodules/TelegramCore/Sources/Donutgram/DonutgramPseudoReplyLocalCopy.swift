@@ -207,7 +207,7 @@ func donutgramPreservingLocalState(transaction: Transaction, messages: [StoreMes
 /// and the local-only tags and saved view-once media stay.
 func donutgramMergedServerMessageUpdate(transaction: Transaction, previous: Message, updated serverMessage: StoreMessage) -> StoreMessage {
     let message = donutgramPseudoReplyLocalForm(previous: previous, updated: serverMessage)
-    let hasStoredRevision = donutgramStorePreviousMessageRevision(transaction: transaction, previousMessage: previous, updatedText: message.text)
+    let hasStoredRevision = donutgramStorePreviousMessageRevision(transaction: transaction, previousMessage: previous, updatedText: message.text, updatedAttributes: message.attributes)
     let updated = mergedServerMessageUpdate(previous: previous, updated: message)
     var localTags = updated.localTags
     if hasStoredRevision || previous.localTags.contains(.donutgramHasEditHistory) {

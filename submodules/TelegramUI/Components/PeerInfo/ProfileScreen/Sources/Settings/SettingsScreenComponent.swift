@@ -1,4 +1,5 @@
 import Foundation
+import DGSimpleSettings
 import UIKit
 import Display
 import SwiftSignalKit
@@ -170,8 +171,12 @@ final class SettingsScreenComponent: Component {
                 return ""
             }
             var parts: [String] = []
-            if let phone = user.phone, !phone.isEmpty {
-                parts.append(formatPhoneNumber(context: context, number: phone))
+            if !DGSimpleSettings.shared.hidePhoneNumber {
+                let visualPhone = DGSimpleSettings.shared.visualPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+                let effectivePhone = (DGSimpleSettings.shared.visualPhoneEnabled && !visualPhone.isEmpty) ? visualPhone : user.phone
+                if let phone = effectivePhone, !phone.isEmpty {
+                    parts.append(formatPhoneNumber(context: context, number: phone))
+                }
             }
             if let username = user.addressName, !username.isEmpty {
                 parts.append("@\(username)")

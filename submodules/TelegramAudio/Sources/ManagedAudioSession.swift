@@ -348,7 +348,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         })
         self.deviceMicrophoneSettingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { [weak self] _ in
             queue.async {
-                guard let self, !self.hasActiveCallHolder, self.recordingSessionActivated, let (type, outputMode) = self.currentTypeAndOutputMode, case .record = type else {
+                guard let self, !self.hasActiveCallHolder, self.hasActiveRecordingHolder, self.recordingSessionActivated, let (type, outputMode) = self.currentTypeAndOutputMode, case .record = type else {
                     return
                 }
                 if DGSimpleSettings.shared.forceBuiltInMicrophone {
@@ -380,6 +380,9 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                     if type == .began {
                         strongSelf.recordingSessionActivated = false
                         strongSelf.recordingInputOverride.lastRequestedRoute = nil
+                        if !strongSelf.hasActiveCallHolder {
+                            strongSelf.recordingInputOverride.reset()
+                        }
                         strongSelf.updateHolders(interruption: true)
                     }
                 }
@@ -423,8 +426,20 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         return self.holders.contains(where: { $0.active && ($0.audioSessionType == .voiceCall || $0.audioSessionType == .videoCall) })
     }
 
+    private var hasActiveRecordingHolder: Bool {
+        return self.holders.contains(where: {
+            guard $0.active else {
+                return false
+            }
+            if case .record = $0.audioSessionType {
+                return true
+            }
+            return false
+        })
+    }
+
     private func updateRecordingInput() {
-        guard !self.hasActiveCallHolder, self.recordingSessionActivated, let (type, _) = self.currentTypeAndOutputMode,
+        guard !self.hasActiveCallHolder, self.hasActiveRecordingHolder, self.recordingSessionActivated, let (type, _) = self.currentTypeAndOutputMode,
               case .record = type, DGSimpleSettings.shared.forceBuiltInMicrophone else {
             return
         }
@@ -673,7 +688,13 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
         for i in 0 ..< self.holders.count {
             if self.holders[i].id == id {
                 self.holders[i].deactivatingDisposable?.dispose()
-                self.holders.remove(at: i)
+                let removed = self.holders.remove(at: i)
+                if removed.active, case .record = removed.audioSessionType {
+                    self.recordingSessionActivated = false
+                    if !self.hasActiveCallHolder {
+                        self.recordingInputOverride.reset()
+                    }
+                }
                 self.updateHolders()
                 break
             }
@@ -740,6 +761,12 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                     if deactivate {
                         let record = self.holders[activeIndex]
                         record.active = false
+                        if case .record = record.audioSessionType {
+                            self.recordingSessionActivated = false
+                            if !self.hasActiveCallHolder {
+                                self.recordingInputOverride.reset()
+                            }
+                        }
                         let id = record.id
                         // Bookkept before the client's signal starts: `deliverOn(self.queue)` runs
                         // inline on this queue, so a `.complete()` / `.single(Void())` deactivation
@@ -933,7 +960,7 @@ public final class ManagedAudioSessionImpl: NSObject, ManagedAudioSession {
                 let startTime = CFAbsoluteTimeGetCurrent()
                 
                 try AVAudioSession.sharedInstance().setActive(true, options: [.notifyOthersOnDeactivation])
-                if case .record = type {
+                if case .record = type, !self.hasActiveCallHolder {
                     self.recordingSessionActivated = true
                     self.recordingInputOverride.lastRequestedRoute = nil
                 }

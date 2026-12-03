@@ -35,6 +35,8 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
     /// The last answer, for the query it was for: shown until the next query's answer arrives.
     private var results: (query: String, results: Results)?
     private let searchDisposable = MetaDisposable()
+    private var shadowBanState = DonutgramShadowBan.State.current
+    private var shadowBanDisposable: Disposable?
     private let isSearchingPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     private var validLayout: (layout: ContainerViewLayout, navigationBarHeight: CGFloat)?
     /// A query with no posts: the chat list search's empty state (`ChatListSearchListPaneNode`), the duck reading over
@@ -65,6 +67,14 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         self.listView.readMetrics = NewsReadMetrics(engine: context.engine, surface: .search, recommendation: { [weak self] messageId in
             return self?.recommendation(for: messageId)
         })
+        self.shadowBanDisposable = (DonutgramShadowBan.stateSignal()
+        |> deliverOnMainQueue).start(next: { [weak self] shadowBanState in
+            guard let self, shadowBanState != self.shadowBanState else {
+                return
+            }
+            self.shadowBanState = shadowBanState
+            self.updateResults(scrollToTop: false)
+        })
     }
 
     /// The recommendation a result came with: the search's answer.
@@ -94,6 +104,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
 
     deinit {
         self.searchDisposable.dispose()
+        self.shadowBanDisposable?.dispose()
     }
 
     override func updatePresentationData(_ presentationData: PresentationData) {
@@ -184,9 +195,13 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
             switch results {
             case let .posts(entries, messages):
                 if let environment = self.itemEnvironment(self.listView) {
+                    let shadowBanState = self.shadowBanState
                     // CoreList rejects a repeated identity with a precondition failure; never hand it one.
                     var usedIdentities = Set<AnyHashable>()
                     for entry in newsResolvedEntries(entries, availableMessageIds: Set(messages.keys)) {
+                        if entry.messageIds.contains(where: { id in messages[id].map { DonutgramShadowBan.isHiddenInFeed($0, state: shadowBanState) } ?? false }) {
+                            continue
+                        }
                         // Highlighted: the query these results answer (the field may hold a newer one, still waiting).
                         if let item = newsPostItem(entry: entry, messages: messages, environment: environment, searchQuery: resultsQuery), usedIdentities.insert(item.identity).inserted {
                             items.append(item)

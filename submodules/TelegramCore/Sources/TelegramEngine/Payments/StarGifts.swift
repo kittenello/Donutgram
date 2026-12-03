@@ -2592,7 +2592,9 @@ private final class ProfileGiftsContextImpl {
     }
 
     private func removeFromDisplayedCount(reference: StarGiftReference) {
-        if let displayedCount = self.displayedCount, let gift = self.gifts.first(where: { $0.reference == reference }), gift.savedToProfile {
+        if let displayedCount = self.displayedCount,
+           let gift = self.gifts.first(where: { $0.reference == reference }) ?? self.filteredGifts.first(where: { $0.reference == reference }),
+           gift.savedToProfile {
             self.displayedCount = max(0, displayedCount - 1)
         }
     }
@@ -3207,6 +3209,15 @@ private final class ProfileGiftsContextImpl {
             }
         } else {
             self.gifts.insert(contentsOf: gifts, at: 0)
+        }
+        if let count = self.count {
+            self.count = count + Int32(gifts.count)
+        }
+        if let displayedCount = self.displayedCount {
+            let addedDisplayed = gifts.reduce(0, { $0 + ($1.savedToProfile ? 1 : 0) })
+            if addedDisplayed > 0 {
+                self.displayedCount = displayedCount + Int32(addedDisplayed)
+            }
         }
         self.pushState()
         

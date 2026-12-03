@@ -1,4 +1,6 @@
 import Foundation
+import DGSettingsUI
+import DGSimpleSettings
 import UIKit
 import AsyncDisplayKit
 import Display
@@ -236,19 +238,53 @@ final class ProfileMenuPresenter {
         }, scale: image.scale)
     }
 
+    /// Donutgram: «Теневой бан» for people, bots and channels, «Показать скрытые» for chats that hide messages.
+    func donutgramShadowBanMenuItems() -> [ContextMenuItem] {
+        guard let peer = self.environment.data?.peer else {
+            return []
+        }
+        let context = self.environment.context
+        let languageCode = self.environment.presentationData.strings.primaryComponent.languageCode
+        var items: [ContextMenuItem] = []
+        if DonutgramShadowBan.canBan(peer, accountPeerId: context.account.peerId) {
+            let isBanned = DGSimpleSettings.shared.isShadowBanned(peer.id.toInt64())
+            items.append(.action(ContextMenuActionItem(text: dgLocalized(isBanned ? "Убрать из теневого бана" : "Теневой бан", languageCode: languageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: isBanned ? "eye" : "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .regular)), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] _, f in
+                f(.dismissWithoutContent)
+                guard let self, let controller = self.environment.viewController else {
+                    return
+                }
+                dgToggleShadowBan(context: context, peer: peer, present: { [weak controller] toast in
+                    controller?.present(toast, in: .current)
+                })
+            })))
+        }
+        if DGSimpleSettings.shared.hasShadowBans && DonutgramShadowBan.appliesToChat(peer) {
+            let isRevealed = DGSimpleSettings.shared.isShadowBanRevealed(chatPeerId: peer.id.toInt64())
+            items.append(.action(ContextMenuActionItem(text: dgLocalized(isRevealed ? "Спрятать скрытые сообщения" : "Показать скрытые сообщения", languageCode: languageCode), icon: { theme in
+                generateTintedImage(image: UIImage(systemName: isRevealed ? "eye.slash" : "eye", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .regular)), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                DGSimpleSettings.shared.setShadowBanRevealed(!isRevealed, chatPeerId: peer.id.toInt64())
+            })))
+        }
+        return items
+    }
+
     /// Opens `entries` from `anchor`. `dismissed` runs when the menu goes away, however it closes.
-    func present(_ entries: [ProfileMenuEntry], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
-        guard !entries.isEmpty else {
+    func present(_ entries: [ProfileMenuEntry], extraItems: [ContextMenuItem] = [], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
+        guard !entries.isEmpty || !extraItems.isEmpty else {
             dismissed()
             return
         }
-        self.present(.single(entries), tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
+        self.present(.single(entries), extraItems: extraItems, tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
     }
 
     /// The general form: the entries are a signal, so a stay-open item's change redraws the menu, and the menu goes into
     /// `overlay`. Returns the menu, for a caller that dismisses it later (a bar menu, on the pane's scroll).
     @discardableResult
-    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
+    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, extraItems: [ContextMenuItem] = [], tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
         guard let controller = self.environment.controller else {
             dismissed()
             return nil
@@ -272,7 +308,14 @@ final class ProfileMenuPresenter {
         let contextTip = tip.flatMap { self.contextTip($0) }
         let items = entries
         |> map { [weak self] entries -> ContextController.Items in
-            return ContextController.Items(content: .list(self?.contextItems(entries) ?? []), tip: contextTip)
+            var contextItems = self?.contextItems(entries) ?? []
+            if !extraItems.isEmpty {
+                if !contextItems.isEmpty {
+                    contextItems.append(.separator)
+                }
+                contextItems.append(contentsOf: extraItems)
+            }
+            return ContextController.Items(content: .list(contextItems), tip: contextTip)
         }
         let contextController = makeContextController(presentationData: self.environment.presentationData, source: source, items: items, gesture: gesture)
         if let passthroughTouchEvent {

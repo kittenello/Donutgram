@@ -459,5 +459,10 @@ private let dgEnglishStrings: [String: String] = [
     "Скрывать сообщения заблокированных": "Hide Messages from Blocked Users",
     "Сообщения тех, кого вы заблокировали, скрыты в группах и комментариях, как в теневом бане. Боты не скрываются: остановленный бот тоже числится заблокированным.": "Messages from people you blocked are hidden in groups and comments, as with the shadow ban. Bots stay visible: a stopped bot counts as blocked too.",
     "Автор заблокирован": "The author is blocked",
-    "Сообщение скрыто: автор заблокирован": "This message is hidden: you blocked the author"
+    "Сообщение скрыто: автор заблокирован": "This message is hidden: you blocked the author",
+    "Вы хотите включить Режим призрака перед просмотром истории?": "Do you want to enable Ghost Mode before viewing this story?",
+    "Нет доступа к распознаванию речи. Разрешите его в настройках iOS.": "No speech recognition access. Allow it in iOS Settings.",
+    "Apple не распознаёт речь на языке приложения и системы.": "Apple does not support speech recognition for the app or system language.",
+    "Распознавание речи Apple сейчас недоступно. Проверьте интернет и включена ли диктовка в настройках клавиатуры.": "Apple speech recognition is currently unavailable. Check your internet connection and whether Dictation is enabled in Keyboard settings.",
+    "Не удалось распознать речь.": "Could not recognize speech."
 ]

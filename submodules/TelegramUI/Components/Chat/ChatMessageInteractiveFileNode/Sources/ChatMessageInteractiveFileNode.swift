@@ -572,7 +572,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             strongSelf.requestUpdateLayout(true)
                         }
                     })
-                } else if DGSimpleSettings.shared.transcriptionBackend != .telegram && context.sharedContext.immediateExperimentalUISettings.localTranscription {
+                } else if message.id.peerId.namespace != Namespaces.Peer.SecretChat && DGSimpleSettings.shared.transcriptionBackend != .telegram && context.sharedContext.immediateExperimentalUISettings.localTranscription {
                     self.startLocalTranscription()
                 } else if message.id.peerId.namespace != Namespaces.Peer.SecretChat {
                     LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
@@ -667,11 +667,12 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         }
         let context = arguments.context
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let languageCode = presentationData.strings.primaryComponent.languageCode
         var openSettingsText: String?
         if case .notAuthorized = error {
-            openSettingsText = "Настройки"
+            openSettingsText = presentationData.strings.AccessDenied_Settings
         }
-        let tipController = UndoOverlayController(presentationData: presentationData, content: .universal(animation: "anim_voiceToText", scale: 0.065, colors: [:], title: nil, text: error.donutgramText, customUndoText: openSettingsText, timeout: nil), elevatedLayout: false, position: .top, animateInAsReplacement: false, action: { action in
+        let tipController = UndoOverlayController(presentationData: presentationData, content: .universal(animation: "anim_voiceToText", scale: 0.065, colors: [:], title: nil, text: dgLocalized(error.donutgramText, languageCode: languageCode), customUndoText: openSettingsText, timeout: nil), elevatedLayout: false, position: .top, animateInAsReplacement: false, action: { action in
             if case .undo = action {
                 context.sharedContext.applicationBindings.openSettings()
             }
