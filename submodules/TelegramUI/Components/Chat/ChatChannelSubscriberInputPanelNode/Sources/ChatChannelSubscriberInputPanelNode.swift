@@ -40,6 +40,7 @@ private enum SubscriberAction: Equatable, Hashable {
     case openGroup
     case openChat
     case addToNews
+    case subscribe
     case addedToNews
     case addedToChats(muted: Bool)
     case discuss
@@ -47,7 +48,7 @@ private enum SubscriberAction: Equatable, Hashable {
 
 private func titleAndColorForAction(_ action: SubscriberAction, theme: PresentationTheme, strings: PresentationStrings) -> (String, UIColor) {
     switch action {
-        case .join:
+        case .join, .subscribe:
             return (strings.Channel_JoinChannel, theme.chat.inputPanel.panelControlAccentColor)
         case .joinGroup:
             return (strings.Group_JoinGroup, theme.chat.inputPanel.panelControlAccentColor)
@@ -135,6 +136,9 @@ private func actionForPeer(context: AccountContext, peer: EnginePeer, interfaceS
             // Before the participation switch below: a light join (in_news, not joined) shows the News states.
             switch newsChannelBarAction(isBroadcast: isBroadcast, isInNews: channel.flags.contains(.isInNews), participation: participation, isMuted: isMuted, featureEnabled: isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isServerPremium), pending: pending) {
             case .addToNews:
+                if DGSimpleSettings.shared.channelJoinAction == .subscribe, !pending.isRemovingFromChats, !pending.isRemovingFromNews {
+                    return .subscribe
+                }
                 return .addToNews
             case .addedToNews:
                 return .addedToNews
@@ -363,6 +367,8 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
         switch action {
         case .join, .joinGroup, .applyToJoin:
             self.startJoin(context: context, peer: EnginePeer(peer))
+        case .subscribe:
+            self.addChannelToChats(context: context, peer: EnginePeer(peer))
         case .addToNews:
             guard self.pending.acceptsTap else {
                 return
@@ -429,6 +435,17 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
         }
     }
     
+    private func addChannelToChats(context: AccountContext, peer: EnginePeer) {
+        guard self.pending.acceptsTap else {
+            return
+        }
+        let title = peer.compactDisplayTitle
+        self.haptic.impact(.light, intensity: NewsIslandMetrics.changeHapticIntensity)
+        self.startJoin(context: context, peer: peer, isAddToChats: true, muteAfterJoin: !(self.presentationInterfaceState?.peerIsMuted ?? false), onJoined: { [weak self] in
+            self?.presentBarToast(.addedToChats, title: title)
+        })
+    }
+
     private func startAddToNews(context: AccountContext, peer: EnginePeer) {
         self.addToNewsRequest = NewsChannelBarRequest(kind: .addToNews)
         self.relayoutPanel()
@@ -650,15 +667,7 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
         let title = peer.compactDisplayTitle
         switch item {
         case .addToChats:
-            // A plain join on a light-joined channel adds it to Chats.
-            if !self.pending.acceptsTap {
-                landed()
-                return
-            }
-            self.haptic.impact(.light, intensity: NewsIslandMetrics.changeHapticIntensity)
-            self.startJoin(context: context, peer: peer, isAddToChats: true, muteAfterJoin: !(self.presentationInterfaceState?.peerIsMuted ?? false), onJoined: { [weak self] in
-                self?.presentBarToast(.addedToChats, title: title)
-            })
+            self.addChannelToChats(context: context, peer: peer)
             landed()
         case .removeFromNews:
             // Leaving is right only for a light join. A channel joined since the menu opened (Add to Chats on
@@ -915,7 +924,7 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
             
             var isAccent = false
             switch self.action {
-            case .join, .joinGroup, .applyToJoin, .addToNews:
+            case .join, .joinGroup, .applyToJoin, .addToNews, .subscribe:
                 isAccent = true
             default:
                 break
@@ -925,7 +934,7 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
         
         let islandContent: NewsChannelIslandView.Content?
         switch self.action {
-        case .addToNews:
+        case .addToNews, .subscribe:
             islandContent = .addToNews
         case .addedToNews:
             islandContent = .addedToNews
@@ -1070,9 +1079,10 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
                     rightLimit = rightView.convert(rightView.bounds, to: panelComponentView).minX - NewsIslandMetrics.sideSpacing
                 }
             }
+            let joinLabel = self.action == .subscribe ? interfaceState.strings.Channel_JoinChannel : interfaceState.strings.Channel_AddToNews
             islandView.update(
                 content: islandContent,
-                labels: NewsChannelIslandView.Labels(addToNews: interfaceState.strings.Channel_AddToNews, addedToNews: interfaceState.strings.Channel_AddedToNews, addedToChats: interfaceState.strings.Channel_AddedToChats, menuHint: interfaceState.strings.Channel_IslandMenuHint),
+                labels: NewsChannelIslandView.Labels(addToNews: joinLabel, addedToNews: interfaceState.strings.Channel_AddedToNews, addedToChats: interfaceState.strings.Channel_AddedToChats, menuHint: interfaceState.strings.Channel_IslandMenuHint),
                 theme: interfaceState.theme,
                 preferClearGlass: interfaceState.preferredGlassType == .clear,
                 leftLimit: leftLimit,

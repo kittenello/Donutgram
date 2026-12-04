@@ -34,6 +34,7 @@
 - hiding a greeting sticker also removes the business greeting footer and its help button.
 - view poll results before voting when the poll lets you retract a vote.
 - widen channel posts, show forward counts, and choose whether the bottom channel button opens discussion, controls sound, or stays hidden.
+- choose whether an unjoined channel's bottom button subscribes directly or adds it to news.
 - jump to the beginning of a chat from the avatar menu.
 - select your own messages or those of a chosen author in a chat or topic, within the selection limit.
 - copy bot button text and callback data.
