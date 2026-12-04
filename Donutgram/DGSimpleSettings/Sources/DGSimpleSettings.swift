@@ -141,6 +141,11 @@ public final class DGSimpleSettings {
         case ask = 2
     }
 
+    public enum ChannelJoinAction: Int, CaseIterable {
+        case addToNews = 0
+        case subscribe = 1
+    }
+
     public enum ChannelBottomButton: Int, CaseIterable {
         case discuss = 0
         case mute = 1
@@ -174,6 +179,7 @@ public final class DGSimpleSettings {
     private enum Key {
         static let wideChannelPosts = "donutgram.channels.widePosts"
         static let channelBottomButton = "donutgram.channels.bottomButton"
+        static let channelJoinAction = "donutgram.channels.joinAction"
         static let saveDeletedMessages = "donutgram.spy.saveDeletedMessages"
         static let semiTransparentDeletedMessages = "donutgram.spy.semiTransparentDeletedMessages"
         static let saveEditHistory = "donutgram.spy.saveEditHistory"
@@ -760,6 +766,10 @@ public final class DGSimpleSettings {
     public var hideNewsTab: Bool { get { bool(Key.hideNewsTab) } set { setBool(newValue, Key.hideNewsTab) } }
     public var showCallsTab: Bool { get { bool(Key.showCallsTab) } set { setBool(newValue, Key.showCallsTab) } }
     public var wideChannelPosts: Bool { get { bool(Key.wideChannelPosts) } set { setBool(newValue, Key.wideChannelPosts) } }
+    public var channelJoinAction: ChannelJoinAction {
+        get { ChannelJoinAction(rawValue: self.defaults.integer(forKey: Key.channelJoinAction)) ?? .addToNews }
+        set { setInteger(newValue.rawValue, Key.channelJoinAction) }
+    }
     public var channelBottomButton: ChannelBottomButton {
         get { ChannelBottomButton(rawValue: (self.defaults.object(forKey: Key.channelBottomButton) as? Int) ?? 1) ?? .mute }
         set { setInteger(newValue.rawValue, Key.channelBottomButton) }

@@ -348,6 +348,7 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(51, 5, "wideChannelPosts", "Широкие посты в каналах", s.wideChannelPosts, true),
             .toggle(52, 5, "channelForwardCount", "Счётчик пересылок у постов", s.showChannelForwardCount, true),
             .menu(53, 5, "channelBottomButton", "Нижняя кнопка", dgChannelBottomButtonTitle(s.channelBottomButton)),
+            .menu(54, 5, "channelJoinAction", "Кнопка подписки на канал", dgChannelJoinActionTitle(s.channelJoinAction)),
             .header(60, 6, "МЕНЮ АВАТАРКИ"),
             .toggle(61, 6, "jumpToStart", "Кнопка «В начало чата»", s.jumpToStartInChatMenu, true),
         ]
@@ -381,15 +382,30 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
     }, select: { key in
         if let value = dgMenuChoice(key, of: "channelBottomButton").flatMap({ Int($0) }), let button = DGSimpleSettings.ChannelBottomButton(rawValue: value) {
             s.channelBottomButton = button
+        } else if let value = dgMenuChoice(key, of: "channelJoinAction").flatMap({ Int($0) }), let action = DGSimpleSettings.ChannelJoinAction(rawValue: value) {
+            s.channelJoinAction = action
         }
     }, menu: { key in
-        guard key == "channelBottomButton" else {
+        switch key {
+        case "channelBottomButton":
+            return DGSimpleSettings.ChannelBottomButton.allCases.map { button in
+                DGMenuOption(key: "channelBottomButton:\(button.rawValue)", title: dgChannelBottomButtonTitle(button), isSelected: s.channelBottomButton == button)
+            }
+        case "channelJoinAction":
+            return DGSimpleSettings.ChannelJoinAction.allCases.map { action in
+                DGMenuOption(key: "channelJoinAction:\(action.rawValue)", title: dgChannelJoinActionTitle(action), isSelected: s.channelJoinAction == action)
+            }
+        default:
             return []
         }
-        return DGSimpleSettings.ChannelBottomButton.allCases.map { button in
-            DGMenuOption(key: "channelBottomButton:\(button.rawValue)", title: dgChannelBottomButtonTitle(button), isSelected: s.channelBottomButton == button)
-        }
     })
+}
+
+private func dgChannelJoinActionTitle(_ action: DGSimpleSettings.ChannelJoinAction) -> String {
+    switch action {
+    case .addToNews: return "Добавить в новости"
+    case .subscribe: return "Подписаться"
+    }
 }
 
 private func dgChannelBottomButtonTitle(_ value: DGSimpleSettings.ChannelBottomButton) -> String {
