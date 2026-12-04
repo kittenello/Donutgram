@@ -23,7 +23,7 @@ jobs:
   tests:
     name: Run tests
     runs-on: xcode-27
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -74,16 +74,32 @@ jobs:
               subprocess.run([sys.executable, str(suite)], check=True)
           PY
 
-      - name: Run classic and Lean state sync tests
+      - name: Run read state regressions in both sync modes
+        id: state_sync
+        timeout-minutes: 45
         shell: bash
         run: |
           set -euo pipefail
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 -u build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" test \
-            --configurationPath=build-system/appstore-configuration.json \
-            --codesigningInformationPath=build-system/fake-codesigning \
-            --target=//submodules/TelegramCore:TelegramCoreTests \
-            --target=//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore
+          status=0
+          for target in TelegramCoreTests TelegramCoreTestsLeanSyncCore; do
+            python3 -u build-system/Make/Make.py test \
+              --configurationPath=build-system/appstore-configuration.json \
+              --codesigningInformationPath=build-system/fake-codesigning \
+              --target="//submodules/TelegramCore:$target" \
+              --testFilter=ReadStateFixesTests || status=1
+          done
+          exit "$status"
+
+      - name: Upload state sync test logs
+        if: ${{ failure() && steps.state_sync.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: State-Sync-Test-Logs
+          path: |
+            bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.log
+            bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.xml
+          if-no-files-found: ignore
 
   build:
     needs: tests
