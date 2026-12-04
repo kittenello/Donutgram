@@ -913,6 +913,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.added.feed.revalidate()
         // For you fetches a new batch, put above the rows under its New posts pill.
         self.forYou.refreshOnOpen()
+        self.loadMoreForYouIfEmpty()
         self.updateReadMetricsState()
         self.feedEvents.uncover()
     }
@@ -1629,12 +1630,20 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouHasPosts = forYouRows.hasPosts
         self.forYouList.update(size: layout.size, insets: self.listInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
         self.recheckForYouEdgeIfGrown(count: forYouRows.items.count)
+        self.loadMoreForYouIfEmpty()
         self.trackForYouNewPosts()
         self.updateForYouPill(transition: .immediate)
         // A pass that places an ad on screen fires no scroll callback: the ad is seen (and keeps its post) now, before
         // a batch landing above could move it off the screen.
         self.reportAdViews()
         self.updateReady()
+    }
+
+    private func loadMoreForYouIfEmpty() {
+        guard self.isScreenVisible, self.selectedSegment == 0 else {
+            return
+        }
+        self.forYou.loadMoreIfEmpty(hasPosts: self.forYouHasPosts)
     }
 
     /// After a list pass: the rows the page starts with are in the list, not only known.

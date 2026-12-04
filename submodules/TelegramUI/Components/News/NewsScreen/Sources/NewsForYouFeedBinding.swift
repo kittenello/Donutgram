@@ -377,6 +377,14 @@ final class NewsForYouFeedBinding {
         })
     }
 
+    func loadMoreIfEmpty(hasPosts: Bool) {
+        guard !hasPosts, self.holdingSnapshot == nil, !self.reload.isActive, let state = self.state,
+              state.didLoadSnapshot, !state.isLoadingMore, !state.isRefreshing, !state.isExhausted, !state.hasError else {
+            return
+        }
+        self.feed.loadMore()
+    }
+
     /// The rows, or none while the first load is under way (`isLoading`): the list's skeleton stands in then. Nothing
     /// at all, not even the skeleton, until the cached feed is read, so cached posts appear without an animation.
     func items(environment: NewsFeedItemEnvironment) -> (items: [CoreListComponentItem], isLoading: Bool, hasPosts: Bool) {
@@ -469,14 +477,7 @@ final class NewsForYouFeedBinding {
             }
         }
         // Without posts, `result` holds only the interests block, which stays above the status row.
-        let hasRawPosts = state.items.contains(where: {
-            if case .post = $0 {
-                return true
-            }
-            return false
-        })
-        let isEffectivelyExhausted = state.isExhausted || (hasRawPosts && !state.isLoadingMore && !state.isRefreshing)
-        switch newsForYouListStatus(hasPosts: hasPosts, didLoadSnapshot: state.didLoadSnapshot, isLoadingMore: state.isLoadingMore, isExhausted: isEffectivelyExhausted, hasError: state.hasError) {
+        switch newsForYouListStatus(hasPosts: hasPosts, didLoadSnapshot: state.didLoadSnapshot, isLoadingMore: state.isLoadingMore, isExhausted: state.isExhausted, hasError: state.hasError) {
         case .awaitingSnapshot:
             return ([], false, false)
         case .placeholders:
