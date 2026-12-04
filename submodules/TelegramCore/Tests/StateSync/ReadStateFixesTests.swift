@@ -346,9 +346,9 @@ final class ReadStateFixesTests: StateSyncTestCase {
         } ?? []
     }
 
-    private func queueThreadRead(_ peerId: PeerId, threadId: Int64, maxId: Int32) {
+    private func queueThreadRead(_ peerId: PeerId, threadId: Int64, maxId: Int32, isExplicit: Bool = false) {
         self.fixture.transaction { transaction -> Void in
-            addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: maxId)
+            addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: maxId, isExplicit: isExplicit)
         }
     }
 
@@ -368,7 +368,7 @@ final class ReadStateFixesTests: StateSyncTestCase {
         XCTAssertEqual(self.count("messages.readDiscussion"), 2, "the failed read was not asked again: \(self.server.requestNames)")
     }
 
-    func testEnablingGhostModeDropsAnAutomaticThreadReadInFlight() {
+    private func withGhostModeSettings(_ run: (DGSimpleSettings) -> Void) {
         let settings = DGSimpleSettings.shared
         let previous = (
             enabled: settings.ghostModeEnabled,
@@ -386,23 +386,53 @@ final class ReadStateFixesTests: StateSyncTestCase {
             settings.ghostSendTyping = previous.sendTyping
             settings.ghostAutomaticOffline = previous.automaticOffline
         }
-        settings.ghostModeEnabled = false
+        run(settings)
+    }
 
-        self.launchIdle()
-        let channel = self.seedChannel(self.channelId, pts: 10, storedMessageId: nil)
-        self.queueThreadRead(channel, threadId: 5, maxId: 20)
-        self.server.on("messages.readDiscussion", .hold)
-        self.server.on("messages.readDiscussion", .result(Api.Bool.boolTrue))
+    func testEnablingGhostModeDropsAnAutomaticThreadReadInFlight() {
+        self.withGhostModeSettings { settings in
+            settings.ghostModeEnabled = false
+            self.launchIdle()
+            let channel = self.seedChannel(self.channelId, pts: 10, storedMessageId: nil)
+            self.queueThreadRead(channel, threadId: 5, maxId: 20)
+            self.server.on("messages.readDiscussion", .hold)
 
-        let pushes = managedThreadReadPushes(postbox: self.fixture.postbox, network: self.network).start()
-        defer { pushes.dispose() }
-        self.fixture.eventually { self.server.heldNames.contains("messages.readDiscussion") }
+            let pushes = managedThreadReadPushes(postbox: self.fixture.postbox, network: self.network, stateManager: self.stateManager).start()
+            defer { pushes.dispose() }
+            self.fixture.eventually { self.server.heldNames.contains("messages.readDiscussion") }
 
-        settings.ghostModeEnabled = true
-        let _ = self.server.release("messages.readDiscussion", with: .error(code: 500, text: "INTERNAL"))
-        self.fixture.eventually { self.pendingThreadReads().isEmpty }
+            settings.ghostModeEnabled = true
+            self.fixture.eventually { self.pendingThreadReads().isEmpty && !self.server.heldNames.contains("messages.readDiscussion") }
+            XCTAssertEqual(self.count("messages.readDiscussion"), 1)
+        }
+    }
 
-        XCTAssertEqual(self.count("messages.readDiscussion"), 1)
+    func testLegacyThreadReadDoesNotGrantUnverifiableExplicitPermission() throws {
+        let data = Data(#"{"peerId":1,"threadId":5,"maxId":20,"isExplicit":true}"#.utf8)
+        let item = try JSONDecoder().decode(PendingThreadReads.Item.self, from: data)
+        XCTAssertEqual(item.pushMaxId, 20)
+        XCTAssertNil(item.explicitMaxId)
+    }
+
+    func testAnExplicitThreadReadDoesNotSendAHigherAutomaticMarkInGhostMode() {
+        self.withGhostModeSettings { settings in
+            settings.ghostModeEnabled = true
+            self.launchIdle()
+            let channel = self.seedChannel(self.channelId, pts: 10, storedMessageId: nil)
+            self.queueThreadRead(channel, threadId: 5, maxId: 10, isExplicit: true)
+            self.queueThreadRead(channel, threadId: 5, maxId: 20)
+            self.queueThreadRead(channel, threadId: 5, maxId: 12, isExplicit: true)
+            self.server.on("messages.readDiscussion", .result(Api.Bool.boolTrue))
+
+            let pushes = managedThreadReadPushes(postbox: self.fixture.postbox, network: self.network, stateManager: self.stateManager).start()
+            defer { pushes.dispose() }
+            self.fixture.eventually { self.pendingThreadReads().isEmpty }
+
+            let marks = self.server.requests.filter { $0.name == "messages.readDiscussion" }.map { request in
+                request.payload.suffix(4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+            }
+            XCTAssertEqual(marks, [12])
+        }
     }
 
     /// R-6: a definite answer drops the read, logged.

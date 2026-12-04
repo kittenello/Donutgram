@@ -297,32 +297,30 @@ private enum SyncCoreThreadReadRequest {
 /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
 /// named is a definite answer (the old path drops it, logged).
 private func syncCoreThreadReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
-    return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
-        if donutgramGhostModeBlocksContentReads() {
-            let items = transaction.getPreferencesEntry(key: PreferencesKeys.pendingThreadReads)?.get(PendingThreadReads.self)?.items ?? []
-            let isExplicit = items.first(where: { $0.peerId == peerId.toInt64() && $0.threadId == threadId })?.isExplicit == true
-            if !isExplicit {
-                return .ghostSuppressed
-            }
+    return postbox.transaction { transaction -> (SyncCoreThreadReadRequest?, Bool) in
+        let isExplicit = pendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId)?.explicitMaxId.map { $0 >= maxId } ?? false
+        if !isExplicit && donutgramGhostModeBlocksContentReads() {
+            return (.ghostSuppressed, false)
         }
         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
-            return nil
+            return (nil, isExplicit)
         }
         if peer.isMonoForum {
             guard let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) else {
-                return nil
+                return (nil, isExplicit)
             }
-            return .savedHistory(inputPeer, subPeer)
+            return (.savedHistory(inputPeer, subPeer), isExplicit)
         }
-        return .discussion(inputPeer)
+        return (.discussion(inputPeer), isExplicit)
     }
-    |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
+    |> mapToSignal { request, isExplicit -> Signal<SyncCoreReadStateAnswer, NoError> in
         let sent: Signal<Void, SyncCoreRequestError>
+        let suppressed = SyncCoreReadStateAnswer.pushed(content: SyncCoreReadStateAnswerBox(.ghostSuppressed))
         switch request {
         case nil:
             return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
         case .ghostSuppressed?:
-            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.ghostSuppressed)))
+            return .single(suppressed)
         case let .discussion(inputPeer)?:
             sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)))
             |> map { _ -> Void in
@@ -334,38 +332,13 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, accountP
                 return Void()
             }
         }
-        return syncCoreReadStateAnswer(sent
+        let answer = syncCoreReadStateAnswer(sent
         |> map { _ -> SyncCoreReadStateAnswer in
             donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
             return .pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId)))
         })
+        return threadReadRespectingGhostMode(answer, isExplicit: isExplicit, suppressed: suppressed)
     }
-}
-
-/// The thread's queued read item (`PreferencesKeys.pendingThreadReads`), nil when none is queued.
-private func syncCoreQueuedThreadRead(transaction: Transaction, peerId: PeerId, threadId: Int64) -> PendingThreadReads.Item? {
-    let items = transaction.getPreferencesEntry(key: PreferencesKeys.pendingThreadReads)?.get(PendingThreadReads.self)?.items ?? []
-    return items.first(where: { $0.peerId == peerId.toInt64() && $0.threadId == threadId })
-}
-
-/// Drops the thread's queued read when it is at or below `maxId` (a higher one queued since stays).
-private func syncCoreSettleThreadRead(transaction: Transaction, peerId: PeerId, threadId: Int64, maxId: Int32, ghostSuppressed: Bool = false) {
-    transaction.updatePreferencesEntry(key: PreferencesKeys.pendingThreadReads, { entry in
-        let items = entry?.get(PendingThreadReads.self)?.items ?? []
-        let updated = items.filter { item in
-            guard item.peerId == peerId.toInt64() && item.threadId == threadId && item.maxId <= maxId else {
-                return true
-            }
-            if ghostSuppressed && item.isExplicit == true {
-                return true
-            }
-            return false
-        }
-        if updated == items {
-            return entry
-        }
-        return PreferencesEntry(PendingThreadReads(items: updated))
-    })
 }
 
 extension AccountStateManager.Impl {
@@ -445,14 +418,11 @@ extension AccountStateManager.Impl {
                 } else {
                     isGhostSuppressed = false
                 }
-                if let queued = syncCoreQueuedThreadRead(transaction: transaction, peerId: slot.peerId, threadId: threadId) {
-                    let queuedMark = syncCoreReadMark(queued.maxId)
-                    if queuedMark > mark || (isGhostSuppressed && queued.isExplicit == true) {
-                        return (.superseded, SyncCoreReadStateStored(mark: queuedMark, push: true))
-                    }
+                if let queued = pendingThreadRead(transaction: transaction, peerId: slot.peerId, threadId: threadId), syncCoreReadMark(queued.pushMaxId) > mark {
+                    return (.superseded, SyncCoreReadStateStored(mark: syncCoreReadMark(queued.pushMaxId), push: true))
                 }
-                syncCoreSettleThreadRead(transaction: transaction, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark), ghostSuppressed: isGhostSuppressed)
-                return (.applied, nil)
+                let remaining = settlePendingThreadRead(transaction: transaction, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark), ghostSuppressed: isGhostSuppressed)
+                return (.applied, remaining.map { SyncCoreReadStateStored(mark: syncCoreReadMark($0.pushMaxId), push: true) })
             }
             let peerId = slot.peerId
             let superseded = { (reason: String) -> (SyncCoreReadStateCommitResult, SyncCoreReadStateStored?) in
