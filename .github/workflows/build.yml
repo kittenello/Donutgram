@@ -23,7 +23,7 @@ jobs:
   tests:
     name: Run tests
     runs-on: avrea-macos-27-8-vcpu
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -73,6 +73,25 @@ jobs:
               print(f"Running {suite.parent.name}", flush=True)
               subprocess.run([sys.executable, str(suite)], check=True)
           PY
+
+      - name: Prepare the state sync simulator runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! xcrun simctl list -j runtimes | python3 -c 'import json, sys; sys.exit(not any(runtime.get("isAvailable") and runtime.get("version") == "26.5" and ".iOS-" in runtime["identifier"] for runtime in json.load(sys.stdin)["runtimes"]))'; then
+            xcodebuild -downloadPlatform iOS -buildVersion 26.5
+          fi
+
+      - name: Run classic and Lean state sync tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" test \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --target=//submodules/TelegramCore:TelegramCoreTests \
+            --target=//submodules/TelegramCore:TelegramCoreTestsLeanSyncCore
 
   build:
     needs: tests
