@@ -24,7 +24,12 @@ def block(text, marker):
 
 def prepare():
     settings = block(read("submodules/TelegramUIPreferences/Sources/MediaAutoDownloadSettings.swift"), "public struct EnergyUsageSettings:")
-    threshold = block(read("submodules/TelegramPresentationData/Sources/PresentationData.swift"), "public func automaticEnergyUsageShouldBeOnNow(")
+    presentation = read("submodules/TelegramPresentationData/Sources/PresentationData.swift")
+    threshold = "\n".join([
+        block(presentation, "public func batteryPercentage(level:"),
+        block(presentation, "public func automaticEnergyUsageShouldBeOn(activationThreshold:"),
+        block(presentation, "public func automaticEnergyUsageShouldBeOnNow("),
+    ])
     panel = read("submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift")
     metrics = block(panel, "private func calculateTextFieldMetrics(").replace("private func", "func", 1)
     fixture = Path(__file__).with_name("fixtures.swift.in").read_text(encoding="utf-8")

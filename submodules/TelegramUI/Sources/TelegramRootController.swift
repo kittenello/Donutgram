@@ -7,6 +7,7 @@ import TelegramCore
 import SwiftSignalKit
 import TelegramPresentationData
 import AccountContext
+import ProfileScreen
 import ContactListUI
 import CallListUI
 import ChatListUI
@@ -23,7 +24,6 @@ import LegacyComponents
 import LegacyMediaPickerUI
 import LegacyCamera
 import ChatMediaSend
-import ShareController
 import AvatarNode
 import LocalMediaResources
 import ImageCompression
@@ -80,7 +80,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public var rootTabController: TabBarController?
     
-    private var contactsController: ContactsController?
+    public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
     public var callListController: CallListController?
     public var chatListController: ChatListController?
@@ -100,6 +100,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     // built: the tabs follow these settings at once, without a restart.
     private var showCallsTab: Bool = true
     private var showNewsTab: Bool = false
+    private var appliedHideNewsTab: Bool?
     private var appliedShowContactsTab: Bool?
     private var appliedShowCallsTab: Bool?
     // «Скрыть панель вкладок» as the tab bar was last laid out for it.
@@ -169,7 +170,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     public func getContactsController() -> ViewController? {
-        return self.pushedContactsController ?? self.contactsController
+        if let contactsController = self.contactsController, let rootTabController = self.rootTabController, rootTabController.controllers.contains(where: { $0 === contactsController }) {
+            return contactsController
+        }
+        return self.pushedContactsController
     }
     
     public func getChatsController() -> ViewController? {
@@ -217,7 +221,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
-        let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .chatList(groupId: .root), controlsHistoryPreload: true, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: !GlobalExperimentalSettings.isAppStoreBuild)
+        // The server's killswitch for swipes between tabs: any value turns them off, from the next swipe on.
+        tabBarController.swipesBetweenTabsDisabled = { [weak self] in
+            guard let self else {
+                return false
+            }
+            return self.context.getAppConfigValue("ios_killswitch_disable_tab_swipe") != nil
+        }
+        let chatListController = self.context.sharedContext.makeChatListController(context: self.context, location: .chatList(groupId: .root), controlsHistoryPreload: true, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: !GlobalExperimentalSettings.isAppStoreBuild, isSideList: false)
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
             chatListController.tabBarItem.badgeValue = sharedContext.switchingData.chatListBadge
             chatListController.tabBarItem.accessibilityValue = sharedContext.switchingData.chatListBadgeAccessibilityValue
@@ -228,7 +239,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         var controllers: [ViewController] = []
         
-        let contactsController = ContactsController(context: self.context, isTab: true)
+        let contactsController = ContactsController(context: self.context)
         contactsController.switchToChatsController = {  [weak self] in
             self?.openChatsController(activateSearch: false)
         }
@@ -239,7 +250,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab {
+        if showNewsTab && !DGSimpleSettings.shared.hideNewsTab {
             controllers.append(newsController)
         }
         controllers.append(chatListController)
@@ -253,14 +264,15 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             sharedContext.switchingData = (nil, nil, nil, nil)
         }
         
+        // Donutgram: always use classic PeerInfoScreenImpl(isSettings: true) until Donutgram settings are ported to Settings v2.
         let accountSettingsController = PeerInfoScreenImpl(context: self.context, updatedPresentationData: nil, peerId: self.context.account.peerId, avatarInitiallyExpanded: false, isOpenedFromChat: false, reactionSourceMessageId: nil, callMessages: [], isSettings: true)
+        accountSettingsController.parentController = self
         accountSettingsController.tabBarItemDebugTapAction = { [weak self] in
             guard let strongSelf = self else {
                 return
             }
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
-        accountSettingsController.parentController = self
         controllers.append(accountSettingsController)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
@@ -273,6 +285,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.appliedHideTabBar = DGSimpleSettings.shared.hideTabBar
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
+        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
         self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
         self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
         if self.donutgramTabsObserver == nil {
@@ -281,7 +294,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                     return
                 }
                 let settings = DGSimpleSettings.shared
-                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab {
+                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab || settings.hideNewsTab != self.appliedHideNewsTab {
                     self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
                 }
                 if settings.hideTabBar != self.appliedHideTabBar {
@@ -306,6 +319,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
+        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
         self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
         self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
         var controllers: [ViewController] = []
@@ -315,13 +329,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(self.callListController!)
         }
-        if showNewsTab, let newsController = self.newsController {
+        if showNewsTab, !DGSimpleSettings.shared.hideNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
         controllers.append(self.accountSettingsController!)
 
-        // A removed selected tab would otherwise fall back to index 0: select Chats instead.
+        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
             selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
@@ -435,7 +449,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         self.popToRoot(animated: false)
         
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is PeerInfoScreenImpl }) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.accountSettingsController }) {
             rootTabController.selectedIndex = index
         }
         
@@ -811,12 +825,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                 return
             }
             
-            var chatListController: ChatListControllerImpl?
+            var chatListController: ChatListController?
             
             if externalState.isPeerArchived {
                 var viewControllers = self.viewControllers
                 
-                let archiveController = ChatListControllerImpl(context: context, location: .chatList(groupId: .archive), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: false)
+                let archiveController = context.sharedContext.makeChatListController(context: context, location: .chatList(groupId: .archive), controlsHistoryPreload: false, hideNetworkActivityStatus: false, previewing: false, enableDebugActions: false, isSideList: false)
                 if !externalState.isForcedTarget {
                     externalState.transitionOut = archiveController.storyCameraTransitionOut()
                 }
@@ -824,7 +838,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                 viewControllers.insert(archiveController, at: 1)
                 self.setViewControllers(viewControllers, animated: false)
             } else {
-                chatListController = self.chatListController as? ChatListControllerImpl
+                chatListController = self.chatListController
                 if !externalState.isForcedTarget {
                     externalState.transitionOut = chatListController?.storyCameraTransitionOut()
                 }
@@ -854,7 +868,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
         }
         
-        if let _ = self.chatListController as? ChatListControllerImpl {
+        if self.chatListController != nil {
             var index: Int32 = 0
             let groupingId = Int32.random(in: 2000000 ..< Int32.max)
             for result in results {
@@ -971,17 +985,15 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.popToRoot(animated: false)
         self.pushedContactsController = nil
 
-        if let contactsController = self.contactsController,
-           let index = rootTabController.controllers.firstIndex(where: { $0 === contactsController }) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 is ContactsController }) {
             rootTabController.selectedIndex = index
             return
         }
-
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is PeerInfoScreenImpl }) {
+        
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.accountSettingsController }) {
             rootTabController.selectedIndex = index
         }
-
-        let contactsController = ContactsController(context: self.context)
+        let contactsController = ContactsController(context: self.context, mode: .navigation)
         self.pushedContactsController = contactsController
         self.pushViewController(contactsController)
     }
@@ -993,7 +1005,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         self.popToRoot(animated: false)
     
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is PeerInfoScreenImpl }) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.accountSettingsController }) {
             rootTabController.selectedIndex = index
         }
         

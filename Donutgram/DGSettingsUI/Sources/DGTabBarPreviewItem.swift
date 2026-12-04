@@ -9,6 +9,7 @@ import ComponentFlow
 import ComponentDisplayAdapters
 import TabBarComponent
 import UIKitRuntimeUtils
+import NewsFeedSupport
 import DGSimpleSettings
 
 final class DGTabBarPreviewItem: ListViewItem, ItemListItem {
@@ -101,11 +102,11 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
 
         let languageCode = item.strings.primaryComponent.languageCode
         if self.tabs.isEmpty {
-            self.tabs = (0 ..< 4).map { _ in UITabBarItem(title: nil, image: nil, selectedImage: nil) }
+            self.tabs = (0 ..< 5).map { _ in UITabBarItem(title: nil, image: nil, selectedImage: nil) }
         }
-        let titles = [item.strings.Contacts_Title, item.strings.Calls_TabTitle, item.strings.DialogList_Title, item.strings.Settings_Title]
-        let symbols = ["person.2.fill", "phone.fill", "bubble.left.and.bubble.right.fill", "gearshape.fill"]
-        let animations = ["TabContacts", "TabCalls", "TabChats", "TabSettings"]
+        let titles = [item.strings.Contacts_Title, item.strings.Calls_TabTitle, item.strings.News_Title, item.strings.DialogList_Title, item.strings.Settings_Title]
+        let symbols = ["person.2.fill", "phone.fill", "newspaper.fill", "bubble.left.and.bubble.right.fill", "gearshape.fill"]
+        let animations = ["TabContacts", "TabCalls", "TabNews", "TabChats", "TabSettings"]
         for (index, tab) in self.tabs.enumerated() {
             tab.title = titles[index]
             let image = UIImage(systemName: symbols[index], withConfiguration: UIImage.SymbolConfiguration(pointSize: 25.0, weight: .regular))
@@ -116,7 +117,10 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
         var visibleTabs: [UITabBarItem] = []
         if item.layout.contacts { visibleTabs.append(self.tabs[0]) }
         if item.layout.calls { visibleTabs.append(self.tabs[1]) }
-        visibleTabs.append(contentsOf: [self.tabs[2], self.tabs[3]])
+        if item.layout.news && isNewsFeedEnabled(appConfiguration: item.context.currentAppConfiguration.with { $0 }, isPremium: item.context.isServerPremium) {
+            visibleTabs.append(self.tabs[2])
+        }
+        visibleTabs.append(contentsOf: [self.tabs[3], self.tabs[4]])
         let size = self.tabBar.update(
             transition: ComponentTransition(transition),
             component: AnyComponent(TabBarComponent(
@@ -125,7 +129,7 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
                 strings: item.strings,
                 items: visibleTabs.map { TabBarComponent.Item(content: .tabBarItem($0), action: { _ in }, doubleTapAction: nil, contextAction: nil) },
                 search: nil,
-                selectedId: AnyHashable(ObjectIdentifier(self.tabs[2])),
+                selectedId: AnyHashable(ObjectIdentifier(self.tabs[3])),
                 outerInsets: .zero,
                 axis: .horizontal,
                 isCompact: false,

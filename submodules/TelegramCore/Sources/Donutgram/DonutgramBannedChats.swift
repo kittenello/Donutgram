@@ -70,7 +70,8 @@ func donutgramUpdateBannedChat(transaction: Transaction, previous: Peer?, update
         // Only a banned chat can have the marker, so the hundreds of updates of a chat list load skip the item cache.
         if donutgramPeerIsBanned(previous), transaction.retrieveItemCacheEntry(id: cacheId) != nil {
             transaction.removeItemCacheEntry(id: cacheId)
-            // Membership was restored: allow normal history synchronization again.
+            // Membership was restored: allow normal history and topic list synchronization again.
+            transaction.setPeerThreadCombinedState(peerId: updated.id, state: nil)
             transaction.addHole(peerId: updated.id, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... (Int32.max - 1))
             for threadId in transaction.setMessageHistoryThreads(peerId: updated.id) {
                 transaction.addHole(peerId: updated.id, threadId: threadId, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... (Int32.max - 1))
