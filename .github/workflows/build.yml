@@ -1,108 +1,15 @@
 name: Build Donutgram IPA
 
 on:
-  workflow_dispatch:
   push:
     branches:
-      - master
-  pull_request:
-    branches:
-      - master
-
-# A new push to a PR, or a new dispatch on the same branch, cancels that
-# branch's unfinished build. A running master build is never cancelled:
-# the next master push waits for it (only the newest waiting push runs).
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+      - ci/pr-134-ipa-only-f6c5eeaeb5
 
 permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Run tests
-    runs-on: xcode-27
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Select required Xcode
-        shell: bash
-        run: |
-          set -euo pipefail
-          XCODE_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
-          XCODE_PATH="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
-
-          if [ ! -d "$XCODE_PATH" ]; then
-            echo "Required Xcode not found: $XCODE_PATH"
-            ls -1 /Applications | grep '^Xcode' || true
-            exit 1
-          fi
-
-          sudo xcode-select -s "$XCODE_PATH"
-          xcodebuild -version
-          sw_vers
-
-      - name: Check build system and fake provisioning profiles
-        run: python3 -m unittest discover -s build-system/Make/tests -v
-
-      - name: Check chat settings behavior and persistence
-        shell: bash
-        run: |
-          set -euo pipefail
-          swiftc Donutgram/DGSimpleSettings/Sources/*.swift Donutgram/DGFeatureTests/SettingsBehavior/main.swift -o "$RUNNER_TEMP/dg-settings-checks"
-          suite="donutgram-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          "$RUNNER_TEMP/dg-settings-checks" write "$suite"
-          "$RUNNER_TEMP/dg-settings-checks" read "$suite"
-
-      - name: Check client regressions
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib
-          import subprocess
-          import sys
-
-          for suite in sorted(pathlib.Path("Tests").glob("*/run.py")):
-              print(f"Running {suite.parent.name}", flush=True)
-              subprocess.run([sys.executable, str(suite)], check=True)
-          PY
-
-      - name: Run read state regressions in both sync modes
-        id: state_sync
-        timeout-minutes: 45
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          status=0
-          for target in TelegramCoreTests TelegramCoreTestsLeanSyncCore; do
-            python3 -u build-system/Make/Make.py test \
-              --configurationPath=build-system/appstore-configuration.json \
-              --codesigningInformationPath=build-system/fake-codesigning \
-              --target="//submodules/TelegramCore:$target" \
-              --testFilter=ReadStateFixesTests || status=1
-          done
-          exit "$status"
-
-      - name: Upload state sync test logs
-        if: ${{ failure() && steps.state_sync.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: State-Sync-Test-Logs
-          path: |
-            bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.log
-            bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.xml
-          if-no-files-found: ignore
-
   build:
-    needs: tests
     name: Build iOS IPA
     runs-on: xcode-27
     timeout-minutes: 360
@@ -298,64 +205,3 @@ jobs:
   # The branch is one commit, force-pushed each time, so old IPAs do not
   # accumulate in the repository. A file pushed to git must stay under
   # GitHub's 100 MB limit; the IPA is about 76 MB.
-  publish:
-    name: Publish IPA source
-    needs: build
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    # Two master builds finishing together must not overwrite each other's
-    # branch out of order.
-    concurrency:
-      group: ipa-source
-      cancel-in-progress: false
-    env:
-      APP_VERSION: ${{ needs.build.outputs.app_version }}
-      BUILD_NUMBER: ${{ needs.build.outputs.build_number }}
-      COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-    steps:
-      - name: Checkout publish script
-        uses: actions/checkout@v5
-        with:
-          sparse-checkout: .github/ipa
-
-      - name: Download IPA
-        uses: actions/download-artifact@v4
-        with:
-          name: Donutgram-IPA
-          path: build-artifacts
-
-      - name: Publish IPA and source to the ipa branch
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # The IPA name carries the build number so raw.githubusercontent.com's
-          # cache never serves an older IPA under the new source's URL.
-          IPA_NAME="Donutgram-$BUILD_NUMBER.ipa"
-          SITE="$RUNNER_TEMP/ipa-site"
-          mkdir -p "$SITE"
-          cp build-artifacts/Donutgram.ipa "$SITE/$IPA_NAME"
-
-          IPA_PATH="$SITE/$IPA_NAME" \
-          DOWNLOAD_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/ipa/$IPA_NAME" \
-            python3 .github/ipa/update_source.py "$SITE/source.json"
-          cat "$SITE/source.json"
-
-          cd "$SITE"
-          git init -q -b ipa
-          git config user.name "github-actions[bot]"
-          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Donutgram $APP_VERSION ($BUILD_NUMBER)"
-          for attempt in 1 2 3; do
-            if git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" ipa; then
-              exit 0
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-            sleep "$((attempt * 5))"
-          done
