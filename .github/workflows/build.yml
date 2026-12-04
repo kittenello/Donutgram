@@ -22,7 +22,7 @@ permissions:
 jobs:
   tests:
     name: Run tests
-    runs-on: avrea-macos-27-8-vcpu
+    runs-on: xcode-27
     timeout-minutes: 150
     steps:
       - name: Checkout
@@ -74,14 +74,6 @@ jobs:
               subprocess.run([sys.executable, str(suite)], check=True)
           PY
 
-      - name: Prepare the state sync simulator runtime
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! xcrun simctl list -j runtimes | python3 -c 'import json, sys; sys.exit(not any(runtime.get("isAvailable") and runtime.get("version") == "26.5" and ".iOS-" in runtime["identifier"] for runtime in json.load(sys.stdin)["runtimes"]))'; then
-            xcodebuild -downloadPlatform iOS -buildVersion 26.5
-          fi
-
       - name: Run classic and Lean state sync tests
         shell: bash
         run: |
@@ -96,7 +88,7 @@ jobs:
   build:
     needs: tests
     name: Build iOS IPA
-    runs-on: avrea-macos-27-8-vcpu
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       app_version: ${{ steps.build.outputs.app_version }}
