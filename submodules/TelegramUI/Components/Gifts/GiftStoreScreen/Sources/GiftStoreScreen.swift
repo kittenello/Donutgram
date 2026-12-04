@@ -1286,8 +1286,7 @@ final class GiftStoreScreenComponent: Component {
         private let starsFilter = ComponentView<Empty>()
                 
         private var starsStateDisposable: Disposable?
-        /// The Grams balance the corner button shows (`giftGramsBalance`): the wallet plus the Gram earnings available to withdraw.
-        private var gramsBalance: (actual: Int64, displayed: Int64)?
+        private var actualGramsBalance: Int64?
         
         private var initialCount: Int32?
         
@@ -1370,8 +1369,7 @@ final class GiftStoreScreenComponent: Component {
             guard let component = self.component, let starsContext = component.context.starsContext, let controller = self.environment?.controller() else {
                 return
             }
-            let tonBalance = self.gramsBalance?.displayed ?? 0
-            if tonBalance == 0 {
+            if (self.actualGramsBalance ?? 0) == 0 {
                 let starsController = component.context.sharedContext.makeStarsTransactionsScreen(context: component.context, starsContext: starsContext)
                 controller.push(starsController)
                 return
@@ -1444,11 +1442,13 @@ final class GiftStoreScreenComponent: Component {
             
             if self.component == nil {
                 self.starsStateDisposable = (giftGramsBalances(context: component.context)
-                |> deliverOnMainQueue).start(next: { [weak self] gramsBalance in
+                |> map { $0.actual }
+                |> distinctUntilChanged
+                |> deliverOnMainQueue).start(next: { [weak self] actualGramsBalance in
                     guard let self else {
                         return
                     }
-                    self.gramsBalance = gramsBalance
+                    self.actualGramsBalance = actualGramsBalance
                     if !self.isUpdating {
                         self.state?.updated()
                     }
@@ -1602,7 +1602,7 @@ final class GiftStoreScreenComponent: Component {
                 transition.setFrame(view: subtitleView, frame: subtitleFrame)
             }
             
-            if self.gramsBalance?.actual == 0, offeredResaleCurrencyFilter(context: component.context, forCrafting: component.resaleGiftsContext.forCrafting, peerId: component.peerId).contains(.stars) {
+            if self.actualGramsBalance == 0, offeredResaleCurrencyFilter(context: component.context, forCrafting: component.resaleGiftsContext.forCrafting, peerId: component.peerId).contains(.stars) {
                 let starsFilterSize = self.starsFilter.update(
                     transition: transition,
                     component: AnyComponent(
