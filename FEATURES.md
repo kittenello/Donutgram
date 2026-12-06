@@ -33,8 +33,8 @@
 - hide via bot labels, automation banners, service messages, greeting stickers, ai controls, and phone numbers in chat titles.
 - hiding a greeting sticker also removes the business greeting footer and its help button.
 - view poll results before voting when the poll lets you retract a vote.
-- widen channel posts, show forward counts, and choose whether the bottom channel button opens discussion, controls sound, or stays hidden.
-- choose whether an unjoined channel's bottom button subscribes directly or adds it to news.
+- widen channel posts and show forward counts.
+- use bottom button settings to choose discussion, sound or hide for joined channels, and direct subscription or add to news for channels you haven't joined.
 - jump to the beginning of a chat from the avatar menu.
 - select your own messages or those of a chosen author in a chat or topic, within the selection limit.
 - copy bot button text and callback data.

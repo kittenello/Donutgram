@@ -12,6 +12,8 @@ let settings = DGSimpleSettings(defaults: defaults)
 if mode == "write" {
     defaults.removePersistentDomain(forName: suiteName)
     check(settings.channelJoinAction == .addToNews, "channels are added to news by default")
+    check(settings.channelBottomButton == .mute, "joined channels show the mute button by default")
+    settings.channelBottomButton = .discuss
     settings.channelJoinAction = .subscribe
     check(settings.showMediaTransferSpeed && settings.showVideoProcessingProgress, "media transfer indicators start enabled")
     settings.showMediaTransferSpeed = false
@@ -122,6 +124,7 @@ if mode == "write" {
     print("settings behavior checks passed")
 } else if mode == "read" {
     check(settings.channelJoinAction == .subscribe, "the channel join action survives process restart")
+    check(settings.channelBottomButton == .discuss, "the joined-channel action survives changing the join action and restarting")
     check(!settings.showMediaTransferSpeed && !settings.showVideoProcessingProgress, "disabled transfer indicators survive process restart")
     settings.showVideoProcessingProgress = true
     check(!settings.shouldShowMediaTransferDetails(isProcessing: false) && settings.shouldShowMediaTransferDetails(isProcessing: true), "processing progress can be enabled independently after restart")

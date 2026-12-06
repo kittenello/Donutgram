@@ -158,7 +158,6 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("wideChannelPosts", "Широкие посты в каналах", "КАНАЛЫ"),
         ("channelForwardCount", "Счётчик пересылок у постов", "КАНАЛЫ"),
         ("channelBottomButton", "Нижняя кнопка", "КАНАЛЫ"),
-        ("channelJoinAction", "Кнопка подписки на канал", "КАНАЛЫ"),
         ("jumpToStart", "Кнопка «В начало чата»", "МЕНЮ АВАТАРКИ")
     ])
     add("stickers", "Стикеры и реакции", [

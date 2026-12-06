@@ -143,6 +143,9 @@ private func actionForPeer(context: AccountContext, peer: EnginePeer, interfaceS
             case .addedToNews:
                 return .addedToNews
             case let .addedToChats(muted):
+                if participation == .member, case .peer = interfaceState.chatLocation, !pending.isJoining {
+                    break
+                }
                 return .addedToChats(muted: muted)
             case .existing:
                 break

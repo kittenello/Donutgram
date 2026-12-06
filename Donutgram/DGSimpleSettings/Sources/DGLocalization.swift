@@ -190,7 +190,6 @@ private let dgEnglishStrings: [String: String] = [
     "Каналы": "Channels",
     "Широкие посты в каналах": "Wide Channel Posts",
     "Нижняя кнопка": "Bottom Button",
-    "Кнопка подписки на канал": "Channel Join Button",
     "Добавить в новости": "Add to News",
     "Подписаться": "Subscribe",
     "Обсудить": "Discuss",
