@@ -18,20 +18,20 @@
       "category": "social",
       "versions": [
         {
-          "version": "13.2.37006",
-          "buildVersion": "37006",
-          "date": "2026-11-25T10:46:24Z",
-          "localizedDescription": "feat(ui): добавить визуальный баланс и прогресс медиа (#132)\nдобавлен визуальный баланс gram, скорость передачи медиа, прогресс обработки видео и сохранение музыки в профиль из меню сообщения.\nисправлены отступы premium-стикеров, аватарки упоминаний, подпись приветствия, панель тегов избранного и расположение плашек профиля. обновлены ссылка в readme и runner сборки.",
-          "downloadURL": "https://raw.githubusercontent.com/kittenello/Donutgram/ipa/Donutgram-37006.ipa",
-          "size": 85058240,
+          "version": "13.5.38441",
+          "buildVersion": "38441",
+          "date": "2026-12-07T16:27:42Z",
+          "localizedDescription": "Telegram 13.5 (#134)",
+          "downloadURL": "https://raw.githubusercontent.com/kittenello/Donutgram/ipa/Donutgram-38441.ipa",
+          "size": 92849242,
           "minOSVersion": "15.0"
         }
       ],
-      "version": "13.2.37006",
-      "versionDate": "2026-11-25T10:46:24Z",
-      "versionDescription": "feat(ui): добавить визуальный баланс и прогресс медиа (#132)\nдобавлен визуальный баланс gram, скорость передачи медиа, прогресс обработки видео и сохранение музыки в профиль из меню сообщения.\nисправлены отступы premium-стикеров, аватарки упоминаний, подпись приветствия, панель тегов избранного и расположение плашек профиля. обновлены ссылка в readme и runner сборки.",
-      "downloadURL": "https://raw.githubusercontent.com/kittenello/Donutgram/ipa/Donutgram-37006.ipa",
-      "size": 85058240
+      "version": "13.5.38441",
+      "versionDate": "2026-12-07T16:27:42Z",
+      "versionDescription": "Telegram 13.5 (#134)",
+      "downloadURL": "https://raw.githubusercontent.com/kittenello/Donutgram/ipa/Donutgram-38441.ipa",
+      "size": 92849242
     }
   ],
   "news": []
