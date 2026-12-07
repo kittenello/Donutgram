@@ -42,7 +42,7 @@ final class Transaction {
     func getPeerReadStates(_ id: PeerId) -> [(Int32, PeerReadState)]? {
         states[id].map { [(Namespaces.Message.Cloud, $0)] }
     }
-    func getPeerReadStateSynchronizationOperation(_ id: PeerId) -> PeerReadStateSynchronizationOperation? { operations[id] }
+    func getIncomingReadStateSynchronizationOperation(_ id: PeerId) -> PeerReadStateSynchronizationOperation? { operations[id] }
     func getTopPeerMessageIndex(peerId: PeerId, namespace: Int32) -> MessageIndex? {
         tops[peerId].map { MessageIndex(id: MessageId(peerId: peerId, namespace: namespace, id: $0)) }
     }

@@ -24,6 +24,7 @@ struct DGMenuOption {
     let key: String
     let title: String
     let isSelected: Bool
+    var separatorBefore = false
 }
 
 final class DGListArguments {
@@ -337,8 +338,8 @@ func dgController(context: AccountContext, page: DGSettingsPage, title: String, 
         }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let languageCode = presentationData.strings.primaryComponent.languageCode
-        let items: [ContextMenuItem] = options.map { option -> ContextMenuItem in
-            return .action(ContextMenuActionItem(text: dgLocalized(option.title, languageCode: languageCode), icon: { theme in
+        let items: [ContextMenuItem] = options.flatMap { option -> [ContextMenuItem] in
+            let item = ContextMenuItem.action(ContextMenuActionItem(text: dgLocalized(option.title, languageCode: languageCode), icon: { theme in
                 if option.isSelected {
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor)
                 } else {
@@ -349,6 +350,7 @@ func dgController(context: AccountContext, page: DGSettingsPage, title: String, 
                 select(option.key)
                 refresh()
             }))
+            return option.separatorBefore ? [.separator, item] : [item]
         }
         let contextController = makeContextController(presentationData: presentationData, source: .reference(DGMenuReferenceContentSource(sourceView: sourceNode.labelNode.view)), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
         sourceNode.updateHasContextMenu(hasContextMenu: true)

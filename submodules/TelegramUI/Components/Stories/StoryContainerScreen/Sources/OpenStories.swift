@@ -19,18 +19,19 @@ public extension StoryContainerScreen {
     // receipts.
     internal static func makeDonutgramStoryGhostAlert(context: AccountContext, answered: @escaping () -> Void) -> AlertController {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let languageCode = presentationData.strings.primaryComponent.languageCode
         // The buttons stay tappable while the alert fades out. Only the first
         // tap counts, or an opener would push a second viewer.
         var didAnswer = false
-        return standardTextAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: "Режим призрака", text: "Вы хотите включить Режим призрака перед просмотром истории?", actions: [
-            TextAlertAction(type: .defaultAction, title: "Нет", action: {
+        return standardTextAlertController(theme: AlertControllerTheme(presentationData: presentationData), title: dgLocalized("Режим призрака", languageCode: languageCode), text: dgLocalized("Вы хотите включить Режим призрака перед просмотром истории?", languageCode: languageCode), actions: [
+            TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_No, action: {
                 if didAnswer {
                     return
                 }
                 didAnswer = true
                 answered()
             }),
-            TextAlertAction(type: .genericAction, title: "Да", action: {
+            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Yes, action: {
                 if didAnswer {
                     return
                 }

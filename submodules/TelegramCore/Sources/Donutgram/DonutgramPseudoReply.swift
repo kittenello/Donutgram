@@ -13,7 +13,7 @@ import Postbox
 /// the recipient would get neither the reply nor the quote. A poll qualifies: its
 /// description is the message text.
 func donutgramCanSendAsPseudoReply(attributes: [MessageAttribute], media: [Media]) -> Bool {
-    if attributes.contains(where: { $0 is OutgoingChatContextResultMessageAttribute }) {
+    if attributes.contains(where: { $0 is OutgoingChatContextResultMessageAttribute || $0 is RichTextMessageAttribute }) {
         return false
     }
     for item in media {

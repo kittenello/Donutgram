@@ -65,7 +65,6 @@ final class Header {
         let subtitleMinScale: CGFloat = 0.8
         let titleOffset: CGFloat = 0.0
         let apparentTitleLockOffset: CGFloat = 0.0
-        let subtitleOffset: CGFloat = 0.0
         let panelSubtitleOffset: CGFloat = 0.0
         let subtitleAlpha: CGFloat = 1.0
         let subtitleBadgeSize: CGSize? = CGSize(width: 20.0, height: 20.0)

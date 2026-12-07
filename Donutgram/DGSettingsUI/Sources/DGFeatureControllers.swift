@@ -225,7 +225,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(22, 2, "hideTabBar", "Скрыть панель вкладок", s.hideTabBar, true),
             .toggle(23, 2, "contacts", "Вкладка «Контакты»", s.showContactsTab, true),
             .toggle(24, 2, "calls", "Вкладка «Звонки»", s.showCallsTab, true),
-            .toggle(25, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
+            .toggle(25, 2, "hideNewsTab", "Скрыть ленту новостей", s.hideNewsTab, true),
+            .toggle(26, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
         ]
         return result
     }, restartRequiredKeys: ["hideStories"], toggle: { key, value in
@@ -244,6 +245,7 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         case "onlineIndicator": s.showOnlineIndicator = value
         case "avatarGlow": s.avatarGlow = value
         case "hideTabBar": s.hideTabBar = value
+        case "hideNewsTab": s.hideNewsTab = value
         case "contacts": s.showContactsTab = value
         case "calls": s.showCallsTab = value
         case "wideTabBar": s.wideTabBar = value
@@ -379,15 +381,28 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
     }, select: { key in
         if let value = dgMenuChoice(key, of: "channelBottomButton").flatMap({ Int($0) }), let button = DGSimpleSettings.ChannelBottomButton(rawValue: value) {
             s.channelBottomButton = button
+        } else if let value = dgMenuChoice(key, of: "channelJoinAction").flatMap({ Int($0) }), let action = DGSimpleSettings.ChannelJoinAction(rawValue: value) {
+            s.channelJoinAction = action
         }
     }, menu: { key in
         guard key == "channelBottomButton" else {
             return []
         }
-        return DGSimpleSettings.ChannelBottomButton.allCases.map { button in
+        let memberOptions = DGSimpleSettings.ChannelBottomButton.allCases.map { button in
             DGMenuOption(key: "channelBottomButton:\(button.rawValue)", title: dgChannelBottomButtonTitle(button), isSelected: s.channelBottomButton == button)
         }
+        let joinOptions = DGSimpleSettings.ChannelJoinAction.allCases.map { action in
+            DGMenuOption(key: "channelJoinAction:\(action.rawValue)", title: dgChannelJoinActionTitle(action), isSelected: s.channelJoinAction == action, separatorBefore: action == .addToNews)
+        }
+        return memberOptions + joinOptions
     })
+}
+
+private func dgChannelJoinActionTitle(_ action: DGSimpleSettings.ChannelJoinAction) -> String {
+    switch action {
+    case .addToNews: return "Добавить в новости"
+    case .subscribe: return "Подписаться"
+    }
 }
 
 private func dgChannelBottomButtonTitle(_ value: DGSimpleSettings.ChannelBottomButton) -> String {
@@ -736,14 +751,6 @@ private func dgTranscriptionBackendTitle(_ backend: DGSimpleSettings.Transcripti
     case .auto: return "Авто"
     case .telegram: return "Telegram"
     case .apple: return "Apple"
-    }
-}
-
-private func dgTranscriptionBackendInfo(_ backend: DGSimpleSettings.TranscriptionBackend) -> String {
-    switch backend {
-    case .auto: return "Telegram, пока он может расшифровать сообщение сам — с Premium или бесплатными попытками. Иначе Apple: на устройстве или на серверах Apple."
-    case .telegram: return "Telegram использует облачный сервис распознавания."
-    case .apple: return "Apple распознаёт речь на устройстве, а если язык не поддерживается — на серверах Apple."
     }
 }
 
