@@ -378,7 +378,17 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
             }
         } else {
             if setToValue == nil || setToValue! {
+                let wasWaitingToSendRead: Bool
+                if case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId) {
+                    wasWaitingToSendRead = true
+                } else {
+                    wasWaitingToSendRead = false
+                }
                 transaction.applyMarkUnread(peerId: peerId, namespace: principalNamespace, value: true, interactive: true)
+                // Marking unread does not authorize an earlier automatic receipt.
+                if !wasWaitingToSendRead, let state = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == principalNamespace })?.1 {
+                    donutgramAuthorizePeerRead(transaction: transaction, peerId: peerId, through: syncCoreReadMark(state))
+                }
             }
         }
     }
@@ -395,6 +405,9 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
 func _internal_readPeerHistoryToTopInteractively(transaction: Transaction, peer: Peer, principalNamespace: MessageId.Namespace) {
     guard let topIndex = transaction.getTopPeerMessageIndex(peerId: peer.id) else {
         transaction.applyMarkUnread(peerId: peer.id, namespace: principalNamespace, value: false, interactive: true)
+        if let state = transaction.getPeerReadStates(peer.id)?.first(where: { $0.0 == principalNamespace })?.1 {
+            donutgramAuthorizePeerRead(transaction: transaction, peerId: peer.id, through: syncCoreReadMark(state))
+        }
         return
     }
     var readIndex = topIndex
@@ -413,6 +426,7 @@ func _internal_readPeerHistoryToTopInteractively(transaction: Transaction, peer:
         }
     }
     let _ = transaction.applyInteractiveReadMaxIndex(readIndex)
+    donutgramAuthorizePeerRead(transaction: transaction, peerId: peer.id, through: donutgramPeerReadMark(readIndex))
 }
 
 public func clearPeerUnseenPersonalMessagesInteractively(account: Account, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {

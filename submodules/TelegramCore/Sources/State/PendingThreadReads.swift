@@ -3,7 +3,6 @@ import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
-import DGSimpleSettings
 
 // M6's decision 0, R-6: a read of a forum topic, a comment thread or a monoforum's saved dialog (`messages.readDiscussion`,
 // `messages.readSavedHistory`) was sent once and forgotten, so a failure lost it. It is now kept, across launches, in
@@ -133,16 +132,7 @@ func threadReadRespectingGhostMode<Value>(_ request: Signal<Value, NoError>, isE
     if isExplicit {
         return request
     }
-    return Signal<Bool, NoError> { subscriber in
-        let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil) { _ in
-            subscriber.putNext(donutgramGhostModeBlocksContentReads())
-        }
-        subscriber.putNext(donutgramGhostModeBlocksContentReads())
-        return ActionDisposable {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-    |> distinctUntilChanged
+    return donutgramGhostReadBlocking()
     |> mapToSignal { isBlocked in
         return isBlocked ? .single(suppressed) : request
     }

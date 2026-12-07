@@ -199,12 +199,13 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPee
                 sent = read
             }
         }
-        return syncCoreReadStateAnswer(sent
+        let answer = syncCoreReadStateAnswer(sent
         |> map { _ -> SyncCoreReadStateAnswer in
             // Donutgram: reading a chat shows the reader online on the server.
             donutgramRequestGhostOfflineAfterAction(accountPeerId: accountPeerId)
             return .pushed(content: pushed)
         })
+        return donutgramPeerReadRespectingGhostMode(answer, postbox: postbox, peerId: peerId, readState: readState)
     }
 }
 
@@ -462,6 +463,7 @@ extension AccountStateManager.Impl {
                 if let current = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1, !pushedReadStateCoversLocalMark(local: current, pushed: pushed) {
                     return superseded("the local read state is not the one pushed (\(current) over \(pushed))")
                 }
+                donutgramClearPeerReadAuthorization(transaction: transaction, peerId: peerId, through: syncCoreReadMark(pushed))
                 // A push queued to sync after it (`thenSync`: a writer that kept the local mark over an answer it could not
                 // vouch for, the account reset among them) is validated once the server has it, as the old path's
                 // synchronizer does (`pushPeerReadState`, then `validatePeerReadState`): the validation goes back to the

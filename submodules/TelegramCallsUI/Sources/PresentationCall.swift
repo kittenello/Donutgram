@@ -165,6 +165,7 @@ public final class PresentationCallImpl: PresentationCall {
     private var upgradedToConferenceCompletions = Bag<(PresentationGroupCall) -> Void>()
     
     private var isAcceptingIncomingConference: Bool = false
+    private var didRequestAnswer = false
     private var waitForConferenceCallReadyDisposable: Disposable?
     private let conferenceStatePromise = ValuePromise<PresentationCallConferenceState?>(nil)
     public private(set) var conferenceStateValue: PresentationCallConferenceState? {
@@ -1516,101 +1517,107 @@ public final class PresentationCallImpl: PresentationCall {
     }
         
     func answerFromCallKit() -> Signal<Bool, NoError> {
-        self.answer(fromCallKitAction: true)
-        if self.incomingConferenceSource != nil {
-            return .single(true)
-        }
-        return self.callSessionManager.callState(internalId: self.internalId)
-        |> mapToSignal { session -> Signal<Bool, NoError> in
-            switch session.state {
-            case .active, .switchedToConference:
-                return .single(true)
-            case .dropping, .terminated, .requesting:
-                return .single(false)
-            case .ringing, .accepting:
-                return .complete()
+        return Signal { [weak self] subscriber in
+            guard let self, !self.isOutgoing else {
+                subscriber.putNext(false)
+                subscriber.putCompletion()
+                return EmptyDisposable
+            }
+            let cancelled = Atomic(value: false)
+            self.answer(fromCallKitAction: true, isCancelled: { cancelled.with { $0 } }, completion: { accepted in
+                subscriber.putNext(accepted)
+                subscriber.putCompletion()
+            })
+            return ActionDisposable {
+                let _ = cancelled.swap(true)
             }
         }
-        |> take(1)
+        |> runOn(Queue.mainQueue())
     }
 
-    private func answer(fromCallKitAction: Bool) {
-        if self.isMovedToConference {
+    private func answer(fromCallKitAction: Bool, isCancelled: @escaping () -> Bool = { false }, completion: @escaping (Bool) -> Void = { _ in }) {
+        guard !self.isMovedToConference else {
+            completion(false)
             return
         }
         let (presentationData, present, openSettings) = self.getDeviceAccessData()
-        
-        DeviceAccess.authorizeAccess(to: .microphone(.voiceCall), presentationData: presentationData, present: { c, a in
-            present(c, a)
-        }, openSettings: {
-            openSettings()
-        }, { [weak self] value in
-            guard let strongSelf = self else {
+
+        let finishAnswer: (Bool) -> Void = { [weak self] granted in
+            guard !isCancelled() else {
                 return
             }
-            if value {
-                if strongSelf.isVideo {
-                    DeviceAccess.authorizeAccess(to: .camera(.videoCall), presentationData: presentationData, present: { c, a in
-                        present(c, a)
-                    }, openSettings: {
-                        openSettings()
-                    }, { [weak strongSelf] value in
-                        guard let strongSelf else {
-                            return
-                        }
-                        if value {
-                            if strongSelf.incomingConferenceSource != nil {
-                                strongSelf.conferenceStateValue = .preparing
-                                strongSelf.isAcceptingIncomingConference = true
-                                strongSelf.sessionStateDisposable?.dispose()
-                                strongSelf.updateSessionState(sessionState: CallSession(
-                                    id: strongSelf.internalId,
-                                    stableId: strongSelf.conferenceStableId,
-                                    isOutgoing: false,
-                                    type: strongSelf.isVideo ? .video : .audio,
-                                    state: .ringing,
-                                    isVideoPossible: true
-                                ),
-                                callContextState: nil, reception: nil, audioSessionControl: strongSelf.audioSessionControl)
-                            } else {
-                                strongSelf.callSessionManager.accept(internalId: strongSelf.internalId)
-                            }
-                            
-                            if !fromCallKitAction {
-                                strongSelf.callKitIntegration?.answerCall(uuid: strongSelf.internalId)
-                            }
-                        } else {
-                            let _ = strongSelf.hangUp().start()
-                        }
-                    })
-                } else {
-                    if strongSelf.incomingConferenceSource != nil {
-                        strongSelf.conferenceStateValue = .preparing
-                        strongSelf.isAcceptingIncomingConference = true
-                        strongSelf.sessionStateDisposable?.dispose()
-                        strongSelf.updateSessionState(sessionState: CallSession(
-                            id: strongSelf.internalId,
-                            stableId: strongSelf.conferenceStableId,
-                            isOutgoing: false,
-                            type: .audio,
-                            state: .ringing,
-                            isVideoPossible: true
-                        ),
-                        callContextState: nil, reception: nil, audioSessionControl: strongSelf.audioSessionControl)
-                    } else {
-                        strongSelf.callSessionManager.accept(internalId: strongSelf.internalId)
-                    }
-                    
-                    if !fromCallKitAction {
-                        strongSelf.callKitIntegration?.answerCall(uuid: strongSelf.internalId)
-                    }
+            guard let self, !self.isMovedToConference else {
+                completion(false)
+                return
+            }
+            if fromCallKitAction {
+                switch self.sessionState?.state {
+                case .dropping?, .terminated?, .requesting?:
+                    completion(false)
+                    return
+                case .accepting?, .active?, .switchedToConference?:
+                    completion(true)
+                    return
+                case .ringing?, nil:
+                    break
                 }
+            }
+            if self.didRequestAnswer {
+                completion(true)
+                return
+            }
+            guard granted else {
+                completion(false)
+                let _ = self.hangUp().start()
+                return
+            }
+
+            self.didRequestAnswer = true
+            if self.incomingConferenceSource != nil {
+                self.conferenceStateValue = .preparing
+                self.isAcceptingIncomingConference = true
+                self.sessionStateDisposable?.dispose()
+                self.updateSessionState(sessionState: CallSession(
+                    id: self.internalId,
+                    stableId: self.conferenceStableId,
+                    isOutgoing: false,
+                    type: self.isVideo ? .video : .audio,
+                    state: .ringing,
+                    isVideoPossible: true
+                ), callContextState: nil, reception: nil, audioSessionControl: self.audioSessionControl)
             } else {
-                let _ = strongSelf.hangUp().start()
+                self.callSessionManager.accept(internalId: self.internalId)
+            }
+
+            if fromCallKitAction {
+                // Acknowledge local acceptance. The remote confirmation and media
+                // setup continue after CallKit has accepted the action.
+                completion(true)
+            } else {
+                self.callKitIntegration?.answerCall(uuid: self.internalId)
+            }
+        }
+
+        DeviceAccess.authorizeAccess(to: .microphone(.voiceCall), presentationData: presentationData, present: { c, a in
+            if !isCancelled() {
+                present(c, a)
+            }
+        }, openSettings: openSettings, { [weak self] granted in
+            guard !isCancelled() else {
+                return
+            }
+            if granted && self?.isVideo == true {
+                DeviceAccess.authorizeAccess(to: .camera(.videoCall), presentationData: presentationData, present: { c, a in
+                    if !isCancelled() {
+                        present(c, a)
+                    }
+                }, openSettings: openSettings, finishAnswer)
+            } else {
+                finishAnswer(granted)
             }
         })
     }
-    
+
     public func hangUp() -> Signal<Bool, NoError> {
         if self.isMovedToConference {
             return .single(true)

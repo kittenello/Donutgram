@@ -389,6 +389,35 @@ final class ReadStateFixesTests: StateSyncTestCase {
         run(settings)
     }
 
+    func testEnablingGhostModeCancelsAnAutomaticPeerReadAndStillAllowsMarkAsRead() {
+        self.withGhostModeSettings { settings in
+            settings.ghostModeEnabled = false
+            self.launchWithChat(incoming: [1, 2])
+            self.readLocally(2)
+            self.server.on("messages.readHistory", .hold)
+            self.server.on("messages.readHistory", self.readHistoryAnswer())
+
+            let pushes = managedSynchronizePeerReadStates(network: self.network, postbox: self.fixture.postbox, stateManager: self.stateManager).start()
+            defer { pushes.dispose() }
+            self.fixture.eventually { self.server.heldNames.contains("messages.readHistory") }
+
+            settings.ghostModeEnabled = true
+            self.fixture.eventually { !self.server.heldNames.contains("messages.readHistory") }
+            XCTAssertEqual(self.count("messages.readHistory"), 1)
+            XCTAssertNotNil(self.slot(self.user))
+
+            self.fixture.transaction { transaction -> Void in
+                guard let peer = transaction.getPeer(self.user) else {
+                    XCTFail("no stored peer")
+                    return
+                }
+                _internal_readPeerHistoryToTopInteractively(transaction: transaction, peer: peer, principalNamespace: Namespaces.Message.Cloud)
+            }
+            self.fixture.eventually { self.slot(self.user) == nil }
+            XCTAssertEqual(self.count("messages.readHistory"), 2)
+        }
+    }
+
     func testEnablingGhostModeDropsAnAutomaticThreadReadInFlight() {
         self.withGhostModeSettings { settings in
             settings.ghostModeEnabled = false

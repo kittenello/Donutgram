@@ -2881,3 +2881,8 @@ pin bases. `DonutgramHistoryPreservationTests` pins the confirmation paths.
 
 the legacy thread-read sender drops an automatic queued receipt when ghost mode starts hiding reads. it cancels the
 pending request and checks the setting again before each retry. explicit receipts still use the normal retry policy.
+
+Both peer-read senders cancel their automatic request and its retries while Ghost hides receipts. A read queued
+before Ghost stays in Postbox until receipts are allowed again. Marking a chat read or using Ghost's read-on-send
+setting records the maximum read mark the user authorized. That operation can run during Ghost without authorizing
+a higher automatic mark. Reads made locally by Ghost still use the existing local read state.

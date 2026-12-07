@@ -434,7 +434,8 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             |> map { _ -> (MessageId.Namespace, PeerReadState) in }
         }
         if let (namespace, readState) = result.namespaceAndReadState {
-            return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)
+            let request = pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)
+            return donutgramPeerReadRespectingGhostMode(request, postbox: postbox, peerId: peerId, readState: readState)
             |> map { updatedReadState -> (MessageId.Namespace, PeerReadState) in
                 // Donutgram: reading a chat shows the reader online on the server.
                 DGSimpleSettings.shared.requestGhostOffline(accountPeerId: stateManager.accountPeerId.toInt64())
@@ -464,6 +465,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                     // messages keeps the count) is pushed again (R-1).
                     if currentReadState.count == namespaceAndReadState.1.count && pushedReadStateCoversLocalMark(local: currentReadState, pushed: namespaceAndReadState.1) {
                         transaction.confirmSynchronizedIncomingReadState(peerId)
+                        donutgramClearPeerReadAuthorization(transaction: transaction, peerId: peerId, through: syncCoreReadMark(namespaceAndReadState.1))
                         return nil
                     }
                 }

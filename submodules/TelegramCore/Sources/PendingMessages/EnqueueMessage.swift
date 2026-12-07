@@ -1067,6 +1067,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
             // A chat read only on this device has to send that read now as well.
             donutgramGhostLocalReadWillReadOnServer(transaction: transaction, accountPeerId: account.peerId, peerId: peerId)
             let _ = transaction.applyInteractiveReadMaxIndex(index)
+            donutgramAuthorizePeerRead(transaction: transaction, peerId: peerId, through: donutgramPeerReadMark(index))
         }
     }
     /**
