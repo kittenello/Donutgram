@@ -4,7 +4,8 @@ import DGSimpleSettings
 import SwiftSignalKit
 
 private struct DonutgramExplicitPeerRead: Codable {
-    let mark: UInt64
+    // Postbox's Codable encoder supports signed integer fields.
+    let mark: Int64
 }
 
 private func donutgramExplicitPeerReadKey(_ peerId: PeerId) -> ValueBoxKey {
@@ -20,16 +21,17 @@ func donutgramAuthorizePeerRead(transaction: Transaction, peerId: PeerId, throug
     guard case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId) else {
         return
     }
+    let storedMark = Int64(clamping: mark)
     let key = donutgramExplicitPeerReadKey(peerId)
-    if let current = transaction.getPreferencesEntry(key: key)?.get(DonutgramExplicitPeerRead.self), current.mark >= mark {
+    if let current = transaction.getPreferencesEntry(key: key)?.get(DonutgramExplicitPeerRead.self), current.mark >= storedMark {
         return
     }
-    transaction.setPreferencesEntry(key: key, value: PreferencesEntry(DonutgramExplicitPeerRead(mark: mark)))
+    transaction.setPreferencesEntry(key: key, value: PreferencesEntry(DonutgramExplicitPeerRead(mark: storedMark)))
 }
 
 func donutgramClearPeerReadAuthorization(transaction: Transaction, peerId: PeerId, through mark: UInt64) {
     let key = donutgramExplicitPeerReadKey(peerId)
-    if let current = transaction.getPreferencesEntry(key: key)?.get(DonutgramExplicitPeerRead.self), current.mark <= mark {
+    if let current = transaction.getPreferencesEntry(key: key)?.get(DonutgramExplicitPeerRead.self), current.mark <= Int64(clamping: mark) {
         transaction.setPreferencesEntry(key: key, value: nil)
     }
 }
@@ -55,7 +57,7 @@ func donutgramGhostReadBlocking() -> Signal<Bool, NoError> {
 /// The unsent pre-Ghost read stays queued and can sync when receipts are permitted again.
 func donutgramPeerReadRespectingGhostMode<Value, Failure>(_ request: Signal<Value, Failure>, postbox: Postbox, peerId: PeerId, readState: PeerReadState) -> Signal<Value, Failure> {
     let key = donutgramExplicitPeerReadKey(peerId)
-    let mark = syncCoreReadMark(readState)
+    let mark = Int64(clamping: syncCoreReadMark(readState))
     let isAuthorized = postbox.preferencesView(keys: [key])
     |> map { view -> Bool in
         return view.values[key]?.get(DonutgramExplicitPeerRead.self).map { $0.mark >= mark } ?? false
