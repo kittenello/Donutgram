@@ -41,6 +41,7 @@ func dgGhostSettingsController(context: AccountContext, focusKey: String? = nil)
             .header(20, 2, "ПОВЕДЕНИЕ"),
             .toggle(21, 2, "readOnAction", "Читать чат при отправке", isOn && s.ghostReadOnAction, isOn),
             .toggle(22, 2, "scheduled", "Отправлять как отложенные", isOn && s.ghostUseScheduledMessages, isOn),
+            .toggle(23, 2, "confirmOnlineActions", "Спрашивать перед раскрытием онлайна", isOn && s.ghostConfirmOnlineActions, isOn),
             .header(30, 3, "ДРУГОЕ"),
             .menu(31, 3, "silent", "Отправлять без звука", silent),
             .toggle(32, 3, "stories", "Предлагать призрака для историй", s.ghostSuggestForStories, true),
@@ -58,6 +59,7 @@ func dgGhostSettingsController(context: AccountContext, focusKey: String? = nil)
         case "offline": s.ghostAutomaticOffline = value
         case "readOnAction": s.ghostReadOnAction = value
         case "scheduled": s.ghostUseScheduledMessages = value
+        case "confirmOnlineActions": s.ghostConfirmOnlineActions = value
         case "stories": s.ghostSuggestForStories = value
         default: break
         }
@@ -99,7 +101,11 @@ private func dgPresentReadAllLocally(context: AccountContext, controller: ViewCo
 private func dgPresentReadAllOnServer(context: AccountContext, controller: ViewController) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let languageCode = presentationData.strings.primaryComponent.languageCode
-    controller.present(textAlertController(context: context, title: dgLocalized("Прочитать все чаты на сервере?", languageCode: languageCode), text: dgLocalized("Отправители во всех чатах, включая архив, увидят, что их сообщения прочитаны. Отменить это нельзя.", languageCode: languageCode), actions: [
+    var text = dgLocalized("Отправители во всех чатах, включая архив, увидят, что их сообщения прочитаны. Отменить это нельзя.", languageCode: languageCode)
+    if let disclosure = donutgramGhostOnlineDisclosure(languageCode: languageCode) {
+        text += "\n\n" + disclosure
+    }
+    controller.present(textAlertController(context: context, title: dgLocalized("Прочитать все чаты на сервере?", languageCode: languageCode), text: text, actions: [
         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
         TextAlertAction(type: .destructiveAction, title: dgLocalized("Прочитать все", languageCode: languageCode), action: { [weak controller] in
             let progress = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
@@ -507,8 +513,10 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
             .header(30, 3, "ЗНАЧКИ У ИМЁН"),
             .toggle(31, 3, "premiumStatuses", "Скрыть премиум-статусы", s.hidePremiumStatuses, true),
             .toggle(32, 3, "hideVerification", "Скрыть верификацию", s.hideVerification, true),
-            .header(40, 4, "МУЗЫКА И БАЛАНС"),
-            .toggle(41, 4, "compactProfileMusicAndBalance", "Компактные музыка и баланс", s.compactProfileMusicAndBalance, true),
+            .header(40, 4, "АНИМАЦИЯ АВАТАРКИ"),
+            .toggle(41, 4, "animateColoredProfileAvatar", "Анимация в профиле с цветом", s.animateColoredProfileAvatar, true),
+            .toggle(42, 4, "animatePlainProfileAvatar", "Анимация в профиле без цвета", s.animatePlainProfileAvatar, true),
+            .info(43, 4, "В Профиле v2 при прокрутке аватарка уходит в верхнюю часть экрана."),
         ])
         return result
     }, restartRequiredKeys: ["premiumStatuses", "hideVerification"], toggle: { key, value in
@@ -521,7 +529,8 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
         case "relativeOnlineTime": s.relativeOnlineTime = value
         case "approximateLastSeen": s.approximateLastSeen = value
         case "hidePhoneNumber": s.hidePhoneNumber = value
-        case "compactProfileMusicAndBalance": s.compactProfileMusicAndBalance = value
+        case "animateColoredProfileAvatar": s.animateColoredProfileAvatar = value
+        case "animatePlainProfileAvatar": s.animatePlainProfileAvatar = value
         case "premiumStatuses": s.hidePremiumStatuses = value
         case "hideVerification": s.hideVerification = value
         default: break

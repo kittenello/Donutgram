@@ -19,12 +19,16 @@ public func donutgramGhostHidesReadReceipts() -> Bool {
 /// Calls `proceed` right away outside ghost mode, otherwise after the user agrees.
 public func donutgramConfirmReadInGhostMode(context: AccountContext, present: @escaping (ViewController) -> Void, proceed: @escaping () -> Void, cancel: @escaping () -> Void = {}) {
     guard donutgramGhostHidesReadReceipts() else {
-        proceed()
+        donutgramConfirmGhostOnlineAction(context: context, present: present, proceed: proceed, cancel: cancel)
         return
     }
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let languageCode = presentationData.strings.primaryComponent.languageCode
-    present(textAlertController(context: context, title: dgLocalized("Режим призрака", languageCode: languageCode), text: dgLocalized("Отправители увидят, что сообщения прочитаны.", languageCode: languageCode), actions: [
+    var text = dgLocalized("Отправители увидят, что сообщения прочитаны.", languageCode: languageCode)
+    if let disclosure = donutgramGhostOnlineDisclosure(languageCode: languageCode) {
+        text += "\n\n" + disclosure
+    }
+    present(textAlertController(context: context, title: dgLocalized("Режим призрака", languageCode: languageCode), text: text, actions: [
         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: cancel),
         TextAlertAction(type: .defaultAction, title: dgLocalized("Прочитать", languageCode: languageCode), action: proceed)
     ], dismissOnOutsideTap: false))
@@ -33,7 +37,7 @@ public func donutgramConfirmReadInGhostMode(context: AccountContext, present: @e
 /// The same for a «Прочитано»/«Непрочитано» toggle: it asks only when the toggle
 /// reads, that is when the chat (or the topic, with `threadId`) is unread.
 public func donutgramConfirmToggleUnreadInGhostMode(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, present: @escaping (ViewController) -> Void, proceed: @escaping () -> Void, cancel: @escaping () -> Void = {}) {
-    guard donutgramGhostHidesReadReceipts() else {
+    guard donutgramGhostHidesReadReceipts() || DGSimpleSettings.shared.shouldConfirmGhostOnlineAction else {
         proceed()
         return
     }

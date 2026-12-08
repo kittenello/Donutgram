@@ -39,6 +39,7 @@ struct ProfilePageHeaderInput {
     var statusBarHeight: CGFloat
     /// The page reaches the screen's top (not in a modal): the island's suck-in and the photo's cutout.
     var reachesScreenTop: Bool
+    var usesDonutgramAvatarAnimationSettings = false
     /// The peer the header shows (a Saved sub-chat's saved peer, else the page's).
     var headerPeer: EnginePeer?
 }
@@ -184,7 +185,14 @@ extension ProfilePageCore {
         // The cutout of the phone itself (`DeviceMetrics.cutout`: under Display Zoom the profile matched by size can be
         // another model's), with a notch's corners for the black's outline.
         let cutout = page.deviceMetrics.cutout
-        let island = profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth)
+        let hasProfileColor: Bool
+        if case .colorful = snapshot.look {
+            hasProfileColor = true
+        } else {
+            hasProfileColor = false
+        }
+        let animatesAvatar = !page.usesDonutgramAvatarAnimationSettings || DGSimpleSettings.shared.animatesProfileAvatar(hasProfileColor: hasProfileColor)
+        let island = animatesAvatar ? profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth) : nil
         let restGeometry = ProfileCollapseInput(
             scroll: 0.0,
             rowCenterY: rowCenterY,

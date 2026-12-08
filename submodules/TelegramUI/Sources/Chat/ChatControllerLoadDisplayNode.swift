@@ -2278,25 +2278,34 @@ extension ChatControllerImpl {
                 
                 let _ = (strongSelf.context.account.postbox.messageAtId(editMessage.messageId)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] currentMessage in
-                    if let strongSelf = self {
-                        if let currentMessage = currentMessage {
-                            let currentEntities = currentMessage.textEntitiesAttribute?.entities ?? []
-                            let currentWebpagePreviewAttribute = currentMessage.webpagePreviewAttribute ?? WebpagePreviewMessageAttribute(leadingPreview: false, forceLargeMedia: nil, isManuallyAdded: true, isSafe: false)
-                            let currentRichText = currentMessage.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
-
-                            do {
-                                if currentMessage.text != text.string || currentEntities != entities || currentRichText != nil || richText != nil || updatingMedia || webpagePreviewAttribute != currentWebpagePreviewAttribute || disableUrlPreview {
-                                    strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
-                                }
-                            }
-                        }
-                        
-                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    let finishEditing: () -> Void = { [weak strongSelf] in
+                        strongSelf?.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
                             var state = state
-                            state = state.updatedInterfaceState({ $0.withUpdatedEditMessage(nil) })
+                            state = state.updatedInterfaceState { $0.withUpdatedEditMessage(nil) }
                             state = state.updatedEditMessageState(nil)
                             return state
                         })
+                    }
+                    guard let currentMessage else {
+                        finishEditing()
+                        return
+                    }
+                    let currentEntities = currentMessage.textEntitiesAttribute?.entities ?? []
+                    let currentWebpagePreviewAttribute = currentMessage.webpagePreviewAttribute ?? WebpagePreviewMessageAttribute(leadingPreview: false, forceLargeMedia: nil, isManuallyAdded: true, isSafe: false)
+                    let currentRichText = currentMessage.attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute
+                    guard currentMessage.text != text.string || currentEntities != entities || currentRichText != nil || richText != nil || updatingMedia || webpagePreviewAttribute != currentWebpagePreviewAttribute || disableUrlPreview else {
+                        finishEditing()
+                        return
+                    }
+                    strongSelf.donutgramConfirmOnlineAction { [weak strongSelf] in
+                        guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage?.messageId == editMessage.messageId else {
+                            return
+                        }
+                        strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
+                        finishEditing()
                     }
                 })
             })
@@ -3718,52 +3727,57 @@ extension ChatControllerImpl {
                 return
             }
             
-            var signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: [])
-            let disposables: DisposableDict<EngineMessage.Id>
-            if let current = strongSelf.selectMessagePollOptionDisposables {
-                disposables = current
-            } else {
-                disposables = DisposableDict()
-                strongSelf.selectMessagePollOptionDisposables = disposables
-            }
-            
-            var cancelImpl: (() -> Void)?
-            let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
-            let progressSignal = Signal<Never, NoError> { subscriber in
-                let controller = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: {
-                    cancelImpl?()
-                }))
-                //strongSelf.present(controller, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-                return ActionDisposable { [weak controller] in
-                    Queue.mainQueue().async() {
-                        controller?.dismiss()
-                    }
-                }
-            }
-            |> runOn(Queue.mainQueue())
-            |> delay(0.3, queue: Queue.mainQueue())
-            let progressDisposable = progressSignal.startStrict()
-            
-            signal = signal
-            |> afterDisposed {
-                Queue.mainQueue().async {
-                    progressDisposable.dispose()
-                }
-            }
-            cancelImpl = {
-                disposables.set(nil, forKey: id)
-            }
-            
-            disposables.set((signal
-            |> deliverOnMainQueue).startStrict(completed: { [weak self] in
-                guard let self else {
+            strongSelf.donutgramConfirmOnlineAction { [weak self] in
+                guard let strongSelf = self else {
                     return
                 }
-                if self.selectPollOptionFeedback == nil {
-                    self.selectPollOptionFeedback = HapticFeedback()
+                var signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: [])
+                let disposables: DisposableDict<EngineMessage.Id>
+                if let current = strongSelf.selectMessagePollOptionDisposables {
+                    disposables = current
+                } else {
+                    disposables = DisposableDict()
+                    strongSelf.selectMessagePollOptionDisposables = disposables
                 }
-                self.selectPollOptionFeedback?.success()
-            }), forKey: id)
+            
+                var cancelImpl: (() -> Void)?
+                let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+                let progressSignal = Signal<Never, NoError> { subscriber in
+                    let controller = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: {
+                        cancelImpl?()
+                    }))
+                    //strongSelf.present(controller, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+                    return ActionDisposable { [weak controller] in
+                        Queue.mainQueue().async() {
+                            controller?.dismiss()
+                        }
+                    }
+                }
+                |> runOn(Queue.mainQueue())
+                |> delay(0.3, queue: Queue.mainQueue())
+                let progressDisposable = progressSignal.startStrict()
+            
+                signal = signal
+                |> afterDisposed {
+                    Queue.mainQueue().async {
+                        progressDisposable.dispose()
+                    }
+                }
+                cancelImpl = {
+                    disposables.set(nil, forKey: id)
+                }
+
+                disposables.set((signal
+                |> deliverOnMainQueue).startStrict(completed: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    if self.selectPollOptionFeedback == nil {
+                        self.selectPollOptionFeedback = HapticFeedback()
+                    }
+                    self.selectPollOptionFeedback?.success()
+                }), forKey: id)
+            }
         }, requestStopPollInMessage: { [weak self] id in
             guard let strongSelf = self, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage() else {
                 return

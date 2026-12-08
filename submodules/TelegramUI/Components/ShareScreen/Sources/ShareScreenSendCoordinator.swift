@@ -5,6 +5,7 @@ import TelegramCore
 import SwiftSignalKit
 import AccountContext
 import TelegramPresentationData
+import PresentationDataUtils
 import TelegramStringFormatting
 import TextFormat
 import ChatMessagePaymentAlertController
@@ -165,6 +166,17 @@ final class ShareScreenSendCoordinator {
         // Return types new lines in the caption, so leading and trailing ones are trimmed as the chat composer does.
         let caption = trimChatInputText(caption)
         guard !self.isSending, !peers.isEmpty, Self.messageCount(subject: self.subject, caption: caption) > 0 else { return }
+        if let present = self.present {
+            donutgramConfirmGhostOnlineAction(context: self.context, present: present, proceed: { [weak self] in
+                self?.performSend(peers: peers, topics: topics, caption: caption, silently: silently, hidesSenderNames: hidesSenderNames)
+            })
+        } else {
+            self.performSend(peers: peers, topics: topics, caption: caption, silently: silently, hidesSenderNames: hidesSenderNames)
+        }
+    }
+
+    private func performSend(peers: [EnginePeer], topics: [EnginePeer.Id: Int64], caption: NSAttributedString, silently: Bool, hidesSenderNames: Bool) {
+        guard !self.isSending else { return }
         self.silently = silently
         self.hidesSenderNames = hidesSenderNames
         self.isSending = true

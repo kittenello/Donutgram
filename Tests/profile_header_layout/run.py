@@ -7,7 +7,6 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift"
-COMPACT_SOURCE = SOURCE.with_name("PeerInfoCompactHeaderLayout.swift")
 
 
 def main():
@@ -20,13 +19,8 @@ def main():
     layout = source[start:end]
     fixture = Path(__file__).with_name("fixtures.swift").read_text(encoding="utf-8")
     fixture = fixture.replace("        fatalError(\"production layout\")", layout)
-    fixture += "\n" + Path(__file__).with_name("compact_fixtures.swift").read_text(encoding="utf-8")
-    assert "DGSimpleSettings.shared.compactProfileMusicAndBalance && !self.isSettings && !self.isAvatarExpanded" in source
-    assert "compactHeaderLayout.frames(musicSize: compactMusic?.size, balanceSize: compactBalance?.size)" in source
-    assert "compactHeaderLayout.musicWidth(balanceWidth: compactBalance?.size.width ?? 0.0)" in source
-    assert COMPACT_SOURCE.is_file()
     if args.source_only:
-        print("profile header and compact layout integration checks passed; Swift behavior was not executed")
+        print("profile header layout integration checks passed; Swift behavior was not executed")
         return
     compiler = shutil.which("swiftc")
     if compiler is None:
@@ -36,7 +30,7 @@ def main():
         main_file = directory / "main.swift"
         executable = directory / "layout-tests"
         main_file.write_text(fixture, encoding="utf-8")
-        subprocess.run([compiler, str(main_file), str(COMPACT_SOURCE), "-o", str(executable)], check=True)
+        subprocess.run([compiler, str(main_file), "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
         subprocess.run([compiler, "-frontend", "-parse", str(SOURCE)], check=True)
 

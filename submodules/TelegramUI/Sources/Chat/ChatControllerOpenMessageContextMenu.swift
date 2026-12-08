@@ -561,17 +561,18 @@ extension ChatControllerImpl {
                             }
                         }
                         
-                        if removedReaction == nil && self.donutgramReactionNeedsConfirmation(chosenReaction) {
+                        let confirmsUnjoinedChat = removedReaction == nil && self.donutgramReactionNeedsConfirmation(chosenReaction)
+                        if confirmsUnjoinedChat || DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
                             let context = self.context
                             let apply = {
                                 let _ = updateMessageReactionsInteractively(account: context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: isLarge, storeAsRecentlyUsed: true).startStandalone()
                             }
                             if let controller {
                                 controller.dismiss(completion: { [weak self] in
-                                    self?.donutgramPresentReactionConfirmation(apply: apply)
+                                    self?.donutgramPresentReactionConfirmation(confirmsUnjoinedChat: confirmsUnjoinedChat, apply: apply)
                                 })
                             } else {
-                                self.donutgramPresentReactionConfirmation(apply: apply)
+                                self.donutgramPresentReactionConfirmation(confirmsUnjoinedChat: confirmsUnjoinedChat, apply: apply)
                             }
                             return
                         }

@@ -187,53 +187,58 @@ extension ChatControllerImpl {
                             return
                         }
                         
-                        guard var message else {
+                        guard let message else {
                             self.recorderFeedback?.error()
                             self.recorderFeedback = nil
                             self.videoRecorder.set(.single(nil))
                             return
                         }
                         
-                        let replyMessageSubject = self.presentationInterfaceState.interfaceState.replyMessageSubject
-                        let correlationId = Int64.random(in: 0 ..< Int64.max)
-                        message = message
-                            .withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel)
-                            .withUpdatedCorrelationId(correlationId)
-                        
-                        var shouldAnimateMessageTransition = self.chatDisplayNode.shouldAnimateMessageTransition
-                        if self.chatLocation.threadId == nil, let channel = self.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.isMonoForum, let linkedMonoforumId = channel.linkedMonoforumId, let mainChannel = self.presentationInterfaceState.renderedPeer?.peers[linkedMonoforumId] as? TelegramChannel, mainChannel.hasPermission(.manageDirect) {
-                            shouldAnimateMessageTransition = false
-                        }
-                        
-                        var usedCorrelationId = false
-                        if scheduleTime == nil, !self.donutgramDivertsSendsToGhostSchedule, shouldAnimateMessageTransition, let extractedView = videoController.extractVideoSnapshot() {
-                            usedCorrelationId = true
-                            self.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source:  .videoMessage(ChatMessageTransitionNodeImpl.Source.VideoMessage(view: extractedView)), initiated: { [weak videoController, weak self] in
-                                videoController?.hideVideoSnapshot()
-                                guard let self else {
-                                    return
-                                }
-                                self.videoRecorder.set(.single(nil))
-                            })
-                        } else {
-                            self.videoRecorder.set(.single(nil))
-                        }
-                        
-                        self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
-                            if let self {
-                                self.chatDisplayNode.collapseInput()
-                                
-                                self.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedMediaDraftState(nil).withUpdatedPostSuggestionState(nil) }
-                                })
+                        self.donutgramConfirmOnlineAction { [weak self, weak videoController] in
+                            guard let self, let videoController else {
+                                return
                             }
-                        }, usedCorrelationId ? correlationId : nil)
+                            let replyMessageSubject = self.presentationInterfaceState.interfaceState.replyMessageSubject
+                            let correlationId = Int64.random(in: 0 ..< Int64.max)
+                            let message = message
+                                .withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel)
+                                .withUpdatedCorrelationId(correlationId)
                         
-                        let messages = [message]
-                        let effectiveSilentPosting = silentPosting ?? self.presentationInterfaceState.interfaceState.silentPosting
-                        let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
+                            var shouldAnimateMessageTransition = self.chatDisplayNode.shouldAnimateMessageTransition
+                            if self.chatLocation.threadId == nil, let channel = self.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.isMonoForum, let linkedMonoforumId = channel.linkedMonoforumId, let mainChannel = self.presentationInterfaceState.renderedPeer?.peers[linkedMonoforumId] as? TelegramChannel, mainChannel.hasPermission(.manageDirect) {
+                                shouldAnimateMessageTransition = false
+                            }
                         
-                        self.sendMessages(transformedMessages)
+                            var usedCorrelationId = false
+                            if scheduleTime == nil, !self.donutgramDivertsSendsToGhostSchedule, shouldAnimateMessageTransition, let extractedView = videoController.extractVideoSnapshot() {
+                                usedCorrelationId = true
+                                self.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source:  .videoMessage(ChatMessageTransitionNodeImpl.Source.VideoMessage(view: extractedView)), initiated: { [weak videoController, weak self] in
+                                    videoController?.hideVideoSnapshot()
+                                    guard let self else {
+                                        return
+                                    }
+                                    self.videoRecorder.set(.single(nil))
+                                })
+                            } else {
+                                self.videoRecorder.set(.single(nil))
+                            }
+                        
+                            self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
+                                if let self {
+                                    self.chatDisplayNode.collapseInput()
+                                
+                                    self.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedMediaDraftState(nil).withUpdatedPostSuggestionState(nil) }
+                                    })
+                                }
+                            }, usedCorrelationId ? correlationId : nil)
+                        
+                            let messages = [message]
+                            let effectiveSilentPosting = silentPosting ?? self.presentationInterfaceState.interfaceState.silentPosting
+                            let transformedMessages = self.transformEnqueueMessages(messages, silentPosting: effectiveSilentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
+                        
+                            self.sendMessages(transformedMessages, ghostOnlineConfirmed: true)
+                        }
                     }
                 )
                 controller.onResume = { [weak self] in
@@ -282,9 +287,13 @@ extension ChatControllerImpl {
         }
         
         var sendImmediately = false
-        if let _ = self.presentationInterfaceState.sendPaidMessageStars, case .send = action {
-            updatedAction = .preview
-            sendImmediately = true
+        var previewViewOnce = false
+        if case let .send(viewOnce) = action {
+            if self.presentationInterfaceState.sendPaidMessageStars != nil || (self.audioRecorderValue != nil && DGSimpleSettings.shared.shouldConfirmGhostOnlineAction) {
+                updatedAction = .preview
+                sendImmediately = true
+                previewViewOnce = viewOnce
+            }
         }
         
         if let audioRecorderValue = self.audioRecorderValue {
@@ -358,7 +367,7 @@ extension ChatControllerImpl {
                                     strongSelf.updateDownButtonVisibility()
                                     
                                     if sendImmediately {
-                                        strongSelf.interfaceInteraction?.sendRecordedMedia(false, false)
+                                        strongSelf.interfaceInteraction?.sendRecordedMedia(false, previewViewOnce)
                                     }
                                 }
                             }
@@ -711,14 +720,20 @@ extension ChatControllerImpl {
         repeatPeriod: Int32? = nil,
         viewOnce: Bool = false,
         messageEffect: ChatSendMessageEffect? = nil,
-        postpone: Bool = false
+        postpone: Bool = false,
+        ghostOnlineConfirmed: Bool = false
     ) {
-        self.chatDisplayNode.updateRecordedMediaDeleted(false)
-        
         guard let recordedMediaPreview = self.presentationInterfaceState.interfaceState.mediaDraftState else {
             return
         }
-        
+        if case .audio = recordedMediaPreview, !ghostOnlineConfirmed, DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
+            self.donutgramConfirmOnlineAction { [weak self] in
+                self?.sendMediaRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, viewOnce: viewOnce, messageEffect: messageEffect, postpone: postpone, ghostOnlineConfirmed: true)
+            }
+            return
+        }
+        self.chatDisplayNode.updateRecordedMediaDeleted(false)
+
         switch recordedMediaPreview {
         case let .audio(audio):
             self.audioRecorder.set(.single(nil))

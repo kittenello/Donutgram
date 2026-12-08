@@ -1,6 +1,7 @@
 - hide message read receipts, story views, online status, and typing indicators.
 - enhanced power saving follows the standard battery slider and stops animation playback, effects, autoplay and background preloading while preserving the configured settings.
 - automatically go offline and optionally get a ghost mode prompt when opening a story.
+- confirm actions that may reveal online status in ghost mode.
 - optionally mark a chat as read when sending a message.
 - send silently or use scheduled delivery.
 - mark everything read locally to clear counters on this device, or mark everything read on the server, including archived chats.
@@ -48,7 +49,7 @@
 - show the avatar date and time in the photo viewer.
 - display relative last-seen times or estimate recent activity from incoming messages.
 - hide phone numbers, premium statuses, and third-party verification badges.
-- show pinned music and balance in compact pills below the profile status.
+- control the Profile v2 avatar collapse animation separately for profiles with and without a custom color.
 - customize your displayed phone number, id, rating, collectible usernames, label, verification badge, and premium status locally. these changes are visible on your client.
 - set a local gram balance separately for each account. it appears in settings, your profile, wallet cards, and the send-money screen, with wallet-card fiat values converted using the selected currency rate. clear the field to restore the regular balance.
 - add up to 500 accounts, with an add account button above the profile.
