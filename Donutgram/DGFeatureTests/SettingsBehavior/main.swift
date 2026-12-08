@@ -74,7 +74,12 @@ if mode == "write" {
     settings.ghostSendOnline = true
     settings.ghostAutomaticOffline = false
     check(!settings.shouldConfirmGhostOnlineAction, "explicitly visible presence does not need a warning")
+    settings.ghostAutomaticOffline = true
+    check(settings.shouldConfirmGhostOnlineAction, "automatic offline can still require a warning in Ghost Mode")
     settings.ghostModeEnabled = false
+    settings.ghostAutomaticOffline = true
+    check(settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "Ghost Mode must be on even with automatic offline and warnings enabled")
+    settings.ghostAutomaticOffline = false
     settings.ghostConfirmOnlineActions = false
     settings.hideEmptyReplyDrafts = true
     check(!settings.stickerUnlock && !settings.hideTrendingStickers && !settings.hideTrendingEmoji && !settings.hideAIFeatures && !settings.hidePhoneNumberInChatTitle && !settings.disableProfileMusicAutoplay, "new media preferences preserve the default behavior")

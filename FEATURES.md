@@ -1,7 +1,7 @@
 - hide message read receipts, story views, online status, and typing indicators.
 - enhanced power saving follows the standard battery slider and stops animation playback, effects, autoplay and background preloading while preserving the configured settings.
 - automatically go offline and optionally get a ghost mode prompt when opening a story.
-- confirm actions that may reveal online status in ghost mode.
+- confirm actions that may reveal online status in ghost mode, with no confirmation when scheduling a message.
 - optionally mark a chat as read when sending a message.
 - send silently or use scheduled delivery.
 - mark everything read locally to clear counters on this device, or mark everything read on the server, including archived chats.

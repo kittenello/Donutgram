@@ -9344,12 +9344,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     func shouldDivertMessagesToScheduled(targetPeer: EnginePeer? = nil, messages: [EnqueueMessage]) -> Signal<Bool, NoError> {
-        let settings = DGSimpleSettings.shared
-        // Secret chats have no scheduled messages, so ghost mode sends there at once.
-        if (targetPeer?.id ?? self.chatLocation.peerId)?.namespace == Namespaces.Peer.SecretChat {
+        guard let peerId = targetPeer?.id ?? self.chatLocation.peerId else {
             return .single(false)
         }
-        return .single(settings.ghostModeEnabled && settings.ghostUseScheduledMessages)
+        return .single(donutgramAutomaticallySchedulesMessages(to: peerId))
     }
     
     /// Donutgram: whether a send from this chat goes out as a ghost-scheduled message. Such a message reaches the chat's
@@ -9359,13 +9357,24 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         if case .scheduledMessages = self.presentationInterfaceState.subject {
             return false
         }
-        if self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat {
+        return self.chatLocation.peerId.map { donutgramAutomaticallySchedulesMessages(to: $0) } ?? false
+    }
+
+    func donutgramSendRequiresOnlineConfirmation(scheduleTime: Int32?) -> Bool {
+        guard scheduleTime == nil, DGSimpleSettings.shared.shouldConfirmGhostOnlineAction, let peerId = self.chatLocation.peerId else {
             return false
         }
-        let settings = DGSimpleSettings.shared
-        return settings.ghostModeEnabled && settings.ghostUseScheduledMessages
+        return !donutgramAutomaticallySchedulesMessages(to: peerId)
     }
-    
+
+    func donutgramConfirmSend(scheduleTime: Int32?, _ proceed: @escaping () -> Void) {
+        if self.donutgramSendRequiresOnlineConfirmation(scheduleTime: scheduleTime) {
+            self.donutgramConfirmOnlineAction(proceed)
+        } else {
+            proceed()
+        }
+    }
+
     func donutgramConfirmOnlineAction(_ proceed: @escaping () -> Void, cancel: @escaping () -> Void = {}) {
         donutgramConfirmGhostOnlineAction(context: self.context, present: { self.present($0, in: .window(.root)) }, proceed: proceed, cancel: cancel)
     }
@@ -9380,7 +9389,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             return
         }
 
-        if !ghostOnlineConfirmed && !messages.isEmpty && (commit || self.presentationInterfaceState.subject != .scheduledMessages) && DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
+        if !ghostOnlineConfirmed,
+           commit || self.presentationInterfaceState.subject != .scheduledMessages,
+           self.donutgramSendRequiresOnlineConfirmation(scheduleTime: nil),
+           messages.contains(where: { !$0.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) }) {
             self.donutgramConfirmOnlineAction({ [weak self] in
                 guard let self, self.chatLocation.peerId == peerId else {
                     return
@@ -9777,7 +9789,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             guard let self else {
                 return
             }
-            self.donutgramConfirmOnlineAction({ [weak self] in
+            self.donutgramConfirmSend(scheduleTime: scheduleTime) { [weak self] in
                 guard let self, self.chatLocation.peerId == peerId else {
                     return
                 }
@@ -9811,7 +9823,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                     }, nil)
                 }
-            })
+            }
         }
 
         if let scheduleTime {

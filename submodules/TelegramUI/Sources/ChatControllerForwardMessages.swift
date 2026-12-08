@@ -357,7 +357,16 @@ extension ChatControllerImpl {
                         guard let controller else {
                             return
                         }
-                        donutgramConfirmGhostOnlineAction(context: context, present: { controller.present($0, in: .window(.root)) }, proceed: proceed)
+                        switch mode {
+                        case .schedule, .whenOnline:
+                            proceed()
+                        case .generic, .silent:
+                            if peers.allSatisfy({ donutgramAutomaticallySchedulesMessages(to: $0.id) }) {
+                                proceed()
+                            } else {
+                                donutgramConfirmGhostOnlineAction(context: context, present: { controller.present($0, in: .window(.root)) }, proceed: proceed)
+                            }
+                        }
                     }
 
                     if totalAmount.value > 0 {
@@ -411,7 +420,7 @@ extension ChatControllerImpl {
                     strongSelf.searchResultsController = nil
                     strongController.dismiss()
                 } else if peerId == strongSelf.context.account.peerId {
-                    donutgramConfirmGhostOnlineAction(context: context, present: { strongController.present($0, in: .window(.root)) }, proceed: { [weak self, weak controller] in
+                    let save: () -> Void = { [weak self, weak controller] in
                         guard let strongSelf = self, let strongController = controller else {
                             return
                         }
@@ -482,7 +491,12 @@ extension ChatControllerImpl {
                         })
                         strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, { $0.updatedInterfaceState({ $0.withoutSelectionState() }) })
                         strongController.dismiss()
-                    })
+                    }
+                    if donutgramAutomaticallySchedulesMessages(to: peerId) {
+                        save()
+                    } else {
+                        donutgramConfirmGhostOnlineAction(context: context, present: { strongController.present($0, in: .window(.root)) }, proceed: save)
+                    }
                 } else {
                     if let navigationController = strongSelf.navigationController as? NavigationController {
                         for controller in navigationController.viewControllers {

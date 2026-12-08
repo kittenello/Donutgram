@@ -285,7 +285,7 @@ public func presentedLegacyShortcutCamera(context: AccountContext, saveCapturedM
                         }
                         |> then(.single(ShareControllerExternalStatus.done))
                     }
-                }), showInChat: nil, externalShare: false)), in: .window(.root))
+                }, supportsGhostScheduling: true), showInChat: nil, externalShare: false)), in: .window(.root))
             }
         }
     }

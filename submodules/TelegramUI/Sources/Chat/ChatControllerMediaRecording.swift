@@ -194,7 +194,7 @@ extension ChatControllerImpl {
                             return
                         }
                         
-                        self.donutgramConfirmOnlineAction { [weak self, weak videoController] in
+                        self.donutgramConfirmSend(scheduleTime: scheduleTime) { [weak self, weak videoController] in
                             guard let self, let videoController else {
                                 return
                             }
@@ -289,7 +289,7 @@ extension ChatControllerImpl {
         var sendImmediately = false
         var previewViewOnce = false
         if case let .send(viewOnce) = action {
-            if self.presentationInterfaceState.sendPaidMessageStars != nil || (self.audioRecorderValue != nil && DGSimpleSettings.shared.shouldConfirmGhostOnlineAction) {
+            if self.presentationInterfaceState.sendPaidMessageStars != nil || (self.audioRecorderValue != nil && self.donutgramSendRequiresOnlineConfirmation(scheduleTime: nil)) {
                 updatedAction = .preview
                 sendImmediately = true
                 previewViewOnce = viewOnce
@@ -726,7 +726,7 @@ extension ChatControllerImpl {
         guard let recordedMediaPreview = self.presentationInterfaceState.interfaceState.mediaDraftState else {
             return
         }
-        if case .audio = recordedMediaPreview, !ghostOnlineConfirmed, DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
+        if case .audio = recordedMediaPreview, !ghostOnlineConfirmed, self.donutgramSendRequiresOnlineConfirmation(scheduleTime: scheduleTime) {
             self.donutgramConfirmOnlineAction { [weak self] in
                 self?.sendMediaRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, viewOnce: viewOnce, messageEffect: messageEffect, postpone: postpone, ghostOnlineConfirmed: true)
             }

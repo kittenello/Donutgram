@@ -2300,12 +2300,17 @@ extension ChatControllerImpl {
                         finishEditing()
                         return
                     }
-                    strongSelf.donutgramConfirmOnlineAction { [weak strongSelf] in
+                    let applyEdit: () -> Void = { [weak strongSelf] in
                         guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage?.messageId == editMessage.messageId else {
                             return
                         }
                         strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
                         finishEditing()
+                    }
+                    if Namespaces.Message.allScheduled.contains(currentMessage.id.namespace) {
+                        applyEdit()
+                    } else {
+                        strongSelf.donutgramConfirmOnlineAction(applyEdit)
                     }
                 })
             })

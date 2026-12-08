@@ -6078,7 +6078,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                 }
                 if peerId != nil, let controller = self.controller {
-                    controller.donutgramConfirmOnlineAction(send)
+                    controller.donutgramConfirmSend(scheduleTime: scheduleTime, send)
                 } else {
                     send()
                 }
