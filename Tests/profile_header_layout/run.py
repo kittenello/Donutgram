@@ -17,8 +17,12 @@ def main():
     start = source.index("\n", source.index("let apparentBackgroundHeight =")) + 1
     end = source.index("\n        if displayStandardTitle {", start)
     layout = source[start:end]
+    wallet_height = source.index("let balanceBottom =")
+    wallet_start = source.rindex("\n        if ", 0, wallet_height) + 1
+    wallet_end = source.index("\n        let rawHeight: CGFloat", wallet_height)
     fixture = Path(__file__).with_name("fixtures.swift").read_text(encoding="utf-8")
     fixture = fixture.replace("        fatalError(\"production layout\")", layout)
+    fixture = fixture.replace("        // Production wallet height", source[wallet_start:wallet_end].rstrip())
     if args.source_only:
         print("profile header layout integration checks passed; Swift behavior was not executed")
         return

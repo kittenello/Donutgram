@@ -2259,7 +2259,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             self.avatarListNode.avatarContainerNode.canAttachVideo = false
         }
         
-        if hasStatusRow && !self.isAvatarExpanded && !self.isSettings {
+        if currentWalletBalance != nil && !self.isAvatarExpanded && !self.isSettings {
             let balanceBottom = max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0 + 20.0
             let contentBelowBalance: CGFloat = self.isMyProfile ? 16.0 : 12.0 + 58.0 + 16.0
             let existingHeaderExtension: CGFloat = self.isMyProfile ? 20.0 : 99.0

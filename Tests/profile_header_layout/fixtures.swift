@@ -1,7 +1,9 @@
 import Foundation
 // CGRect's members (midX, zero, maxY, offsetBy) come from the CoreGraphics overlay, which Foundation alone
 // does not make visible in a single-file build.
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 
 extension CGRect {
     var center: CGPoint { CGPoint(x: midX, y: midY) }
@@ -47,7 +49,18 @@ final class Header {
     let subtitleRating: Rating? = Rating()
     let subtitleBadgeView: Node? = Node()
     var isAvatarExpanded = false
+    var isSettings = false
+    var isMyProfile = false
     var navigationTransition: Bool?
+
+    func walletPanelHeight(currentWalletBalance: Int64?) -> CGFloat {
+        let subtitleFrame = CGRect(x: 0.0, y: 145.0, width: 100.0, height: 15.0)
+        let usernameFrame = CGRect(x: 0.0, y: 161.0, width: 100.0, height: 10.0)
+        let navigationHeight: CGFloat = 88.0
+        var panelWithAvatarHeight: CGFloat = 120.0
+        // Production wallet height
+        return panelWithAvatarHeight
+    }
 
     func update(titleSize: CGSize, subtitleSize: CGSize) {
         let transition = Transition()
@@ -103,3 +116,15 @@ for expanded in [false, true] {
     }
 }
 print("profile header layout: \(count) cases passed")
+
+let walletHeader = Header()
+precondition(walletHeader.walletPanelHeight(currentWalletBalance: nil) == 120.0)
+precondition(walletHeader.walletPanelHeight(currentWalletBalance: 100_000_000) == 98.0)
+walletHeader.isMyProfile = true
+precondition(walletHeader.walletPanelHeight(currentWalletBalance: 0) == 107.0)
+walletHeader.isAvatarExpanded = true
+precondition(walletHeader.walletPanelHeight(currentWalletBalance: 0) == 120.0)
+walletHeader.isAvatarExpanded = false
+walletHeader.isSettings = true
+precondition(walletHeader.walletPanelHeight(currentWalletBalance: 0) == 120.0)
+print("profile wallet header height: 5 cases passed")
