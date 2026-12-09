@@ -111,10 +111,7 @@ extension ChatControllerImpl {
             self.dgPluginChatState.callbackErrorAlert = alert
             presenter.present(alert, in: .window(.root))
         }
-        manager.nativeRequest = { [weak self] installationId, method, params, validity, completion in
-            guard let self else { completion(.failure(DGPluginError(code: "cancelled", message: "chat is no longer available"))); return }
-            self.dgHandlePluginRequest(installationId: installationId, method: method, params: params, validity: validity, completion: completion)
-        }
+        manager.nativeRequest = self.dgPluginRequestAdapter()
         manager.nativeRender = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
             guard let self, self.isNodeLoaded, self.view.window != nil, validity() else { return .failure(DGPluginError(code: "cancelled", message: "chat is not visible")) }
             do {
@@ -182,6 +179,14 @@ extension ChatControllerImpl {
               message.author?.isService != true, let peer = message.peers[message.id.peerId], !EnginePeer(peer).isService,
               !message.media.contains(where: { $0 is TelegramMediaAction }) else { return false }
         return true
+    }
+
+    private func dgPluginRequestAdapter() -> DGPluginNativeRequest {
+        let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
+        return { [weak self] installationId, method, params, validity, completion in
+            guard let self else { completion(.failure(DGPluginError(code: "cancelled", message: "chat is no longer available"))); return }
+            self.dgHandlePluginRequest(installationId: installationId, method: method, params: params, validity: { chatCurrent() && validity() }, completion: completion)
+        }
     }
 
     private func dgHandlePluginRequest(installationId: String, method: String, params: DGPluginJSON, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) {
@@ -267,6 +272,7 @@ extension ChatControllerImpl {
     func dgPluginMenuItems(placements: Set<String>, message: EngineMessage? = nil) -> [ContextMenuItem] {
         guard self.dgPluginSafeComposer() else { return [] }
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
+        let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
         return manager.commands.filter { command in
             guard placements.contains(command.placement) else { return false }
             if let message, !self.dgPluginSafeMessage(message) {
@@ -277,12 +283,12 @@ extension ChatControllerImpl {
             let pluginName = manager.installations.first(where: { $0.id == command.installationId })?.manifest.name ?? self.dgPluginText("Плагин", "Plugin")
             return .action(ContextMenuActionItem(text: command.title + " · " + pluginName, icon: { _ in nil }, action: { [weak self] _, dismiss in
                 dismiss(.default)
-                guard let self else { return }
+                guard let self, chatCurrent() else { return }
                 self.dgBindChatPlugins()
                 if let message { self.dgPluginChatState.selectedMessages[command.installationId] = message }
                 else { self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId) }
-                manager.runCommand(installationId: command.installationId, commandId: command.id, input: .null) { [weak self] result in
-                    guard let self else { return }
+                manager.runCommand(installationId: command.installationId, commandId: command.id, chatRequest: self.dgPluginRequestAdapter()) { [weak self] result in
+                    guard let self, chatCurrent() else { return }
                     self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId)
                     self.dgPluginChatState.drafts = self.dgPluginChatState.drafts.filter { $0.value.owner != command.installationId }
                     if case let .failure(error) = result, error.code != "cancelled" {

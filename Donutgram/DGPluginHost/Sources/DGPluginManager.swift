@@ -45,6 +45,8 @@ private struct DGPluginDeviceState: Codable {
     var revokedPublishers: [String]?
 }
 
+public typealias DGPluginNativeRequest = (String, String, DGPluginJSON, @escaping () -> Bool, @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Void
+
 private final class DGPluginExecution {
     var settingsOnly = false
     let generation = UUID()
@@ -54,6 +56,7 @@ private final class DGPluginExecution {
     var windowStart = ProcessInfo.processInfo.systemUptime
     var gestureUntil = 0.0
     var commandEpoch = UUID()
+    var chatCommandRequest: DGPluginNativeRequest?
     var commands: [DGPluginCommandDescriptor] = []
     var contributions: [String: DGPluginJSON] = [:]
     var subscriptions = Set<String>()
@@ -401,12 +404,12 @@ public final class DGPluginManager {
     /// The open settings screens of each installation. They belong to the manager, not to a runtime: leaving the
     /// foreground stops every runtime, and reconcile starts a settings session again while one of its screens is open.
     private var settingsOwners: [String: Set<UUID>] = [:]
-    private var adapter: ((String, String, DGPluginJSON, @escaping () -> Bool, @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Void)?
+    private var adapter: DGPluginNativeRequest?
     private var callbackErrorAdapter: ((String, String, DGPluginError) -> Void)?
     private var renderAdapter: ((String, DGPluginJSON, String, @escaping () -> Bool, @escaping (String) -> Data?, @escaping (String, DGPluginJSON) -> Void, @escaping () -> Void) -> Result<() -> Void, DGPluginError>)?
     private var environment: [String: DGPluginJSON] = ["clientVersion": .string(DGPluginClientVersion.current), "locale": .string("en"), "appearance": .string("light"), "lowPowerMode": .bool(false)]
 
-    public var nativeRequest: ((String, String, DGPluginJSON, @escaping () -> Bool, @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Void)? {
+    public var nativeRequest: DGPluginNativeRequest? {
         get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return adapter }
         set { snapshotLock.lock(); adapter = newValue; snapshotLock.unlock() }
     }
@@ -1301,11 +1304,12 @@ public final class DGPluginManager {
         coordinator.publishAll()
     }
 
-    public func runCommand(installationId: String, commandId: String, input: DGPluginJSON = .null, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
+    public func runCommand(installationId: String, commandId: String, input: DGPluginJSON = .null, chatRequest: DGPluginNativeRequest? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
             guard let execution = self.executions[installationId], execution.state == .running, !execution.busy, self.current(installationId, execution.generation), execution.commands.contains(where: { $0.id == commandId }) else { self.complete(completion, error: DGPluginError(code: "plugin_disabled", message: "command is no longer available or is already running")); return }
             execution.busy = true
             execution.commandEpoch = UUID()
+            execution.chatCommandRequest = chatRequest
             execution.gestureUntil = ProcessInfo.processInfo.systemUptime + 5
             let epoch = execution.commandEpoch
             do {
@@ -1315,6 +1319,7 @@ public final class DGPluginManager {
                     self.coordinator.queue.async {
                         guard self.current(installationId, execution.generation), execution.commandEpoch == epoch else { self.complete(completion, error: DGPluginError(code: "cancelled", message: "command was cancelled")); return }
                         execution.gestureUntil = 0
+                        execution.chatCommandRequest = nil
                         execution.busy = false
                         self.refreshDeferredViewModels()
                         self.drainEvents(id: installationId)
@@ -1330,7 +1335,7 @@ public final class DGPluginManager {
                         }
                     }
                 }
-            } catch { execution.busy = false; execution.gestureUntil = 0; self.complete(completion, error: error) }
+            } catch { execution.busy = false; execution.gestureUntil = 0; execution.chatCommandRequest = nil; self.complete(completion, error: error) }
         }
     }
 
@@ -1451,7 +1456,7 @@ public final class DGPluginManager {
                 }
                 return
             }
-            guard let adapter = nativeRequest else { throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen") }
+            guard let adapter = execution.chatCommandRequest ?? nativeRequest else { throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen") }
             DispatchQueue.main.async {
                 guard validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "native operation cancelled")), reply); return }
                 adapter(installationId, method, params, validity) { result in

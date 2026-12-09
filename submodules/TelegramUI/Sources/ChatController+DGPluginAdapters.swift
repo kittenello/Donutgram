@@ -113,7 +113,20 @@ extension ChatControllerImpl {
     func dgPluginChatClosing() {
         dgPluginChatState.lifetime.close()
         dgPluginChatState.outgoingSendPending = false
+        dgPluginChatState.selectedMessages.removeAll()
+        dgPluginChatState.drafts.removeAll()
         dgAdditionalPluginState.releaseScopes()
+    }
+
+    func dgPluginCommitChatLocation(_ location: ChatLocation) {
+        let changed = chatLocation.peerId != location.peerId || chatLocation.threadId != location.threadId
+        let wasOpen = dgPluginChatState.lifetime.snapshot()()
+        if changed { dgPluginChatClosing() }
+        chatLocation = location
+        if changed && wasOpen {
+            dgPluginChatState.lifetime.open()
+            dgBindChatPlugins()
+        }
     }
 
     func dgPluginComposerChanged() {

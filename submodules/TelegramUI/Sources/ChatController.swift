@@ -11486,7 +11486,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             
             self.currentChatSwitchDirection = nil
-            self.chatLocation = updatedChatLocation
+            self.dgPluginCommitChatLocation(updatedChatLocation)
             self.chatLocationContextHolder = chatLocationContextHolder
             historyNode.areContentAnimationsEnabled = true
             self.chatDisplayNode.prepareSwitchToChatLocation(chatLocation: chatLocation, historyNode: historyNode, animationDirection: nil)
@@ -11533,7 +11533,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             
             self.currentChatSwitchDirection = nil
-            self.chatLocation = updatedChatLocation
+            self.dgPluginCommitChatLocation(updatedChatLocation)
             self.chatLocationContextHolder = chatLocationContextHolder
             historyNode.areContentAnimationsEnabled = true
             self.chatDisplayNode.prepareSwitchToChatLocation(chatLocation: updatedChatLocation, historyNode: historyNode, animationDirection: nil)
@@ -11667,7 +11667,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
 
                 self.currentChatSwitchDirection = animationDirection
-                self.chatLocation = updatedChatLocation
+                self.dgPluginCommitChatLocation(updatedChatLocation)
                 // Keep the controller's own holder in step with the location: `navigateToMessage`,
                 // `scrollToPointInHistory` and the unread-count subscription all read `self.chatLocationContextHolder`
                 // together with `self.chatLocation`, and a holder left over from the previous thread would pair a
