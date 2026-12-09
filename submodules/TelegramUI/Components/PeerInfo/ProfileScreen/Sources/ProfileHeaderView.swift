@@ -8,6 +8,7 @@ import AccountContext
 import AvatarComponent
 import AvatarNode
 import EmojiStatusComponent
+import ChatTitleView
 import PeerInfoRatingComponent
 import AvatarStoryIndicatorComponent
 import ContextUI
@@ -181,6 +182,7 @@ final class ProfileHeaderView: UIView {
     /// three slots.
     private let statusMark = ComponentView<Empty>()
     private let verificationMark = ComponentView<Empty>()
+    private let teamBadgeMark = ComponentView<Empty>()
     let statusLabel = ProfileTintText()
     private let level = ComponentView<Empty>()
     /// The colours last applied: a change under an animated transition is a theme update (a coloured profile's look
@@ -240,7 +242,7 @@ final class ProfileHeaderView: UIView {
 
     /// The views beside the name and the status that move with them (the badge, the level).
     var nameFollowers: [UIView] {
-        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
+        return [self.verificationMark.view, self.statusMark.view, self.badge.view, self.teamBadgeMark.view].compactMap { view in
             guard let view, !view.isHidden else {
                 return nil
             }
@@ -248,19 +250,13 @@ final class ProfileHeaderView: UIView {
         }
     }
 
-    /// The room the marks take before and after the name, each with its gap: the verifier's icon and 4 pt on the left;
-    /// on the right the emoji status (6 pt after the name) and the credibility mark (4 pt after the status, or 6 after
-    /// the name).
-    static func markRooms(_ snapshot: ProfileSnapshot) -> (left: CGFloat, right: CGFloat) {
-        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
-        var right: CGFloat = 0.0
-        if snapshot.emojiStatusFileId != nil {
-            right += ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize
-        }
-        let credibilitySize = ProfileHeaderView.badgeSize(snapshot.badge)
-        if credibilitySize > 0.0 {
-            right += (right > 0.0 ? 4.0 : ProfileHeaderView.badgeGap) + credibilitySize
-        }
+    /// The verifier sits before the name. The status, credibility mark and team badge go after it in that order.
+    private static func markRooms(_ snapshot: ProfileSnapshot, verification: ProfileHeaderVerificationMarks, strings: PresentationStrings) -> (left: CGFloat, right: CGFloat) {
+        let left = verification.fileId == nil ? 0.0 : emojiStatusBadgeSize + 4.0
+        let statusWidth = snapshot.emojiStatusFileId == nil ? 0.0 : emojiStatusBadgeSize
+        let teamWidth = verification.teamBadge == nil ? 0.0 : emojiStatusBadgeSize
+        let trailingWidths = [statusWidth, badgeWidth(snapshot.badge, strings: strings), teamWidth].filter { $0 > 0.0 }
+        let right = trailingWidths.isEmpty ? 0.0 : badgeGap + trailingWidths.reduce(0.0, +) + 4.0 * CGFloat(trailingWidths.count - 1)
         return (left, right)
     }
 
@@ -410,7 +406,7 @@ final class ProfileHeaderView: UIView {
         return ceil(NSAttributedString(string: text, attributes: attributes).boundingRect(with: CGSize(width: 10000.0, height: 100.0), options: [.usesLineFragmentOrigin], context: nil).width)
     }
 
-    static func badgeSize(_ badge: ProfileBadge?) -> CGFloat {
+    private static func badgeWidth(_ badge: ProfileBadge?, strings: PresentationStrings) -> CGFloat {
         switch badge {
         case .none:
             return 0.0
@@ -418,20 +414,29 @@ final class ProfileHeaderView: UIView {
             return largeBadgeSize
         case .emojiStatus:
             return emojiStatusBadgeSize
-        case .fake, .scam:
-            return largeBadgeSize
+        case .fake:
+            return badgeLabelWidth(strings.Message_FakeAccount.uppercased())
+        case .scam:
+            return badgeLabelWidth(strings.Message_ScamAccount.uppercased())
+        case let .localText(text):
+            return badgeLabelWidth(text)
         }
     }
 
+    private static func badgeLabelWidth(_ text: String) -> CGFloat {
+        // Match EmojiStatusComponent's 10 pt label and its 11 pt horizontal border allowance.
+        return measure(text, attributes: [.font: Font.bold(10.0)]) + 11.0
+    }
+
     /// The name's lines for `maxWidth`, for the layout's line count.
-    static func nameLines(snapshot: ProfileSnapshot, maxWidth: CGFloat) -> ProfileNameLines {
+    static func nameLines(snapshot: ProfileSnapshot, verification: ProfileHeaderVerificationMarks, strings: PresentationStrings, maxWidth: CGFloat) -> ProfileNameLines {
         let attributes = ProfileHeaderView.nameAttributes(color: .white)
-        let rooms = ProfileHeaderView.markRooms(snapshot)
+        let rooms = ProfileHeaderView.markRooms(snapshot, verification: verification, strings: strings)
         let badgeRoom = rooms.left + rooms.right
         return ProfileNameLines.make(title: snapshot.title, maxWidth: maxWidth, badgeRoom: badgeRoom, measure: { ProfileHeaderView.measure($0, attributes: attributes) })
     }
 
-    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, transition: ComponentTransition) {
+    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, verification: ProfileHeaderVerificationMarks, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, transition: ComponentTransition) {
         // The views the scroll moves are laid out at rest here, through bounds and centre with identity transforms; the
         // page's per-scroll pass (`applyCollapse`) runs right after. A layout animates them only while they stand at
         // rest, so an animation never runs from a scrolled, stretched or shifted pose to the rest one. Content (the
@@ -562,8 +567,7 @@ final class ProfileHeaderView: UIView {
             self.nameMasks.append(mask)
         }
 
-        let badgeSize = ProfileHeaderView.badgeSize(snapshot.badge)
-        let rooms = ProfileHeaderView.markRooms(snapshot)
+        let rooms = ProfileHeaderView.markRooms(snapshot, verification: verification, strings: strings)
         var firstLineMinX: CGFloat = 0.0
         var firstLineCenterY: CGFloat = layout.nameCenterY
         let windowMinX = bandMinX + (bandWidth - layout.nameMaxWidth) / 2.0
@@ -626,6 +630,8 @@ final class ProfileHeaderView: UIView {
             nameAccessibilityLabel += ", \(strings.Message_FakeAccount)"
         case .scam:
             nameAccessibilityLabel += ", \(strings.Message_ScamAccount)"
+        case let .localText(text):
+            nameAccessibilityLabel += ", \(text)"
         case .none, .emojiStatus:
             break
         }
@@ -653,8 +659,8 @@ final class ProfileHeaderView: UIView {
 
         // The verifier's icon, 4 pt before the first line; the emoji status, 6 pt after the last.
         let markSize = CGSize(width: ProfileHeaderView.emojiStatusBadgeSize, height: ProfileHeaderView.emojiStatusBadgeSize)
-        var credibilityMinX = lastLineMaxX + ProfileHeaderView.badgeGap
-        for (mark, fileId, isStatus) in [(self.verificationMark, snapshot.verificationIconFileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
+        var trailingMarkMinX = lastLineMaxX + ProfileHeaderView.badgeGap
+        for (mark, fileId, isStatus) in [(self.verificationMark, verification.fileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
             guard let fileId else {
                 mark.view?.isHidden = true
                 continue
@@ -688,7 +694,7 @@ final class ProfileHeaderView: UIView {
                 let frame: CGRect
                 if isStatus {
                     frame = CGRect(x: lastLineMaxX + ProfileHeaderView.badgeGap, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
-                    credibilityMinX = frame.maxX + 4.0
+                    trailingMarkMinX = frame.maxX + 4.0
                 } else {
                     frame = CGRect(x: firstLineMinX - 4.0 - markSize.width, y: firstLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
                 }
@@ -711,15 +717,19 @@ final class ProfileHeaderView: UIView {
                 content = .text(color: theme.chat.message.incoming.scamColor, string: strings.Message_FakeAccount.uppercased())
             case .scam:
                 content = .text(color: theme.chat.message.incoming.scamColor, string: strings.Message_ScamAccount.uppercased())
+            case let .localText(text):
+                content = .text(color: theme.list.itemAccentColor, string: text)
             case let .emojiStatus(fileId):
                 content = .animation(content: self.markEmoji(fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: theme.list.mediaPlaceholderColor, themeColor: colors.premiumBadge, loopMode: .forever)
             }
-            var requestedSize: CGSize?
+            let requestedSize: CGSize?
             switch badge {
-            case .fake, .scam:
+            case .fake, .scam, .localText:
                 requestedSize = nil
-            default:
-                requestedSize = CGSize(width: badgeSize, height: badgeSize)
+            case .premium, .verified:
+                requestedSize = CGSize(width: ProfileHeaderView.largeBadgeSize, height: ProfileHeaderView.largeBadgeSize)
+            case .emojiStatus:
+                requestedSize = markSize
             }
             let size = self.badge.update(
                 transition: markTransition,
@@ -740,7 +750,7 @@ final class ProfileHeaderView: UIView {
                     } : nil
                 )),
                 environment: {},
-                containerSize: CGSize(width: 120.0, height: badgeSize)
+                containerSize: CGSize(width: 120.0, height: ProfileHeaderView.largeBadgeSize)
             )
             if let badgeView = self.badge.view {
                 if badgeView.superview == nil {
@@ -749,12 +759,48 @@ final class ProfileHeaderView: UIView {
                 badgeView.isHidden = false
                 badgeView.transform = .identity
                 badgeView.alpha = 1.0
-                let badgeFrame = CGRect(x: credibilityMinX, y: lastLineCenterY - size.height / 2.0, width: size.width, height: size.height)
+                let badgeFrame = CGRect(x: trailingMarkMinX, y: lastLineCenterY - size.height / 2.0, width: size.width, height: size.height)
                 transition.setFrame(view: badgeView, frame: badgeFrame)
                 self.rest.markCenters[ObjectIdentifier(badgeView)] = CGPoint(x: badgeFrame.midX, y: badgeFrame.midY)
+                trailingMarkMinX = badgeFrame.maxX + 4.0
             }
         } else {
             self.badge.view?.isHidden = true
+        }
+
+        if let teamBadge = verification.teamBadge {
+            let size = self.teamBadgeMark.update(
+                transition: markTransition,
+                component: AnyComponent(EmojiStatusComponent(
+                    context: context,
+                    animationCache: context.animationCache,
+                    animationRenderer: context.animationRenderer,
+                    content: donutgramBadgeContent(teamBadge, sizeType: .large),
+                    isVisibleForAnimations: true,
+                    useSharedAnimation: true,
+                    action: { [weak context, peerName = snapshot.title] in
+                        guard let context else {
+                            return
+                        }
+                        presentDonutgramBadge(teamBadge, context: context, peerName: peerName)
+                    }
+                )),
+                environment: {},
+                containerSize: markSize
+            )
+            if let view = self.teamBadgeMark.view {
+                if view.superview == nil {
+                    self.addSubview(view)
+                }
+                view.isHidden = false
+                view.transform = .identity
+                view.alpha = 1.0
+                let frame = CGRect(x: trailingMarkMinX, y: lastLineCenterY - size.height / 2.0, width: size.width, height: size.height)
+                transition.setFrame(view: view, frame: frame)
+                self.rest.markCenters[ObjectIdentifier(view)] = CGPoint(x: frame.midX, y: frame.midY)
+            }
+        } else {
+            self.teamBadgeMark.view?.isHidden = true
         }
 
         // Status, shifted right of the band centre when a level badge sits left of it (and left when "when?" follows it).
@@ -1032,7 +1078,7 @@ final class ProfileHeaderView: UIView {
         writer.center(self.titleLineLabel, CGPoint(x: rest.bandMidX + titles.titleShift - titles.nameCenter.x + nameSize.width / 2.0, y: nameSize.height / 2.0))
         writer.transform(self.titleLineLabel, CGAffineTransform(scaleX: titles.titleLineScale, y: titles.titleLineScale))
         writer.alpha(self.titleLineLabel, titles.titleLineAlpha)
-        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {
+        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view, self.teamBadgeMark.view] {
             guard let view, let markRest = rest.markCenters[ObjectIdentifier(view)] else {
                 continue
             }

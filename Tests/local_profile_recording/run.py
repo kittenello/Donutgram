@@ -46,9 +46,11 @@ def prepare():
     loader = block(header, "private func localVerificationIcon(peer:")
     assert "peer.id == self.context.account.peerId" in loader
     assert "self.isSettings || self.isMyProfile" in loader
-    assert "settings.localVerificationIcon(verification)" in loader
+    assert "DonutgramVerificationDisplay.localProfileIconFileId(accountId: peer.id.toInt64())" in loader
     assert "context.engine" not in loader
-    assert "DonutgramVerificationDisplay.iconFileId" in loader
+    display = read("submodules/TelegramCore/Sources/Donutgram/DonutgramVerificationDisplay.swift")
+    policy = block(display, "public static func localProfileIconFileId(accountId:")
+    assert "self.iconFileId(settings.localVerificationIcon(selection))" in policy
     # The local mark has views of its own; the team badge keeps its slot and the premium star its own.
     assert "self.titleLocalVerificationIconView.update(" in header
     assert "let teamBadge = peer.flatMap { donutgramBadge(peerId: $0.id) }" in header
