@@ -11,6 +11,7 @@ swift_library(
         #"-Xfrontend", "-debug-time-function-bodies"
     ],
     deps = [
+        "//Donutgram/DGMediaTransferUI",
         "//Donutgram/DGSimpleSettings:DGSimpleSettings",
         "//submodules/Media/LocalAudioTranscription",
         "//submodules/AsyncDisplayKit",
@@ -42,6 +43,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/InstantVideoRadialStatusNode",
         "//submodules/TelegramUI/Components/Chat/ChatInstantVideoMessageDurationNode",
         "//submodules/TelegramUI/Components/ChatControllerInteraction",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription",
     ],
     visibility = [
         "//visibility:public",

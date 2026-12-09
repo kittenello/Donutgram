@@ -206,13 +206,11 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
             let sticker: Signal<TelegramMediaFile?, NoError>
             if let customStickerFile {
                 sticker = .single(customStickerFile)
-            } else if let preloadedSticker = interfaceState.greetingData?.sticker {
-                sticker = preloadedSticker
             } else {
-                sticker = self.context.engine.stickers.randomGreetingSticker()
+                sticker = chatEmptyNodeGreetingSticker(preloaded: interfaceState.greetingData?.sticker, random: self.context.engine.stickers.randomGreetingSticker()
                 |> map { item -> TelegramMediaFile? in
                     return item?.file
-                }
+                })
             }
             
             if !isFirstTime, case let .emptyChat(emptyChat) = subject, case .customGreeting = emptyChat {
@@ -1791,7 +1789,7 @@ public final class ChatEmptyNode: ASDisplayNode {
         transition.updateFrame(node: self.backgroundNode, frame: contentFrame)
         self.backgroundNode.update(size: self.backgroundNode.bounds.size, cornerRadius: min(20.0, self.backgroundNode.bounds.height / 2.0), transition: transition)
         
-        if displayAttachedDescription, let peer = interfaceState.renderedPeer?.chatOrMonoforumMainPeer {
+        if displayAttachedDescription, !DGSimpleSettings.shared.hideGreetingSticker, let peer = interfaceState.renderedPeer?.chatOrMonoforumMainPeer {
             let isPremium = interfaceState.isPremium
             let attachedDescriptionNode: EmptyAttachedDescriptionNode
             if let current = self.attachedDescriptionNode {

@@ -263,6 +263,16 @@ public extension Peer {
             return false
         }
     }
+
+    /// True only when Telegram's server considers the user Premium (ignores Donutgram's local Premium toggle).
+    var isServerPremium: Bool {
+        switch self {
+        case let user as TelegramUser:
+            return user.flags.contains(.isPremium)
+        default:
+            return false
+        }
+    }
     
     var isSubscription: Bool {
         switch self {

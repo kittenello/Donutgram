@@ -1,5 +1,6 @@
 import Foundation
 import DGSimpleSettings
+import DGMediaTransferUI
 import UIKit
 import AVFoundation
 import AsyncDisplayKit
@@ -183,6 +184,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
     private var didChangeFromPendingToSent: Bool = false
     
     private var fetchEffectDisposable: Disposable?
+    private let transferStatusNode = DGMediaTransferStatusNode()
     
     private var suggestedPostInfoNode: ChatMessageSuggestedPostInfoNode?
     /// Without bubbles: the author's name and time over the first sticker of a run.
@@ -399,6 +401,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
         didSet {
             let wasVisible = oldValue != .none
             let isVisible = self.visibility != .none
+            self.transferStatusNode.isTransferVisible = isVisible
             
             if wasVisible != isVisible {
                 self.visibilityStatus = isVisible
@@ -899,7 +902,6 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             var imageHorizontalOffset: CGFloat = 0.0
             if !(telegramFile?.videoThumbnails.isEmpty ?? true) {
                 displaySize = CGSize(width: 240.0, height: 240.0)
-                imageVerticalInset = -20.0
                 imageHorizontalOffset = 12.0
             }
             
@@ -1191,9 +1193,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                 } else if let attribute = attribute as? ViewCountMessageAttribute {
                     viewCount = attribute.count
                 } else if let attribute = attribute as? ReplyThreadMessageAttribute, case .peer = item.chatLocation {
-                    if let channel = item.message.peers[item.message.id.peerId] as? TelegramChannel, case .group = channel.info {
-                        dateReplies = Int(attribute.count)
-                    }
+                    dateReplies = chatMessageDateReplyCount(message: item.message, attribute: attribute)
                 } else if let attribute = attribute as? PaidStarsMessageAttribute, item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel {
                     starsCount = attribute.stars.value
                 }
@@ -1791,6 +1791,16 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     }
                     
                     animation.animator.updateFrame(layer: strongSelf.imageNode.layer, frame: updatedContentFrame, completion: nil)
+                    if strongSelf.transferStatusNode.supernode == nil {
+                        strongSelf.contextSourceNode.contentNode.addSubnode(strongSelf.transferStatusNode)
+                    }
+                    strongSelf.transferStatusNode.isTransferVisible = strongSelf.visibility != .none
+                    strongSelf.transferStatusNode.sizeUpdated = { [weak strongSelf] size in
+                        guard let strongSelf else { return }
+                        let frame = strongSelf.imageNode.frame
+                        strongSelf.transferStatusNode.frame = CGRect(origin: CGPoint(x: frame.minX + 6.0, y: frame.minY + 6.0), size: size)
+                    }
+                    strongSelf.transferStatusNode.update(context: item.context, message: EngineMessage(item.message), file: strongSelf.telegramFile, presentationData: item.presentationData, width: updatedContentFrame.width - 12.0)
                     let stickerCornerRadius = telegramFile?.isSticker == true && !isEmoji ? CGFloat(DGSimpleSettings.shared.stickerCornerRadius) : 0.0
                     strongSelf.imageNode.layer.cornerRadius = stickerCornerRadius
                     strongSelf.imageNode.clipsToBounds = stickerCornerRadius > 0.0
@@ -1802,10 +1812,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     strongSelf.contextSourceNode.contentRect = contextContentFrame
                     strongSelf.containerNode.targetNodeForActivationProgressContentRect = strongSelf.contextSourceNode.contentRect
                     
-                    var animationNodeFrame = updatedContentFrame.insetBy(dx: imageInset, dy: imageInset)
-                    if let telegramFile, telegramFile.isPremiumSticker {
-                        animationNodeFrame = animationNodeFrame.offsetBy(dx: 0.0, dy: 20.0)
-                    }
+                    let animationNodeFrame = updatedContentFrame.insetBy(dx: imageInset, dy: imageInset)
                     
                     var file: TelegramMediaFile?
                     if let emojiFile = emojiFile {
@@ -2526,8 +2533,10 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                                     return
                                 }
                             }
+                            item.controllerInteraction.feedForwardHeaderTapped?(item.message.id)
                             item.controllerInteraction.navigateToMessage(item.message.id, sourceMessageId, NavigateToMessageParams(timestamp: nil, quote: nil))
                         } else if let peer = forwardInfo.source ?? forwardInfo.author {
+                            item.controllerInteraction.feedForwardHeaderTapped?(item.message.id)
                             item.controllerInteraction.openPeer(EnginePeer(peer), peer is TelegramUser ? .info(nil) : .chat(textInputState: nil, subject: nil, peekData: nil), nil, .default)
                         } else if let _ = forwardInfo.authorSignature {
                             item.controllerInteraction.displayMessageTooltip(item.message.id, item.presentationData.strings.Conversation_ForwardAuthorHiddenTooltip, false, forwardInfoNode, nil)
@@ -3104,6 +3113,18 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
         
         self.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
         
+        self.rollReceivedDice()
+    }
+    
+    override public func animateArrival() {
+        super.animateArrival()
+        
+        self.rollReceivedDice()
+    }
+    
+    /// A received dice shows its final face from `setupItem`; one that comes in while the chat is open rolls to it
+    /// instead.
+    private func rollReceivedDice() {
         if let telegramDice = self.telegramDice, let item = self.item, item.message.effectivelyIncoming(item.context.account.peerId) {
             if let value = telegramDice.value, value != 0 {
                 if let diceNode = self.animationNode as? ManagedDiceAnimationNode {

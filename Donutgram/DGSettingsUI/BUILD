@@ -10,6 +10,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/TelegramUI/Components/News/NewsFeedSupport",
         "//Donutgram/DGPluginsUI:DGPluginsUI",
         "//Donutgram/DGPluginHost:DGPluginHost",
         "//submodules/UIKitRuntimeUtils",

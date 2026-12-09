@@ -138,6 +138,19 @@ public enum DonutgramShadowBan {
         return self.isHidden(message._asMessage())
     }
 
+    /// Whether `message` should be hidden in an aggregated feed (such as News): hides posts directly from a
+    /// shadow-banned channel as well as posts forwarding or authored by banned/blocked peers.
+    public static func isHiddenInFeed(_ message: EngineMessage, state: State = State.current) -> Bool {
+        if state.bannedPeerIds.isEmpty && state.blockedPeerIds.isEmpty {
+            return false
+        }
+        let raw = message._asMessage()
+        if state.bannedPeerIds.contains(raw.id.peerId.toInt64()) {
+            return true
+        }
+        return self.isBannedContent(raw, bannedPeerIds: state.bannedPeerIds) || self.isBlockedContent(raw, blockedPeerIds: state.blockedPeerIds)
+    }
+
     /// Whether to hide `peerId`'s typing and avatars in a chat, as a banned or blocked peer. Decided by the chat's id
     /// alone, so a monoforum counts as a channel here.
     public static func isPeerHidden(_ peerId: PeerId, inChat chatPeerId: PeerId, state: State = State.current) -> Bool {

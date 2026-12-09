@@ -11,6 +11,7 @@ swift_library(
     ],
     deps = [
         "//submodules/SSignalKit/SwiftSignalKit",
+        "//submodules/TelegramUI/Components/AlertComponent",
         "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
@@ -40,7 +41,6 @@ swift_library(
         "//submodules/TelegramUI/Components/EmptyStateIndicatorComponent",
         "//submodules/UIKitRuntimeUtils",
         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
-        "//submodules/ShareController",
         "//submodules/UndoUI",
         "//submodules/TelegramUI/Components/PlainButtonComponent",
         "//submodules/Components/ComponentDisplayAdapters",
@@ -61,8 +61,10 @@ swift_library(
         "//submodules/TelegramUI/Components/EmojiTextAttachmentView",
         "//submodules/TelegramUI/Components/PeerInfo/CollectionTabItemComponent",
         "//submodules/TelegramUI/Components/EdgeEffect",
+        "//submodules/TelegramUI/Components/GlassControls",
         "//submodules/TelegramUI/Components/DustEffect",
         "//submodules/TelegramUI/Components/MediaGrid",
+        "//submodules/TelegramUI/Components/CoreList",
     ],
     visibility = [
         "//visibility:public",

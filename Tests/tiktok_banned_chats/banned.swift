@@ -107,6 +107,7 @@ final class Transaction {
     var inclusions: [PeerId: PeerChatListInclusion] = [:]
     var cache: [ItemCacheEntryId: CodableEntry] = [:]
     var holes: Set<String> = []
+    var clearedThreadStates: Set<PeerId> = []
     var cacheReads = 0
     func getPeer(_ id: PeerId) -> Peer? { peers[id] }
     func getPeerChatListInclusion(_ id: PeerId) -> PeerChatListInclusion { inclusions[id] ?? .notIncluded }
@@ -116,6 +117,11 @@ final class Transaction {
     }
     func putItemCacheEntry(id: ItemCacheEntryId, entry: CodableEntry) { cache[id] = entry }
     func removeItemCacheEntry(id: ItemCacheEntryId) { cache.removeValue(forKey: id) }
+    func setPeerThreadCombinedState(peerId: PeerId, state: Any?) {
+        if state == nil {
+            clearedThreadStates.insert(peerId)
+        }
+    }
     func setMessageHistoryThreads(peerId: PeerId) -> [Int64] { [5, 9] }
     func addHole(peerId: PeerId, threadId: Int64?, namespace: Int32, space: HoleSpace, range: ClosedRange<Int32>) {
         holes.insert("\(peerId.value):\(threadId ?? 0)")
@@ -163,6 +169,7 @@ check(shouldExcludePeerFromChatList(transaction: reopened, peerId: id), "sync mu
 donutgramUpdateBannedChat(transaction: transaction, previous: banned, updated: member)
 transaction.peers[id] = member
 check(transaction.cache.isEmpty, "rejoining removes the archive marker")
+check(transaction.clearedThreadStates.contains(id), "rejoining clears frozen topic list boundary")
 check(transaction.holes == ["1:0", "1:5", "1:9"], "rejoining resumes history sync")
 let readsBefore = transaction.cacheReads
 donutgramUpdateBannedChat(transaction: transaction, previous: member, updated: member)

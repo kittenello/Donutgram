@@ -15,6 +15,8 @@ import DeviceAccess
 import TelegramStringFormatting
 import PeerNameColorItem
 import WalletContext
+import NewsFeedSupport
+import PeerInfoData
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -158,7 +160,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString
-            if let balance = settings.walletBalance, balance > 10_000_000 {
+            let visualBalance = DGSimpleSettings.shared.visualWalletBalance(accountId: context.account.peerId.toInt64())
+            if let balance = visualBalance ?? settings.walletBalance, visualBalance != nil || balance > 10_000_000 {
                 var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat)
                 if let decimalRange = formattedLabel.range(of: presentationData.dateTimeFormat.decimalSeparator) {
                     let fractionalDigitsCount = formattedLabel[decimalRange.upperBound...].count
@@ -235,11 +238,12 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.CallSettings_RecentCalls, icon: PresentationResourcesSettings.recentCalls, action: {
         interaction.openSettings(.recentCalls)
     }))
-    // Contacts live here rather than in the tab bar, which News took; so does its tab's "!" for contacts access.
-    let contactsWarning = data.globalSettings?.contactsWarning ?? false
-    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
-        interaction.openSettings(.contacts)
-    }))
+    if !DGSimpleSettings.shared.showContactsTab || DGSimpleSettings.shared.hideTabBar {
+        let contactsWarning = data.globalSettings?.contactsWarning ?? false
+        items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
+            interaction.openSettings(.contacts)
+        }))
+    }
     
     let devicesLabel: String
     if let settings = data.globalSettings, let otherSessionsCount = settings.otherSessionsCount {

@@ -44,7 +44,7 @@ public final class CallKitIntegration {
 
     func setup(
         startCall: @escaping (AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>,
-        answerCall: @escaping (UUID) -> Void,
+        answerCall: @escaping (UUID) -> Signal<Bool, NoError>,
         endCall: @escaping (UUID) -> Signal<Bool, NoError>,
         setCallMuted: @escaping (UUID, Bool) -> Void,
         audioSessionActivationChanged: @escaping (Bool) -> Void
@@ -127,7 +127,8 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     private var uuidToPeerIdMapping: [UUID: EnginePeer.Id] = [:]
     
     private var startCall: ((AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>)?
-    private var answerCall: ((UUID) -> Void)?
+    private let answerCall = Promise<(UUID) -> Signal<Bool, NoError>>()
+    private var pendingAnswers: [UUID: (action: CXAnswerCallAction, disposable: MetaDisposable)] = [:]
     private var endCall: ((UUID) -> Signal<Bool, NoError>)?
     private var setCallMuted: ((UUID, Bool) -> Void)?
     private var audioSessionActivationChanged: ((Bool) -> Void)?
@@ -154,14 +155,15 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
         self.provider.setDelegate(self, queue: nil)
     }
     
-    func setup(audioSessionActivePromise: ValuePromise<Bool>, startCall: @escaping (AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>, answerCall: @escaping (UUID) -> Void, endCall: @escaping (UUID) -> Signal<Bool, NoError>, setCallMuted: @escaping (UUID, Bool) -> Void, audioSessionActivationChanged: @escaping (Bool) -> Void, hasActiveCallsValue: ValuePromise<Bool>) {
+    func setup(audioSessionActivePromise: ValuePromise<Bool>, startCall: @escaping (AccountContext, UUID, EnginePeer.Id?, String, Bool) -> Signal<Bool, NoError>, answerCall: @escaping (UUID) -> Signal<Bool, NoError>, endCall: @escaping (UUID) -> Signal<Bool, NoError>, setCallMuted: @escaping (UUID, Bool) -> Void, audioSessionActivationChanged: @escaping (Bool) -> Void, hasActiveCallsValue: ValuePromise<Bool>) {
         self.audioSessionActivePromise = audioSessionActivePromise
         self.startCall = startCall
-        self.answerCall = answerCall
         self.endCall = endCall
         self.setCallMuted = setCallMuted
         self.audioSessionActivationChanged = audioSessionActivationChanged
         self.hasActiveCallsValue = hasActiveCallsValue
+        hasActiveCallsValue.set(!self.activeCalls.isEmpty)
+        self.answerCall.set(.single(answerCall))
     }
     
     private static func providerConfiguration() -> CXProviderConfiguration {
@@ -201,6 +203,7 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     
     func dropCall(uuid: UUID) {
         self.alreadyReportedIncomingCalls.insert(uuid)
+        self.finishPendingAnswer(uuid: uuid, accepted: false)
         
         Logger.shared.log("CallKitIntegration", "report call ended \(uuid)")
         
@@ -331,6 +334,11 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) {
         Logger.shared.log("CallKitIntegration", "providerDidReset")
         
+        let pendingAnswers = self.pendingAnswers
+        self.pendingAnswers.removeAll()
+        for pending in pendingAnswers.values {
+            pending.disposable.dispose()
+        }
         self.activeCalls.removeAll()
     }
     
@@ -365,16 +373,47 @@ class CallKitProviderDelegate: NSObject, CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         Logger.shared.log("CallKitIntegration", "provider perform answer call action \(action)")
         
-        guard let answerCall = self.answerCall else {
+        let uuid = action.callUUID
+        guard self.pendingAnswers[uuid] == nil else {
             action.fail()
             return
         }
-        answerCall(action.callUUID)
-        action.fulfill()
+        let disposable = MetaDisposable()
+        self.pendingAnswers[uuid] = (action, disposable)
+        disposable.set((self.answerCall.get()
+        |> deliverOnMainQueue
+        |> take(1)
+        |> mapToSignal { answerCall in
+            return answerCall(uuid)
+        }
+        |> deliverOnMainQueue
+        |> take(1)).start(next: { [weak self] accepted in
+            self?.finishPendingAnswer(uuid: uuid, accepted: accepted)
+        }))
+    }
+
+    private func finishPendingAnswer(uuid: UUID, accepted: Bool) {
+        guard let pending = self.pendingAnswers.removeValue(forKey: uuid) else {
+            return
+        }
+        pending.disposable.dispose()
+        if accepted {
+            pending.action.fulfill()
+        } else {
+            pending.action.fail()
+        }
+    }
+
+    func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
+        guard let answerAction = action as? CXAnswerCallAction, self.pendingAnswers[answerAction.callUUID]?.action.uuid == answerAction.uuid else {
+            return
+        }
+        self.pendingAnswers.removeValue(forKey: answerAction.callUUID)?.disposable.dispose()
     }
     
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         Logger.shared.log("CallKitIntegration", "provider perform end call action \(action)")
+        self.finishPendingAnswer(uuid: action.callUUID, accepted: false)
         
         guard let endCall = self.endCall else {
             action.fail()

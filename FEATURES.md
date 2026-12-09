@@ -28,11 +28,13 @@
 - hide reply-only drafts in the chat list while keeping the selected reply.
 - remove bubble tails, show seconds in timestamps, and replace the edited label with an icon.
 - disable colored replies and custom chat backgrounds or hide premium emoji in replies.
-- show avatars in mentions, insert a comma after a mention, and treat mentions as ordinary messages.
+- show avatars in resolved mentions without clipping the text; free usernames and the literal @username placeholder get no avatar or extra spacing. insert a comma after a mention, and treat mentions as ordinary messages.
 - show the original date of forwarded messages and send links without preview cards.
 - hide via bot labels, automation banners, service messages, greeting stickers, ai controls, and phone numbers in chat titles.
+- hiding a greeting sticker also removes the business greeting footer and its help button.
 - view poll results before voting when the poll lets you retract a vote.
-- widen channel posts, show forward counts, and choose whether the bottom channel button opens discussion, controls sound, or stays hidden.
+- widen channel posts and show forward counts.
+- use bottom button settings to choose discussion, sound or hide for joined channels, and direct subscription or add to news for channels you haven't joined.
 - jump to the beginning of a chat from the avatar menu.
 - select your own messages or those of a chosen author in a chat or topic, within the selection limit.
 - copy bot button text and callback data.
@@ -48,13 +50,14 @@
 - hide phone numbers, premium statuses, and third-party verification badges.
 - show pinned music and balance in compact pills below the profile status.
 - customize your displayed phone number, id, rating, collectible usernames, label, verification badge, and premium status locally. these changes are visible on your client.
+- set a local gram balance separately for each account. it appears in settings, your profile, wallet cards, and the send-money screen, with wallet-card fiat values converted using the selected currency rate. clear the field to restore the regular balance.
 - add up to 500 accounts, with an add account button above the profile.
 - start round video messages with the front, rear, or last-used camera, or ask before recording.
 - use the 0.5× ultrawide camera on supported devices, use the zoom slider, and optionally retain pinch zoom.
 - use a 3–2–1 recording countdown and select the built-in microphone.
 - control whether music pauses when recording round videos, recording voice messages, or listening to voice messages.
 - send a gallery video as a round video message or convert an audio file to a voice message.
-- transcribe voice and round video messages with telegram, apple, or automatic selection.
+- transcribe voice and round video messages with telegram, apple, or automatic selection. automatic mode uses the on-device engine when enabled.
 - seek through videos by double-tapping for 5, 10, 15, or 30 seconds, and scrub through gifs with a slider.
 - pause videos, voice messages, or round videos when the app goes into the background. disable automatic playback of the next voice or round video message.
 - open a profile playlist without starting music automatically.
@@ -62,6 +65,9 @@
 - open photos and videos from bot info cards with standard gallery actions.
 - download tiktok videos and photo or youtube shorts when sending a link. optionally add a downloaded-from caption.
 - configure download and upload acceleration.
+- optionally show download and upload speed for photos, videos, files, voice messages, round videos, and stickers, including small media. speed is shown once enough progress samples and the media size are available.
+- separately toggle video processing percentages before upload. both transfer indicators are enabled by default under recording and playback settings.
+- request ios background time for pending media uploads when leaving the app. uploads can continue while that time is available; force-quitting the app stops background work.
 - automatically switch proxies with an adjustable timeout, disable proxies by network type, and force tcp for calls.
 - hide ads, proxy sponsors, the gift button, and birthday notifications.
 - control whether selling a gift opens the stars screen, and toggle telegram statistics separately.
@@ -78,7 +84,6 @@ telegram ios bugs which was fixed in donutgram
 - frozen round video preview. quickly switching cameras or toggling flash could leave a blurred placeholder over the live feed for the rest of the recording.
 - missing cancel button during round video recording. a quick swipe to lock recording could leave the button transparent. locking now resets the gesture offset.
 - gray bottom section after sharing a profile photo. cached jpeg bytes could be decoded using scan boundaries from a different encoding. photo cache reuse and decoding now account for that mismatch.
-- misplaced profile status and rating when the name was blank. header layout was skipped when the name had no size. status and rating now retain their positions.
 - removing music from your profile. the player could close while other tracks remained. it now checks the current playlist before dismissing.
 - stars balance refresh after selling a gift. the refresh used a fixed delay. it now follows request completion, and navigation waits for the gift sheet to close.
 - wallet history. loading and request failures could look like empty history, and an old error could persist after success. the wallet now distinguishes those states and offers a retry.

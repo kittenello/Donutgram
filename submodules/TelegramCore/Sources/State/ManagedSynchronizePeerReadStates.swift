@@ -27,30 +27,18 @@ private final class SynchronizePeerReadStatesContextImpl {
     private let stateManager: AccountStateManager
     
     private var disposable: Disposable?
-    private var ghostSettingsObserver: NSObjectProtocol?
-    private var ghostHidesReadReceipts: Bool
     
     private var currentState: [PeerId : PeerReadStateSynchronizationOperation] = [:]
     private var activeOperations: [PeerId: Operation] = [:]
     private var pendingOperations: [PeerId: PeerReadStateSynchronizationOperation] = [:]
+    /// Each chat's failures in a row, for the backoff before its operation runs again (R-4).
+    private var failures: [PeerId: Int] = [:]
     
     init(queue: Queue, network: Network, postbox: Postbox, stateManager: AccountStateManager) {
         self.queue = queue
         self.network = network
         self.postbox = postbox
         self.stateManager = stateManager
-        self.ghostHidesReadReceipts = donutgramGhostModeBlocksContentReads()
-
-        // Donutgram: chats ghost mode read only on this device become unread again (take the
-        // server's read state) once read receipts are no longer hidden, also when that
-        // happened while the app wasn't running.
-        self.ghostSettingsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { [weak self] _ in
-            self?.queue.async { [weak self] in
-                self?.updateGhostLocalReads(initial: false)
-            }
-        })
-        self.updateGhostLocalReads(initial: true)
-        
         self.disposable = (postbox.synchronizePeerReadStatesView()
         |> deliverOn(self.queue)).start(next: { [weak self] view in
             guard let strongSelf = self else {
@@ -63,27 +51,9 @@ private final class SynchronizePeerReadStatesContextImpl {
     
     deinit {
         self.disposable?.dispose()
-        if let ghostSettingsObserver = self.ghostSettingsObserver {
-            NotificationCenter.default.removeObserver(ghostSettingsObserver)
-        }
     }
-    
+
     func dispose() {
-    }
-    
-    private func updateGhostLocalReads(initial: Bool) {
-        let hidesReadReceipts = donutgramGhostModeBlocksContentReads()
-        if !initial && hidesReadReceipts == self.ghostHidesReadReceipts {
-            return
-        }
-        self.ghostHidesReadReceipts = hidesReadReceipts
-        let accountPeerId = self.stateManager.accountPeerId
-        if hidesReadReceipts || !DGSimpleSettings.shared.hasGhostLocalReads(accountPeerId: accountPeerId.toInt64()) {
-            return
-        }
-        let _ = self.postbox.transaction({ transaction -> Void in
-            donutgramRestoreGhostLocalReads(transaction: transaction, accountPeerId: accountPeerId)
-        }).start()
     }
 
     private func update() {
@@ -125,16 +95,30 @@ private final class SynchronizePeerReadStatesContextImpl {
                         signal = synchronizePeerReadState(network: self.network, postbox: self.postbox, stateManager: stateManager, peerId: peerId, push: true, validate: thenSync)
                         |> ignoreValues
                     }
+                    let queue = self.queue
                     operationDisposable.set((signal
-                    |> deliverOn(self.queue)).start(error: { [weak self, weak activeOperation] _ in
+                    |> deliverOn(self.queue)).start(error: { [weak self, weak activeOperation, weak operationDisposable] _ in
                         guard let strongSelf = self else {
                             return
                         }
                         if let activeOperation = activeOperation {
                             if let current = strongSelf.activeOperations[peerId], current === activeOperation {
-                                Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation retry \(operation)")
-                                strongSelf.activeOperations.removeValue(forKey: peerId)
-                                strongSelf.update()
+                                // Run again after the account's backoff, not at once (R-4): the chat stays busy
+                                // meanwhile, and a newer operation waits as pending.
+                                let failures = (strongSelf.failures[peerId] ?? 0) + 1
+                                strongSelf.failures[peerId] = failures
+                                let retryDelay = readStateRetryDelay(failures: failures)
+                                Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation retry \(operation) in \(retryDelay) s (failure \(failures))")
+                                operationDisposable?.set((Signal<Void, NoError>.single(Void())
+                                |> delay(retryDelay, queue: queue)).start(completed: { [weak self, weak activeOperation] in
+                                    guard let strongSelf = self, let activeOperation = activeOperation else {
+                                        return
+                                    }
+                                    if let current = strongSelf.activeOperations[peerId], current === activeOperation {
+                                        strongSelf.activeOperations.removeValue(forKey: peerId)
+                                        strongSelf.update()
+                                    }
+                                }))
                             }
                         }
                     }, completed: { [weak self, weak activeOperation] in
@@ -144,6 +128,7 @@ private final class SynchronizePeerReadStatesContextImpl {
                         if let activeOperation = activeOperation {
                             if let current = strongSelf.activeOperations[peerId], current === activeOperation {
                                 Logger.shared.log("SynchronizePeerReadStates", "\(peerId): operation completed \(operation)")
+                                strongSelf.failures.removeValue(forKey: peerId)
                                 strongSelf.activeOperations.removeValue(forKey: peerId)
                                 strongSelf.update()
                             }
@@ -174,12 +159,68 @@ private final class SynchronizePeerReadStatesStatesContext {
     }
 }
 
+/// On the core path (the Lean sync core on) the stored operations go to the read state's machine, which runs them (M6a,
+/// `syncCoreReadStateOperations`); otherwise each runs here.
 func managedSynchronizePeerReadStates(network: Network, postbox: Postbox, stateManager: AccountStateManager) -> Signal<Void, NoError> {
-    return Signal { _ in
-        let context = SynchronizePeerReadStatesStatesContext(network: network, postbox: postbox, stateManager: stateManager)
-        
+    return Signal { subscriber in
+        let accountPeerId = stateManager.accountPeerId
+        let ghostHidesReadReceipts = Atomic<Bool>(value: donutgramGhostModeBlocksContentReads())
+        let restoreLocalReadStates: (Bool) -> Void = { initial in
+            let hidesReadReceipts = donutgramGhostModeBlocksContentReads()
+            let previous = ghostHidesReadReceipts.swap(hidesReadReceipts)
+            if !initial && hidesReadReceipts == previous {
+                return
+            }
+            guard !hidesReadReceipts, DGSimpleSettings.shared.hasGhostLocalReads(accountPeerId: accountPeerId.toInt64()) else {
+                return
+            }
+            let _ = postbox.transaction { transaction -> Void in
+                guard !donutgramGhostModeBlocksContentReads() else {
+                    return
+                }
+                donutgramRestoreGhostLocalReads(transaction: transaction, accountPeerId: accountPeerId)
+            }.startStandalone()
+        }
+        let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: DGSimpleSettings.shared, queue: nil, using: { _ in
+            restoreLocalReadStates(false)
+        })
+        restoreLocalReadStates(true)
+
+        let disposable: Disposable
+        if stateManager.usesLeanSyncCore {
+            disposable = syncCoreReadStateOperations(postbox: postbox, stateManager: stateManager).start(next: subscriber.putNext)
+        } else {
+            let context = SynchronizePeerReadStatesStatesContext(network: network, postbox: postbox, stateManager: stateManager)
+            disposable = ActionDisposable {
+                context.dispose()
+            }
+        }
         return ActionDisposable {
-            context.dispose()
+            NotificationCenter.default.removeObserver(observer)
+            disposable.dispose()
+        }
+    }
+}
+
+/// The core path's feed: each state of the synchronize-read-state table, every operation with the chat's local mark,
+/// handed to the read state's machine (`AccountStateManager.showReadStates`).
+private func syncCoreReadStateOperations(postbox: Postbox, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    return Signal { _ in
+        let disposable = (postbox.synchronizePeerReadStatesView()
+        |> mapToSignal { view -> Signal<[SyncCoreReadStateSlot: SyncCoreReadStateStored], NoError> in
+            let operations = view.operations
+            return postbox.transaction { transaction -> [SyncCoreReadStateSlot: SyncCoreReadStateStored] in
+                var stored: [SyncCoreReadStateSlot: SyncCoreReadStateStored] = [:]
+                for (peerId, operation) in operations {
+                    stored[SyncCoreReadStateSlot(peerId: peerId, threadId: nil)] = syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: operation)
+                }
+                return stored
+            }
+        }).start(next: { stored in
+            stateManager.showReadStates(stored, threads: false)
+        })
+        return ActionDisposable {
+            disposable.dispose()
         }
     }
 }

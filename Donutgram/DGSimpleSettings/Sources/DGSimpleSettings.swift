@@ -91,12 +91,14 @@ public struct DGTabBarLayout: Equatable {
     public let hidden: Bool
     public let contacts: Bool
     public let calls: Bool
+    public let news: Bool
     public let wide: Bool
 
-    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool) {
+    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
         self.hidden = hidden
         self.contacts = contacts
         self.calls = calls
+        self.news = news
         self.wide = wide
     }
 }
@@ -139,6 +141,11 @@ public final class DGSimpleSettings {
         case ask = 2
     }
 
+    public enum ChannelJoinAction: Int, CaseIterable {
+        case addToNews = 0
+        case subscribe = 1
+    }
+
     public enum ChannelBottomButton: Int, CaseIterable {
         case discuss = 0
         case mute = 1
@@ -172,6 +179,7 @@ public final class DGSimpleSettings {
     private enum Key {
         static let wideChannelPosts = "donutgram.channels.widePosts"
         static let channelBottomButton = "donutgram.channels.bottomButton"
+        static let channelJoinAction = "donutgram.channels.joinAction"
         static let saveDeletedMessages = "donutgram.spy.saveDeletedMessages"
         static let semiTransparentDeletedMessages = "donutgram.spy.semiTransparentDeletedMessages"
         static let saveEditHistory = "donutgram.spy.saveEditHistory"
@@ -209,6 +217,7 @@ public final class DGSimpleSettings {
 
         static let hideTabBar = "donutgram.appearance.hideTabBar"
         static let showContactsTab = "donutgram.appearance.showContactsTab"
+        static let hideNewsTab = "donutgram.appearance.hideNewsTab"
         static let showCallsTab = "donutgram.appearance.showCallsTab"
         static let wideTabBar = "donutgram.appearance.wideTabBar"
         static let showProfileId = "donutgram.appearance.showProfileId"
@@ -300,6 +309,8 @@ public final class DGSimpleSettings {
         static let jumpToStartInChatMenu = "donutgram.chats.jumpToStartInChatMenu"
         static let downloadAcceleration = "donutgram.network.downloadAcceleration"
         static let accelerateUpload = "donutgram.network.accelerateUpload"
+        static let showMediaTransferSpeed = "donutgram.media.showTransferSpeed"
+        static let showVideoProcessingProgress = "donutgram.media.showVideoProcessingProgress"
     }
 
     private let defaults: UserDefaults
@@ -670,6 +681,18 @@ public final class DGSimpleSettings {
         return string(accountKey("visualProfileId", accountId: accountId))
     }
 
+    public func visualWalletBalanceText(accountId: Int64) -> String {
+        return string(accountKey("visualWalletBalance", accountId: accountId))
+    }
+
+    public func visualWalletBalance(accountId: Int64) -> Int64? {
+        return donutgramParseVisualWalletBalance(self.visualWalletBalanceText(accountId: accountId))
+    }
+
+    public func setVisualWalletBalanceText(_ text: String, accountId: Int64) {
+        setString(text, accountKey("visualWalletBalance", accountId: accountId))
+    }
+
     public func setVisualProfileId(_ value: String, accountId: Int64) {
         setString(value.trimmingCharacters(in: .whitespacesAndNewlines), accountKey("visualProfileId", accountId: accountId))
     }
@@ -740,14 +763,19 @@ public final class DGSimpleSettings {
 
     public var hideTabBar: Bool { get { bool(Key.hideTabBar) } set { setBool(newValue, Key.hideTabBar) } }
     public var showContactsTab: Bool { get { bool(Key.showContactsTab) } set { setBool(newValue, Key.showContactsTab) } }
+    public var hideNewsTab: Bool { get { bool(Key.hideNewsTab) } set { setBool(newValue, Key.hideNewsTab) } }
     public var showCallsTab: Bool { get { bool(Key.showCallsTab) } set { setBool(newValue, Key.showCallsTab) } }
     public var wideChannelPosts: Bool { get { bool(Key.wideChannelPosts) } set { setBool(newValue, Key.wideChannelPosts) } }
+    public var channelJoinAction: ChannelJoinAction {
+        get { ChannelJoinAction(rawValue: self.defaults.integer(forKey: Key.channelJoinAction)) ?? .addToNews }
+        set { setInteger(newValue.rawValue, Key.channelJoinAction) }
+    }
     public var channelBottomButton: ChannelBottomButton {
         get { ChannelBottomButton(rawValue: (self.defaults.object(forKey: Key.channelBottomButton) as? Int) ?? 1) ?? .mute }
         set { setInteger(newValue.rawValue, Key.channelBottomButton) }
     }
     public var tabBarLayout: DGTabBarLayout {
-        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar)
+        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: !hideNewsTab)
     }
     public var wideTabBar: Bool { get { bool(Key.wideTabBar) } set { setBool(newValue, Key.wideTabBar) } }
     public var showProfileId: Bool { get { bool(Key.showProfileId) } set { setBool(newValue, Key.showProfileId) } }
@@ -1405,6 +1433,18 @@ public final class DGSimpleSettings {
     /// 0: standard, 1: fast, 2: ultra. Values outside this range fall back to standard.
     public var downloadAcceleration: Int { get { min(max(integer(Key.downloadAcceleration), 0), 2) } set { setInteger(min(max(newValue, 0), 2), Key.downloadAcceleration) } }
     public var accelerateUpload: Bool { get { bool(Key.accelerateUpload) } set { setBool(newValue, Key.accelerateUpload) } }
+    public var showMediaTransferSpeed: Bool {
+        get { self.defaults.object(forKey: Key.showMediaTransferSpeed) == nil ? true : bool(Key.showMediaTransferSpeed) }
+        set { setBool(newValue, Key.showMediaTransferSpeed) }
+    }
+    public var showVideoProcessingProgress: Bool {
+        get { self.defaults.object(forKey: Key.showVideoProcessingProgress) == nil ? true : bool(Key.showVideoProcessingProgress) }
+        set { setBool(newValue, Key.showVideoProcessingProgress) }
+    }
+
+    public func shouldShowMediaTransferDetails(isProcessing: Bool) -> Bool {
+        return isProcessing ? self.showVideoProcessingProgress : self.showMediaTransferSpeed
+    }
     public var transcriptionBackend: TranscriptionBackend {
         get { TranscriptionBackend(rawValue: string(Key.transcriptionBackend)) ?? .auto }
         set { setString(newValue.rawValue, Key.transcriptionBackend) }

@@ -208,7 +208,7 @@ final class FullscreenControlsComponent: Component {
             let verificationIconSpacing: CGFloat = 2.0
             let verificationIconAlpha: CGFloat = 0.6
             var verificationIconSize: CGSize?
-            if let verificationIconFileId = component.verificationIconFileId {
+            if let verificationIconFileId = DonutgramVerificationDisplay.iconFileId(component.verificationIconFileId) {
                 let verificationIcon: ComponentView<Empty>
                 if let current = self.verificationIcon {
                     verificationIcon = current

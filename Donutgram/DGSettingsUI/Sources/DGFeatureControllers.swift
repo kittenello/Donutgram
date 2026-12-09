@@ -226,7 +226,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(22, 2, "hideTabBar", "Скрыть панель вкладок", s.hideTabBar, true),
             .toggle(23, 2, "contacts", "Вкладка «Контакты»", s.showContactsTab, true),
             .toggle(24, 2, "calls", "Вкладка «Звонки»", s.showCallsTab, true),
-            .toggle(25, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
+            .toggle(25, 2, "hideNewsTab", "Скрыть ленту новостей", s.hideNewsTab, true),
+            .toggle(26, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
         ]
         return result
     }, restartRequiredKeys: ["hideStories"], toggle: { key, value in
@@ -245,6 +246,7 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         case "onlineIndicator": s.showOnlineIndicator = value
         case "avatarGlow": s.avatarGlow = value
         case "hideTabBar": s.hideTabBar = value
+        case "hideNewsTab": s.hideNewsTab = value
         case "contacts": s.showContactsTab = value
         case "calls": s.showCallsTab = value
         case "wideTabBar": s.wideTabBar = value
@@ -380,15 +382,28 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
     }, select: { key in
         if let value = dgMenuChoice(key, of: "channelBottomButton").flatMap({ Int($0) }), let button = DGSimpleSettings.ChannelBottomButton(rawValue: value) {
             s.channelBottomButton = button
+        } else if let value = dgMenuChoice(key, of: "channelJoinAction").flatMap({ Int($0) }), let action = DGSimpleSettings.ChannelJoinAction(rawValue: value) {
+            s.channelJoinAction = action
         }
     }, menu: { key in
         guard key == "channelBottomButton" else {
             return []
         }
-        return DGSimpleSettings.ChannelBottomButton.allCases.map { button in
+        let memberOptions = DGSimpleSettings.ChannelBottomButton.allCases.map { button in
             DGMenuOption(key: "channelBottomButton:\(button.rawValue)", title: dgChannelBottomButtonTitle(button), isSelected: s.channelBottomButton == button)
         }
+        let joinOptions = DGSimpleSettings.ChannelJoinAction.allCases.map { action in
+            DGMenuOption(key: "channelJoinAction:\(action.rawValue)", title: dgChannelJoinActionTitle(action), isSelected: s.channelJoinAction == action, separatorBefore: action == .addToNews)
+        }
+        return memberOptions + joinOptions
     })
+}
+
+private func dgChannelJoinActionTitle(_ action: DGSimpleSettings.ChannelJoinAction) -> String {
+    switch action {
+    case .addToNews: return "Добавить в новости"
+    case .subscribe: return "Подписаться"
+    }
 }
 
 private func dgChannelBottomButtonTitle(_ value: DGSimpleSettings.ChannelBottomButton) -> String {
@@ -587,6 +602,7 @@ func dgLocalProfileSettingsController(context: AccountContext, focusKey: String?
             .disclosure(4, 0, "visualId", "ID профиля", profileId.isEmpty ? "Выкл" : profileId),
             .menu(5, 0, "visualLabel", "Метка", s.visualLabel(accountId: accountId).title),
             .menu(6, 0, "localVerification", "Локальная верификация", s.localVerification(accountId: accountId).title),
+            .disclosure(7, 0, "visualWalletBalance", "Баланс GRAM", s.visualWalletBalance(accountId: accountId) != nil ? s.visualWalletBalanceText(accountId: accountId) : "Выкл"),
             .header(10, 1, "PREMIUM"),
             .toggle(11, 1, "localPremium", "Локальный Telegram Premium", premium, true)
         ]
@@ -617,8 +633,25 @@ func dgLocalProfileSettingsController(context: AccountContext, focusKey: String?
         case "visualRating": return dgVisualRatingController(context: context)
         case "visualUsernames": return dgVisualUsernamesController(context: context)
         case "visualId": return dgVisualIdController(context: context)
+        case "visualWalletBalance": return dgVisualWalletBalanceController(context: context)
         default: return nil
         }
+    })
+}
+
+private func dgVisualWalletBalanceController(context: AccountContext, focusKey: String? = nil) -> ViewController {
+    let settings = DGSimpleSettings.shared
+    let accountId = context.account.peerId.toInt64()
+    return dgController(context: context, page: .visualWalletBalance, title: "Баланс GRAM", focusKey: focusKey, entries: {
+        let text = settings.visualWalletBalanceText(accountId: accountId)
+        let isValid = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || settings.visualWalletBalance(accountId: accountId) != nil
+        return [
+            .header(0, 0, "GRAM"),
+            .input(1, 0, "visualWalletBalance", text, "Количество GRAM"),
+            .info(2, 0, isValid ? "Пустое поле — обычный баланс. Сумма в выбранной валюте пересчитывается автоматически. Видно только вам." : "Введите число от 0 до 9223372036,854775807, до 9 знаков после запятой.")
+        ]
+    }, textUpdated: { key, value in
+        if key == "visualWalletBalance" { settings.setVisualWalletBalanceText(value, accountId: accountId) }
     })
 }
 
@@ -722,14 +755,6 @@ private func dgTranscriptionBackendTitle(_ backend: DGSimpleSettings.Transcripti
     }
 }
 
-private func dgTranscriptionBackendInfo(_ backend: DGSimpleSettings.TranscriptionBackend) -> String {
-    switch backend {
-    case .auto: return "Telegram, пока он может расшифровать сообщение сам — с Premium или бесплатными попытками. Иначе Apple: на устройстве или на серверах Apple."
-    case .telegram: return "Telegram использует облачный сервис распознавания."
-    case .apple: return "Apple распознаёт речь на устройстве, а если язык не поддерживается — на серверах Apple."
-    }
-}
-
 func dgMediaSettingsController(context: AccountContext, focusKey: String? = nil) -> ViewController {
     let s = DGSimpleSettings.shared
     let seekValues = [0, 5, 10, 15, 30]
@@ -786,6 +811,9 @@ func dgMediaSettingsController(context: AccountContext, focusKey: String? = nil)
             .menu(61, 6, "transcription", "Сервис расшифровки", dgTranscriptionBackendTitle(s.transcriptionBackend)),
             .header(70, 7, "МУЗЫКА В ПРОФИЛЕ"),
             .toggle(71, 7, "disableProfileMusicAutoplay", "Не включать музыку автоматически", s.disableProfileMusicAutoplay, true),
+            .header(80, 9, "ЗАГРУЗКА И ОБРАБОТКА"),
+            .toggle(81, 9, "showMediaTransferSpeed", "Скорость загрузки и выгрузки", s.showMediaTransferSpeed, true),
+            .toggle(82, 9, "showVideoProcessingProgress", "Прогресс обработки видео", s.showVideoProcessingProgress, true),
         ])
         return result
     }, toggle: { key, value in
@@ -804,6 +832,8 @@ func dgMediaSettingsController(context: AccountContext, focusKey: String? = nil)
         case "builtInMic": s.forceBuiltInMicrophone = value
         case "disableProfileMusicAutoplay": s.disableProfileMusicAutoplay = value
         case "gifScrubber": s.gifScrubber = value
+        case "showMediaTransferSpeed": s.showMediaTransferSpeed = value
+        case "showVideoProcessingProgress": s.showVideoProcessingProgress = value
         case "autoPause": s.autoPause = value
         case "autoPauseVideo": s.autoPauseMedia = dgUpdatedMask(s.autoPauseMedia, bit: 1, isOn: value)
         case "autoPauseVoice": s.autoPauseMedia = dgUpdatedMask(s.autoPauseMedia, bit: 2, isOn: value)
@@ -1031,7 +1061,7 @@ private func dgCurrentRowLocation(page: DGSettingsPage, key: String) -> (DGSetti
         return (.mainScreen, key)
     case .media where key == "rememberCamera":
         return (.media, "camera")
-    case .saving, .bypass, .shadowBan, .mainScreen, .messages, .stickers, .profiles, .media, .downloads, .security, .adsAndGifts, .localProfile, .about, .plugins, .iconAndIsland, .visualId, .visualRating, .visualUsernames, .visualPhone, .savedDeleted:
+    case .saving, .bypass, .shadowBan, .mainScreen, .messages, .stickers, .profiles, .media, .downloads, .security, .adsAndGifts, .localProfile, .about, .plugins, .iconAndIsland, .visualId, .visualRating, .visualUsernames, .visualPhone, .visualWalletBalance, .savedDeleted:
         return (page, key)
     }
 }
@@ -1083,7 +1113,7 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.security, key)
     case "disableAds", "hideGiftButton", "hideBirthdayNotifications", "disableGiftStarsRedirect":
         return (.adsAndGifts, key)
-    case "visualPhone", "visualRating", "visualUsernames", "visualId", "visualLabel", "localPremium":
+    case "visualPhone", "visualRating", "visualUsernames", "visualId", "visualLabel", "visualWalletBalance", "localPremium":
         return (.localProfile, key)
     default:
         return (.root, key)
@@ -1137,6 +1167,7 @@ func dgPageController(_ page: DGSettingsPage, context: AccountContext, focusKey:
     case .visualRating: return dgVisualRatingController(context: context, focusKey: focusKey)
     case .visualUsernames: return dgVisualUsernamesController(context: context, focusKey: focusKey)
     case .visualPhone: return dgVisualPhoneController(context: context, focusKey: focusKey)
+    case .visualWalletBalance: return dgVisualWalletBalanceController(context: context, focusKey: focusKey)
     case .savedDeleted: return dgSavedDeletedMessagesController(context: context, focusKey: focusKey)
     case .general, .ghostOptions, .silent, .appearance, .dialogId, .chats, .channelBottomButton, .glow, .stickerReplies, .chatListAppearance, .chatListTitle, .doubleTapSeek, .camera, .autoplayMedia, .autoPause, .musicPlaybackExceptions, .transcription, .reactions, .support, .iconAndEffects, .visualLabel:
         // dgCurrentRowLocation never leads to a page that is gone.

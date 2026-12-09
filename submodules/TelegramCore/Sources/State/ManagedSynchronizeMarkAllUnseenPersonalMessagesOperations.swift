@@ -65,7 +65,13 @@ private func withTakenOperation<T>(postbox: Postbox, peerId: PeerId, operationTy
     |> switchToLatest
 }
 
+/// On the core path (the Lean sync core on) the stored read-alls go to the counters machine, which sends each and
+/// acknowledges it in its commit (`syncCoreStoredReadAlls`, unread counters plan 3); otherwise each runs here. The same
+/// for the reactions' and poll votes' loops below.
 func managedSynchronizeMarkAllUnseenPersonalMessagesOperations(postbox: Postbox, network: Network, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    if stateManager.usesLeanSyncCore {
+        return syncCoreStoredReadAlls(postbox: postbox, stateManager: stateManager, kind: .mention)
+    }
     return Signal { _ in
         let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenPersonalMessages
         
@@ -111,143 +117,120 @@ func managedSynchronizeMarkAllUnseenPersonalMessagesOperations(postbox: Postbox,
     }
 }
 
-private enum GetUnseenIdsError {
-    case done
-    case error(MTRpcError)
+/// The core path's feed (unread counters plan 3, Task 10): the read-alls of `kind` the log holds, each with the version
+/// its read left on the key, handed to the counters machine (`AccountStateManager.showStoredReadAlls`), which sends each
+/// once the key's running one ended and acknowledges it in its commit (`MessageCounterExecutors.swift`, "Read-alls").
+private func syncCoreStoredReadAlls(postbox: Postbox, stateManager: AccountStateManager, kind: MessageCounterKind) -> Signal<Void, NoError> {
+    return Signal { _ in
+        let disposable = postbox.mergedOperationLogView(tag: messageCounterReadAllTag(kind), limit: syncCoreOutboxViewLimit).start(next: { view in
+            var stored: [MessageCounterKey: MessageCounterStoredReadAll] = [:]
+            for entry in view.entries {
+                guard let found = messageCounterStoredReadAll(peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex, contents: entry.contents, kind: kind) else {
+                    continue
+                }
+                if let current = stored[found.key], current.tagLocalIndex > found.readAll.tagLocalIndex {
+                    continue
+                }
+                stored[found.key] = found.readAll
+            }
+            stateManager.showStoredReadAlls(kind: kind, stored: stored)
+        })
+        return ActionDisposable {
+            disposable.dispose()
+        }
+    }
 }
 
+/// A mentions "mark all read": `messages.readMentions` of the chat or, with a thread, its topic (a monoforum thread keeps
+/// no mentions, and the request has no saved peer), repeated while the server reports more (`applyMarkAllUnseenAnswer`).
 private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenPersonalMessagesOperation) -> Signal<Void, NoError> {
-    guard let inputPeer = transaction.getPeer(peerId).flatMap(apiInputPeer) else {
-        return .complete()
-    }
-    let inputChannel = transaction.getPeer(peerId).flatMap(apiInputChannel)
-    let limit: Int32 = 100
-    let oneOperation: (Int32) -> Signal<Int32?, MTRpcError> = { maxId in
-        return network.request(Api.functions.messages.getUnreadMentions(flags: 0, peer: inputPeer, topMsgId: nil, offsetId: maxId, addOffset: maxId == 0 ? 0 : -1, limit: limit, maxId: maxId == 0 ? 0 : (maxId + 1), minId: 1))
-        |> mapToSignal { result -> Signal<(ids: [MessageId], keptUnread: Set<MessageId>), MTRpcError> in
-            let messages: [Api.Message]
+    let key = MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .mention)
+    if donutgramGhostModeBlocksContentReads() {
+        guard let selective = donutgramReadOrdinaryMentions(transaction: transaction, network: network, accountPeerId: stateManager.accountPeerId, key: key, maxId: operation.maxId, mode: .retrying) else {
+            return .complete()
+        }
+        return selective
+        |> mapToSignal { result -> Signal<Void, NoError> in
             switch result {
-                case let .messages(messagesData):
-                    messages = messagesData.messages
-                case let .channelMessages(channelMessagesData):
-                    messages = channelMessagesData.messages
-                case .messagesNotModified:
-                    messages = []
-                case let .messagesSlice(messagesSliceData):
-                    messages = messagesSliceData.messages
-            }
-            // Donutgram: reading a mention also reports its voice message, round video or
-            // self-destructing media as played, so in ghost mode such mentions stay unread on the
-            // server, as a single mention read does (synchronizeConsumeMessageContents).
-            var keptUnread = Set<MessageId>()
-            if donutgramGhostModeBlocksContentReads() {
-                for message in messages {
-                    if let id = message.id(), let storeMessage = StoreMessage(apiMessage: message, accountPeerId: stateManager.accountPeerId, peerIsForum: false), storeMessage.attributes.contains(where: { ($0 as? ConsumableContentMessageAttribute)?.consumed == false }) {
-                        keptUnread.insert(id)
-                    }
+            case let .completed(acknowledged, didReadAny, updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
                 }
-            }
-            return .single((messages.compactMap({ $0.id() }), keptUnread))
-        }
-        |> mapToSignal { ids, keptUnread -> Signal<Int32?, MTRpcError> in
-            let filteredIds = ids.filter { $0.id <= operation.maxId && !keptUnread.contains($0) }
-            if filteredIds.isEmpty {
-                return .single(ids.min()?.id)
-            }
-            if peerId.namespace == Namespaces.Peer.CloudChannel {
-                guard let inputChannel = inputChannel else {
-                    return .single(nil)
-                }
-                return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: filteredIds.map { $0.id }))
-                |> map { result -> Int32? in
-                    if ids.count < limit {
-                        return nil
-                    } else {
-                        return ids.min()?.id
-                    }
-                }
-            } else {
-                return network.request(Api.functions.messages.readMessageContents(id: filteredIds.map { $0.id }))
-                |> map { result -> Int32? in
-                    switch result {
-                        case let .affectedMessages(affectedMessagesData):
-                            let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                            stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
-                    }
-                    if ids.count < limit {
-                        return nil
-                    } else {
-                        return ids.min()?.id
-                    }
-                }
-            }
-        }
-    }
-    let currentMaxId = Atomic<Int32>(value: 0)
-    let loopOperations: Signal<Void, GetUnseenIdsError> = (
-        (
-            deferred {
-                return oneOperation(currentMaxId.with { $0 })
-            }
-            |> `catch` { error -> Signal<Int32?, GetUnseenIdsError> in
-                return .fail(.error(error))
-            }
-        )
-        |> mapToSignal { resultId -> Signal<Void, GetUnseenIdsError> in
-            if let resultId = resultId {
-                let previous = currentMaxId.swap(resultId)
-                if previous == resultId {
-                    return .fail(.done)
-                } else {
+                guard acknowledged || didReadAny else {
                     return .complete()
                 }
-            } else {
-                return .fail(.done)
+                return postbox.transaction { transaction -> Void in
+                    if acknowledged {
+                        confirmMessageCounterReadAll(transaction: transaction, key: key, version: operation.counterVersion)
+                    } else if didReadAny {
+                        touchMessageCounterReadAll(transaction: transaction, key: key)
+                    }
+                }
+            case let .definite(_, didReadAny, updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
+                }
+                guard didReadAny else {
+                    return .complete()
+                }
+                return postbox.transaction { transaction -> Void in
+                    touchMessageCounterReadAll(transaction: transaction, key: key)
+                }
+            case let .transient(updateGroups):
+                if !updateGroups.isEmpty {
+                    stateManager.addUpdateGroups(updateGroups)
+                }
+                return .complete()
             }
         }
-        |> `catch` { error -> Signal<Void, GetUnseenIdsError> in
-            switch error {
-                case .done, .error:
-                    return .fail(error)
-            }
-        }
-        |> restart
-    )
-    return loopOperations
+    }
+    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: key) else {
+        return .complete()
+    }
+
+    let signal = requestRetryingTransientErrors(request, logTag: "SynchronizeMarkAllUnseen", describe: { "messages.readMentions" })
+    |> map(Optional.init)
+    |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
+        return .fail(true)
+    }
+    |> mapToSignal { result -> Signal<Void, Bool> in
+        return applyMarkAllUnseenAnswer(result, postbox: postbox, stateManager: stateManager, peerId: peerId, key: key, counterVersion: operation.counterVersion)
+    }
+    return (signal |> restart)
     |> `catch` { _ -> Signal<Void, NoError> in
         return .complete()
     }
 }
 
-func markUnseenPersonalMessage(transaction: Transaction, id: MessageId, addSynchronizeAction: Bool) {
-    if let message = transaction.getMessage(id) {
-        var consume = false
-        inner: for attribute in message.attributes {
-            if let attribute = attribute as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed, !attribute.pending {
-                consume = true
-                break inner
+/// A "mark all read" answer: its pts (a channel's is the channel's), then the next round while the server reports more
+/// (`offset`), or the end (`.fail(true)`), which first confirms the counter key the read zeroed if nothing moved it
+/// since. A failed request ends the read without confirming.
+private func applyMarkAllUnseenAnswer(_ result: Api.messages.AffectedHistory?, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, key: MessageCounterKey, counterVersion: Int32?) -> Signal<Void, Bool> {
+    guard let result else {
+        return .fail(true)
+    }
+    switch result {
+    case let .affectedHistory(affectedHistoryData):
+        let (pts, ptsCount, offset) = (affectedHistoryData.pts, affectedHistoryData.ptsCount, affectedHistoryData.offset)
+        stateManager.addUpdateGroups([messageCounterReadAllPtsGroup(peerId: peerId, pts: pts, ptsCount: ptsCount)])
+        if offset == 0 {
+            return postbox.transaction { transaction -> Void in
+                confirmMessageCounterReadAll(transaction: transaction, key: key, version: counterVersion)
             }
-        }
-        if consume {
-            transaction.updateMessage(id, update: { currentMessage in
-                var attributes = currentMessage.attributes
-                loop: for j in 0 ..< attributes.count {
-                    if let attribute = attributes[j] as? ConsumablePersonalMentionMessageAttribute {
-                        attributes[j] = ConsumablePersonalMentionMessageAttribute(consumed: attribute.consumed, pending: true)
-                        break loop
-                    }
-                }
-                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
-            })
-            
-            if addSynchronizeAction {
-                transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: ConsumePersonalMessageAction())
+            |> castError(Bool.self)
+            |> mapToSignal { _ -> Signal<Void, Bool> in
+                return .fail(true)
             }
+        } else {
+            return .complete()
         }
     }
 }
 
 func managedSynchronizeMarkAllUnseenReactionsOperations(postbox: Postbox, network: Network, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    if stateManager.usesLeanSyncCore {
+        return syncCoreStoredReadAlls(postbox: postbox, stateManager: stateManager, kind: .reaction)
+    }
     return Signal { _ in
         let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenReactions
         
@@ -294,48 +277,17 @@ func managedSynchronizeMarkAllUnseenReactionsOperations(postbox: Postbox, networ
 }
 
 private func synchronizeMarkAllUnseenReactions(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenReactionsOperation) -> Signal<Void, NoError> {
-    guard let peer = transaction.getPeer(peerId) else {
+    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .reaction)) else {
         return .complete()
     }
-    guard let inputPeer = apiInputPeer(peer) else {
-        return .complete()
-    }
-    
-    var flags: Int32 = 0
-    var topMsgId: Int32?
-    var savedPeerId: Api.InputPeer?
-    if let threadId = operation.threadId {
-        if peer.isMonoForum {
-            if let subPeerId = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                flags |= 1 << 1
-                savedPeerId = subPeerId
-            }
-        } else {
-            flags |= 1 << 0
-            topMsgId = Int32(clamping: threadId)
-        }
-    }
-    
-    let signal = network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId))
+
+    let signal = requestRetryingTransientErrors(request, logTag: "SynchronizeMarkAllUnseen", describe: { "messages.readReactions" })
     |> map(Optional.init)
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }
     |> mapToSignal { result -> Signal<Void, Bool> in
-        if let result = result {
-            switch result {
-            case let .affectedHistory(affectedHistoryData):
-                let (pts, ptsCount, offset) = (affectedHistoryData.pts, affectedHistoryData.ptsCount, affectedHistoryData.offset)
-                stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
-                if offset == 0 {
-                    return .fail(true)
-                } else {
-                    return .complete()
-                }
-            }
-        } else {
-            return .fail(true)
-        }
+        return applyMarkAllUnseenAnswer(result, postbox: postbox, stateManager: stateManager, peerId: peerId, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .reaction), counterVersion: operation.counterVersion)
     }
     return (signal |> restart)
     |> `catch` { _ -> Signal<Void, NoError> in
@@ -344,6 +296,9 @@ private func synchronizeMarkAllUnseenReactions(transaction: Transaction, postbox
 }
 
 func managedSynchronizeMarkAllUnseenPollVotesOperations(postbox: Postbox, network: Network, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    if stateManager.usesLeanSyncCore {
+        return syncCoreStoredReadAlls(postbox: postbox, stateManager: stateManager, kind: .pollVote)
+    }
     return Signal { _ in
         let tag: PeerOperationLogTag = OperationLogTags.SynchronizeMarkAllUnseenPollVotes
         
@@ -390,49 +345,17 @@ func managedSynchronizeMarkAllUnseenPollVotesOperations(postbox: Postbox, networ
 }
 
 private func synchronizeMarkAllUnseenPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenReactionsOperation) -> Signal<Void, NoError> {
-    guard let peer = transaction.getPeer(peerId) else {
+    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .pollVote)) else {
         return .complete()
     }
-    guard let inputPeer = apiInputPeer(peer) else {
-        return .complete()
-    }
-    
-    var flags: Int32 = 0
-    var topMsgId: Int32?
-    var savedPeerId: Api.InputPeer?
-    if let threadId = operation.threadId {
-        if peer.isMonoForum {
-            if let subPeerId = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                flags |= 1 << 1
-                savedPeerId = subPeerId
-            }
-        } else {
-            flags |= 1 << 0
-            topMsgId = Int32(clamping: threadId)
-        }
-    }
-    let _ = savedPeerId
-    
-    let signal = network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId))
+
+    let signal = requestRetryingTransientErrors(request, logTag: "SynchronizeMarkAllUnseen", describe: { "messages.readPollVotes" })
     |> map(Optional.init)
     |> `catch` { _ -> Signal<Api.messages.AffectedHistory?, Bool> in
         return .fail(true)
     }
     |> mapToSignal { result -> Signal<Void, Bool> in
-        if let result = result {
-            switch result {
-            case let .affectedHistory(affectedHistoryData):
-                let (pts, ptsCount, offset) = (affectedHistoryData.pts, affectedHistoryData.ptsCount, affectedHistoryData.offset)
-                stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
-                if offset == 0 {
-                    return .fail(true)
-                } else {
-                    return .complete()
-                }
-            }
-        } else {
-            return .fail(true)
-        }
+        return applyMarkAllUnseenAnswer(result, postbox: postbox, stateManager: stateManager, peerId: peerId, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .pollVote), counterVersion: operation.counterVersion)
     }
     return (signal |> restart)
     |> `catch` { _ -> Signal<Void, NoError> in
@@ -472,9 +395,7 @@ func markUnseenReactionOrPollVotesMessage(transaction: Transaction, id: MessageI
                         break loop
                     }
                 }
-                var tags = currentMessage.tags
-                tags.remove(.unseenReaction)
-                tags.remove(.unseenPollVote)
+                let tags = currentMessage.tags
                 return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: media))
             })
             

@@ -34,6 +34,7 @@ swift_library(
     ],
     data = [":WalletSendAmountMetalSourcesBundle"],
     deps = [
+        "//Donutgram/DGSimpleSettings",
         "//submodules/AccountContext",
         "//submodules/AppBundle",
         "//submodules/AttachmentUI",
@@ -67,6 +68,7 @@ swift_library(
         "//submodules/WalletContext",
         "//submodules/PasscodeCore",
         "//submodules/TelegramUI/Components/Wallet/WalletAuthorizationUI",
+        "//submodules/TelegramUI/Components/Wallet/WalletStakingScreen",
         "//submodules/UndoUI",
     ],
     visibility = [

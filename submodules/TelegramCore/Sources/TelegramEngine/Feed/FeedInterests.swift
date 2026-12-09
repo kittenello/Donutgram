@@ -25,30 +25,20 @@ func _internal_refreshFeedInterestCategories(account: Account) -> Signal<Never, 
         |> ignoreValues
     }
 #else
-    // The feed API is parked (layer 233 has none): nothing to refresh.
+    // Parked (TELEGRAM_NEWS_FEED_API off): nothing to refresh.
     return .complete()
 #endif
 }
 
-/// The cached categories (nil before the first fetch), refreshed from the server on subscription.
+/// The cached categories (nil before the first fetch) and their changes, read from the device only:
+/// `_internal_refreshFeedInterestCategories` fetches them.
 func _internal_feedInterestCategories(account: Account) -> Signal<EngineInterestCategories?, NoError> {
     let key = PostboxViewKey.cachedItem(feedInterestCategoriesEntryId())
-    let cached = account.postbox.combinedView(keys: [key])
+    return account.postbox.combinedView(keys: [key])
     |> map { views -> EngineInterestCategories? in
         return (views.views[key] as? CachedItemView)?.value?.get(EngineInterestCategories.self)
     }
     |> distinctUntilChanged
-    let refresh = _internal_refreshFeedInterestCategories(account: account)
-    return Signal { subscriber in
-        let cachedDisposable = cached.start(next: { value in
-            subscriber.putNext(value)
-        })
-        let refreshDisposable = refresh.start()
-        return ActionDisposable {
-            cachedDisposable.dispose()
-            refreshDisposable.dispose()
-        }
-    }
 }
 
 /// Replaces the selection: optimistically in the cache, then on the server; reverts on failure.
@@ -68,6 +58,10 @@ func _internal_setFeedInterestCategories(account: Account, ids: [Int32]) -> Sign
     }
     |> mapToSignal { previous -> Signal<Never, NoError> in
         return account.network.request(Api.functions.feed.setInterestCategories(categoryIds: ids))
+        |> map { _ -> Void in
+            donutgramRequestGhostOfflineAfterAction(accountPeerId: account.peerId)
+            return Void()
+        }
         |> ignoreValues
         |> `catch` { error -> Signal<Never, NoError> in
             if error.errorDescription == "CATEGORY_ID_INVALID" {
@@ -89,7 +83,7 @@ func _internal_setFeedInterestCategories(account: Account, ids: [Int32]) -> Sign
         }
     }
 #else
-    // The feed API is parked (layer 233 has none): the selection is not changed.
+    // Parked (TELEGRAM_NEWS_FEED_API off): the selection is not changed.
     return .complete()
 #endif
 }
