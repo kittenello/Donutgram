@@ -56,7 +56,7 @@ private let dgEnglishStrings: [String: String] = [
     "АНИМАЦИЯ АВАТАРКИ": "AVATAR ANIMATION",
     "Анимация в профиле с цветом": "Animate With a Profile Color",
     "Анимация в профиле без цвета": "Animate Without a Profile Color",
-    "В Профиле v2 при прокрутке аватарка уходит в верхнюю часть экрана.": "In Profile v2, the avatar moves into the top of the screen as you scroll.",
+    "В Профиле v2 аватарка при прокрутке уходит в Dynamic Island. Если настройка выключена, аватарка плавно исчезает.": "In Profile v2, the avatar moves into the Dynamic Island as you scroll. Turn this off to fade the avatar out instead.",
     "Спрашивать перед раскрытием онлайна": "Ask Before Revealing Online Status",
     "Показать, что вы в сети?": "Reveal Your Online Status?",
     "Это действие может ненадолго показать, что вы в сети.": "This action may briefly show that you’re online.",

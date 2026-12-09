@@ -204,6 +204,35 @@ final class ProfileCollapseTests: XCTestCase {
         XCTAssertEqual(c.avatarRadius, 60.0)
         XCTAssertEqual(c.suction, 0.0)
         XCTAssertEqual(c.suctionAlpha, 0.0)
+        XCTAssertEqual(c.avatarAlpha, 1.0)
+    }
+
+    func test_collapse_optOutFadesAvatarWithoutPullingItIntoIsland() {
+        var plain = input(scroll: 0.0, island: nil)
+        plain.fadesAvatarWhileScrolling = true
+        let rest = profileCollapse(plain)
+        XCTAssertEqual(rest.avatarAlpha, 1.0)
+
+        plain.scroll = 40.0
+        let moving = profileCollapse(plain)
+        XCTAssertEqual(moving.avatarCenter.y, rest.avatarCenter.y - plain.scroll)
+        XCTAssertEqual(moving.avatarRadius, rest.avatarRadius)
+        XCTAssertGreaterThan(moving.avatarAlpha, 0.0)
+        XCTAssertLessThan(moving.avatarAlpha, 1.0)
+        XCTAssertEqual(moving.suctionAlpha, 0.0)
+        XCTAssertEqual(moving.islandBackdropAlpha, 0.0)
+
+        plain.scroll = 70.0
+        XCTAssertEqual(profileCollapse(plain).avatarAlpha, 0.0)
+        XCTAssertEqual(profileCollapse(plain).titleFraction, profileCollapse(input(scroll: 70.0)).titleFraction)
+    }
+
+    func test_collapse_islandBackdropExistsOnlyDuringSuction() {
+        XCTAssertEqual(profileCollapse(input(scroll: 0.0)).islandBackdropAlpha, 0.0)
+        let moving = profileCollapse(input(scroll: 67.5))
+        XCTAssertEqual(moving.avatarAlpha, 1.0)
+        XCTAssertEqual(moving.islandBackdropAlpha, 1.0)
+        XCTAssertEqual(profileCollapse(input(scroll: 135.0)).islandBackdropAlpha, 0.0)
     }
 
     func test_collapse_titleLine_twoLines() {

@@ -516,7 +516,7 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
             .header(40, 4, "АНИМАЦИЯ АВАТАРКИ"),
             .toggle(41, 4, "animateColoredProfileAvatar", "Анимация в профиле с цветом", s.animateColoredProfileAvatar, true),
             .toggle(42, 4, "animatePlainProfileAvatar", "Анимация в профиле без цвета", s.animatePlainProfileAvatar, true),
-            .info(43, 4, "В Профиле v2 при прокрутке аватарка уходит в верхнюю часть экрана."),
+            .info(43, 4, "В Профиле v2 аватарка при прокрутке уходит в Dynamic Island. Если настройка выключена, аватарка плавно исчезает."),
         ])
         return result
     }, restartRequiredKeys: ["premiumStatuses", "hideVerification"], toggle: { key, value in

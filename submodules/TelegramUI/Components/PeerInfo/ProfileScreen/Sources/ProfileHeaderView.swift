@@ -72,6 +72,7 @@ final class ProfileHeaderView: UIView {
     private var softCopyIsValid = false
     /// The island's black bridge and the photo's darkening (`ProfileSuctionView`), over the avatar.
     let suctionView = ProfileSuctionView()
+    var showsIslandBackdrop = false
     /// The name's lines, in a view framed to them: the chat's expansion lends the name as one label. The lines sit in
     /// `nameContent`, which the scroll scales, so the container's bounds are the name's on-screen size.
     let nameContainer = UIView()
@@ -947,6 +948,7 @@ final class ProfileHeaderView: UIView {
         let avatarTransform = CGAffineTransform(scaleX: avatarScale, y: avatarScale)
         writer.bounds(self.avatarContainer, CGRect(origin: CGPoint(), size: CGSize(width: radius * 2.0, height: radius * 2.0)))
         writer.center(self.avatarContainer, CGPoint(x: collapse.avatarCenter.x, y: collapse.avatarCenter.y + childScroll))
+        writer.alpha(self.avatarContainer, collapse.avatarAlpha)
         writer.hidden(self.avatarContainer, radius < 0.01 || hidesAvatarForPhoto || self.hidesAvatarForStories)
         writer.event {
             // The long press only where the tap would be taken: unscrolled, the round avatar shown.
@@ -1004,7 +1006,8 @@ final class ProfileHeaderView: UIView {
                 neck: profileSuctionNeck(suction: collapse.suction),
                 screenScale: UIScreenScale
             )
-            self.suctionView.apply(size: area.size, paths: paths, darkening: collapse.darkening, islandShade: collapse.islandShade, islandBottom: localIsland.maxY, writer: writer)
+            let backdropAlpha = self.showsIslandBackdrop ? collapse.islandBackdropAlpha : nil
+            self.suctionView.apply(size: area.size, paths: paths, darkening: collapse.darkening, islandShade: collapse.islandShade, island: localIsland, backdropAlpha: backdropAlpha, writer: writer)
         } else {
             writer.hidden(self.suctionView, true)
         }

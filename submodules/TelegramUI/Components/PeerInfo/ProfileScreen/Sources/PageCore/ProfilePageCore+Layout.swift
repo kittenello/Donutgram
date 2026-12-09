@@ -192,8 +192,8 @@ extension ProfilePageCore {
             hasProfileColor = false
         }
         let animatesAvatar = !page.usesDonutgramAvatarAnimationSettings || DGSimpleSettings.shared.animatesProfileAvatar(hasProfileColor: hasProfileColor)
-        let island = animatesAvatar ? profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth) : nil
-        let restGeometry = ProfileCollapseInput(
+        let screenIsland = profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth)
+        var restGeometry = ProfileCollapseInput(
             scroll: 0.0,
             rowCenterY: rowCenterY,
             header: layout,
@@ -201,7 +201,7 @@ extension ProfilePageCore {
             bandWidth: bandWidth,
             nameLineCount: nameLines.lines.count,
             nameRestCenter: self.headerView.nameRestCenter,
-            island: island,
+            island: animatesAvatar ? screenIsland : nil,
             nameWidth: ProfileHeaderView.titleWidth(snapshot, fontSize: ProfileCollapseMetrics.nameFontSize),
             titleNameWidth: ProfileHeaderView.titleWidth(snapshot, fontSize: ProfileCollapseMetrics.titleNameFontSize),
             statusWidth: ProfileHeaderView.statusWidth(snapshot),
@@ -211,6 +211,8 @@ extension ProfilePageCore {
             titleRoomInsets: page.titleRoomInsets,
             islandCornerRadius: cutout?.bottomCornerRadius
         )
+        restGeometry.fadesAvatarWhileScrolling = !animatesAvatar && screenIsland != nil
+        self.headerView.showsIslandBackdrop = page.usesDonutgramAvatarAnimationSettings && !hasProfileColor && theme.overallDarkAppearance
         self.headerView.restGeometry = restGeometry
         self.screenCornerRadius = page.deviceMetrics.screenCornerRadius
         self.photoCanExpand = hasPhoto && profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth)
