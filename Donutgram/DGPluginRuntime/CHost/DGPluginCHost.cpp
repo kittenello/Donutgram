@@ -154,7 +154,7 @@ static bool resumeNative(DGJSHost *h) {
     return true;
 }
 
-static int interrupt(JSRuntime *, void *opaque) {
+static int interrupt(JSContext *, void *opaque) {
     auto *h = static_cast<DGJSHost *>(opaque);
     if (h->stopped.load()) { if (!h->error) h->error = "cancelled"; JS_SetStopped(h->runtime); return 1; }
     if (JS_IsStopped(h->runtime)) { fail(h, "native_work_limit"); return 1; }
@@ -225,7 +225,7 @@ static JSModuleDef *loadModule(JSContext *ctx, const char *name, void *opaque) {
 
 static JSValue requestNative(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
     auto *h = static_cast<DGJSHost *>(JS_GetContextOpaque(ctx));
-    if (interrupt(h->runtime, h)) return JS_EXCEPTION;
+    if (interrupt(ctx, h)) return JS_EXCEPTION;
     if (argc != 1 || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx, "invalid_request");
     size_t count = 0;
     const char *json = JS_ToCStringLen(ctx, &count, argv[0]);
@@ -366,7 +366,7 @@ extern "C" int dgjs_pump(DGJSHost *h) {
         if (std::chrono::steady_clock::now() >= h->nativeWaitUntil) { fail(h, "native_wait_timeout"); return -1; }
         return 2;
     }
-    if (interrupt(h->runtime, h)) return -1;
+    if (interrupt(h->context, h)) return -1;
     for (unsigned slice = 0; slice < 256; ++slice) {
         if (++h->jobs > 4096) { fail(h, "microtask_limit"); return -1; }
         if (JS_IsException(h->task)) return capture(h);
@@ -405,7 +405,7 @@ extern "C" int dgjs_pump(DGJSHost *h) {
             fail(h, "unresolved_promise");
             return -1;
         }
-        if (interrupt(h->runtime, h)) return -1;
+        if (interrupt(h->context, h)) return -1;
     }
     return 1;
 }
@@ -434,7 +434,7 @@ extern "C" int dgjs_reply(DGJSHost *h, int64_t id, const char *json) {
         beginOperation(h, std::chrono::milliseconds(250));
     }
     JS_UpdateStackTop(h->runtime);
-    if (interrupt(h->runtime, h)) return -1;
+    if (interrupt(h->context, h)) return -1;
     JSValue args[2] = { JS_NewInt64(h->context, id), JS_ParseJSON(h->context, json, strlen(json), "<reply>") };
     if (JS_IsException(args[1])) { JS_FreeValue(h->context, args[0]); return capture(h); }
     JSValue result = call(h, "__dgReply", 2, args);

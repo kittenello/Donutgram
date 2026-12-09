@@ -59,7 +59,7 @@ def main():
     objects = []
     for source in ENGINE_SOURCES:
         output = build / (source + ".o")
-        run([cc, "-c", "-O2", "-DQUICKJS_NG_BUILD", "-Ithird-party/quickjs-ng/include", "-Ithird-party/quickjs-ng/quickjs",
+        run([cc, "-c", "-O2", "-DQUICKJS_NG_BUILD", "-DQJS_DISABLE_DUMPS", "-Ithird-party/quickjs-ng/include", "-Ithird-party/quickjs-ng/quickjs",
              "third-party/quickjs-ng/quickjs/" + source + ".c", "-w", "-o", str(output)])
         objects.append(str(output))
     host = [cxx, "-std=c++17", "-O2", "-DQUICKJS_NG_BUILD", "-IDonutgram/DGPluginRuntime/CHost/include", "-Ithird-party/quickjs-ng/include",

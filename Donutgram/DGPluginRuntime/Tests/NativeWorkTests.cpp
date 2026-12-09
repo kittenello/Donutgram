@@ -45,7 +45,7 @@ static int settle(DGJSHost *host, int status) {
     return status;
 }
 
-static int compileInterrupt(JSRuntime *, void *opaque) {
+static int compileInterrupt(JSContext *, void *opaque) {
     return ++*static_cast<unsigned *>(opaque) >= 5;
 }
 

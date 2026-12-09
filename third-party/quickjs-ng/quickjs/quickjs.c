@@ -4756,7 +4756,7 @@ static inline __exception int js_native_work(JSContext *ctx, uint64_t units)
         rt->native_work_remaining -= units;
         if (units >= rt->native_work_until_poll) {
             rt->native_work_until_poll = 1024;
-            stop = rt->interrupt_handler && rt->interrupt_handler(rt, rt->interrupt_opaque);
+            stop = rt->interrupt_handler && rt->interrupt_handler(ctx, rt->interrupt_opaque);
         } else {
             rt->native_work_until_poll -= units;
         }
@@ -48690,8 +48690,11 @@ static JSValue js_string_indexOf(JSContext *ctx, JSValueConst this_val,
     }
     ret = -1;
     if (inc > 0) {
-        if (len >= v_len && start <= stop)
-            ret = string_indexof(p, p1, start);
+        if (len >= v_len && start <= stop) {
+            ret = string_indexof(ctx, p, p1, start);
+            if (ret == -2)
+                goto fail;
+        }
     } else if (len >= v_len && inc * (stop - start) >= 0) {
         for (i = start;; i += inc) {
             if (!string_cmp(p, p1, i, 0, v_len)) {
@@ -48719,7 +48722,7 @@ static JSValue js_string_includes(JSContext *ctx, JSValueConst this_val,
                                   int argc, JSValueConst *argv, int magic)
 {
     JSValue str, v = JS_UNDEFINED;
-    int i, len, v_len, pos, start, stop, ret;
+    int len, v_len, pos, start, stop, ret;
     JSString *p;
     JSString *p1;
 
@@ -48760,7 +48763,10 @@ static JSValue js_string_includes(JSContext *ctx, JSValueConst this_val,
     }
     if (start >= 0 && start <= stop) {
         if (start < stop) {
-            ret = string_indexof(p, p1, start) >= 0;
+            int index = string_indexof(ctx, p, p1, start);
+            if (index == -2)
+                goto fail;
+            ret = index >= 0;
         } else {
             ret = !string_cmp(p, p1, start, 0, v_len);
         }

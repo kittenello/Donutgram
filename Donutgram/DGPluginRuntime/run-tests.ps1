@@ -21,7 +21,7 @@ try {
     $objects = @()
     foreach ($source in @('quickjs', 'dtoa', 'libregexp', 'libunicode')) {
         $object = Join-Path $BuildPath ($source + '.o')
-        $command = 'call "' + $vc + '" >nul && "' + $clang + '" -c -O2 -DQUICKJS_NG_BUILD -Ithird-party/quickjs-ng/include -Ithird-party/quickjs-ng/quickjs third-party/quickjs-ng/quickjs/' + $source + '.c -Wno-everything -o "' + $object + '"'
+        $command = 'call "' + $vc + '" >nul && "' + $clang + '" -c -O2 -DQUICKJS_NG_BUILD -DQJS_DISABLE_DUMPS -Ithird-party/quickjs-ng/include -Ithird-party/quickjs-ng/quickjs third-party/quickjs-ng/quickjs/' + $source + '.c -Wno-everything -o "' + $object + '"'
         cmd /c $command
         if ($LASTEXITCODE -ne 0) { throw ('compile failed: ' + $source) }
         $objects += '"' + $object + '"'
