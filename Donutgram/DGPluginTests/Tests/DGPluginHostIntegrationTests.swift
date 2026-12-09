@@ -734,6 +734,26 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.setEnabled(id: secondId, enabled: true, completion: $0) }.get()
     }
 
+    func testStorageReadsFitTheBrokerReplyLimit() throws {
+        let permission = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "storage reply sizes")
+        let package = try self.package(permissions: [permission], body: """
+        const value = '/'.repeat(65000);
+        await api.storage.set('value', value);
+        if (await api.storage.get('value') !== value) throw Error('stored value could not be read');
+        const keys = ['value'];
+        for (let n = 0; n < 128; n++) {
+          const key = String(n).padStart(3, '0') + String.fromCharCode(1).repeat(125);
+          await api.storage.set(key, n);
+          keys.push(key);
+        }
+        if (JSON.stringify(await api.storage.keys()) !== JSON.stringify(keys.sort())) {
+          throw Error('storage keys missing, duplicated or out of order');
+        }
+        """)
+        let id = try self.install(package, permissions: [permission])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+    }
+
     func testDeepStorageCannotPoisonPersistedDeviceState() throws {
         let permission = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "bounded state")
         let package = try self.package(permissions: [permission], body: "let value=null;for(let n=0;n<30;n++)value=[value];let denied=false;try{await api.storage.set('deep',value)}catch(e){denied=e.code==='quota_exceeded'}if(!denied)throw Error('unbounded storage accepted');if(await api.storage.get('deep')!==null)throw Error('rejected storage persisted');")

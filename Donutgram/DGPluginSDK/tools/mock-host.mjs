@@ -143,7 +143,11 @@ function host(method, params) {
   if (method === 'storage.get') return storage.get(params.key) ?? null;
   if (method === 'storage.set') { storage.set(params.key, params.value); return null; }
   if (method === 'storage.remove') { storage.delete(params.key); return null; }
-  if (method === 'storage.keys') return [...storage.keys()];
+  if (method === 'storage.keys') {
+    const keys = [...storage.keys()].sort().filter(key => params.after === undefined || key > params.after);
+    const page = keys.slice(0, 64);
+    return {keys: page, next: keys.length > page.length ? page.at(-1) : null};
+  }
   if (method === 'capabilities.has') return grants.some((grant) => grant.capability === params.capability && (grant.capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope)));
   if (method === 'capabilities.list') {
     const methods = {...rules,

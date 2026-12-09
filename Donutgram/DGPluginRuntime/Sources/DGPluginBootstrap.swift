@@ -98,7 +98,16 @@ enum DGPluginBootstrap {
       get: (key) => request('storage.get', {key}),
       set: (key, value) => request('storage.set', {key, value}),
       remove: (key) => request('storage.remove', {key}),
-      keys: () => request('storage.keys')
+      async keys() {
+        const keys = [];
+        let after = null;
+        do {
+          const page = await request('storage.keys', after === null ? {} : {after});
+          for (const key of page.keys) keys.push(key);
+          after = page.next;
+        } while (after !== null);
+        return keys;
+      }
     }),
     settings: Object.freeze({get: () => request('settings.get'), set: (values) => request('settings.set', {values})}),
     capabilities: Object.freeze({has: (capability) => request('capabilities.has', {capability}), list: () => request('capabilities.list')}),
