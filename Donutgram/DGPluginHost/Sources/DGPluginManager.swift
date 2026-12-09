@@ -1366,9 +1366,11 @@ public final class DGPluginManager {
             }
             try authorize(rule, record: record, account: account, execution: execution)
             guard rule.available else { throw DGPluginError(code: "feature_unavailable", message: "this adapter is not available in this client") }
+            if method == "messages.send", execution.chatCommandRequest == nil {
+                throw DGPluginError(code: "scope_denied", message: "run a plugin command from the recipient chat to send")
+            }
             if ["messages.send", "messages.edit", "messages.delete"].contains(method) {
-                // They need no per-message gesture, so a loop or a buggy handler could flood the open chat and get the
-                // account limited: at most five in ten seconds and twenty a minute, whatever the adapter answers.
+                // Bound the effects of any single command or sequence of commands, whatever the adapter answers.
                 execution.messageActionTimes.removeAll { now - $0 >= 60 }
                 guard execution.messageActionTimes.count < 20, execution.messageActionTimes.filter({ now - $0 < 10 }).count < 5 else {
                     throw DGPluginError(code: "rate_limited", message: "plugins may send, edit or delete at most five messages in ten seconds and twenty a minute")

@@ -596,18 +596,40 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == laterId })?.state, .running)
     }
 
-    func testDirectMessageMethodsNeedGrantsWithoutRequiringAPerMessageGesture() throws {
-        let permissions = [("messages.send", "chosenRecipient"), ("messages.edit", "selectedMessages"), ("messages.delete", "selectedMessages")].map { DGPluginPermission(capability: $0.0, scope: $0.1, reason: "explicit message automation") }
+    func testDirectSendRequiresANativeChatCommand() throws {
+        let permissions = [("messages.send", "chosenRecipient"), ("messages.edit", "selectedMessages"), ("messages.delete", "selectedMessages"), ("ui.contribute", "composer")].map { DGPluginPermission(capability: $0.0, scope: $0.1, reason: "explicit message automation") }
         var calls: [String] = []
         self.manager.nativeRequest = { _, method, _, valid, completion in
             XCTAssertTrue(valid())
             calls.append(method)
             completion(.success(.null))
         }
-        let package = try self.package(permissions: permissions, body: "await api.messages.send({text:'direct'});await api.messages.edit({handle:'selected',text:'edited'});await api.messages.delete({handle:'selected'});")
+        let package = try self.package(permissions: permissions, body: """
+            try { await api.messages.send({text:'background'}); throw Error('send accepted at activation'); }
+            catch (error) { if (error.code !== 'permission_denied') throw error; }
+            await api.messages.edit({handle:'selected',text:'edited'});
+            await api.messages.delete({handle:'selected'});
+            await api.commands.register({id:'send',title:'Send',placement:'composer',run:()=>api.messages.send({text:'direct'})});
+            """)
         let id = try self.install(package, permissions: permissions)
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-        XCTAssertEqual(calls, ["messages.send", "messages.edit", "messages.delete"])
+        XCTAssertEqual(calls, ["messages.edit", "messages.delete"])
+        let unbound = self.result { self.manager.runCommand(installationId: id, commandId: "send", completion: $0) }
+        switch unbound {
+        case .success: XCTFail("direct send accepted without a native chat command")
+        case let .failure(error): XCTAssertEqual(error.code, "scope_denied")
+        }
+        var chatCalls: [DGPluginJSON] = []
+        let chatRequest: DGPluginNativeRequest = { installationId, method, params, valid, completion in
+            XCTAssertEqual(installationId, id)
+            XCTAssertEqual(method, "messages.send")
+            XCTAssertTrue(valid())
+            chatCalls.append(params)
+            completion(.success(.null))
+        }
+        try self.result { self.manager.runCommand(installationId: id, commandId: "send", chatRequest: chatRequest, completion: $0) }.get()
+        XCTAssertEqual(chatCalls, [.object(["text": .string("direct")])])
+        XCTAssertEqual(calls, ["messages.edit", "messages.delete"])
     }
 
     func testMessageAutomationCannotBorrowReadOrInteractiveSendGrants() throws {

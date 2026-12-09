@@ -13,6 +13,13 @@ import DGPluginHost
 import DGPluginsUI
 import DGPluginViewAdapters
 
+struct DGPluginCommandRecipient {
+    let peerId: EnginePeer.Id
+    let threadId: Int64?
+    let threadReply: EngineMessageReplySubject?
+    let sendAsPeerId: EnginePeer.Id?
+}
+
 private var dgAdditionalPluginStateKey: UInt8 = 0
 
 private final class DGPluginAdditionalState {
@@ -114,6 +121,7 @@ extension ChatControllerImpl {
         dgPluginChatState.lifetime.close()
         dgPluginChatState.outgoingSendPending = false
         dgPluginChatState.selectedMessages.removeAll()
+        dgPluginChatState.activeCommands.removeAll()
         dgPluginChatState.drafts.removeAll()
         dgAdditionalPluginState.releaseScopes()
     }
@@ -152,12 +160,12 @@ extension ChatControllerImpl {
     }
 
     /// The reply to the open thread's root that files a message into it, as `transformEnqueueMessages` adds it.
-    private func dgPluginThreadReply() -> EngineMessageReplySubject? {
+    func dgPluginThreadReply() -> EngineMessageReplySubject? {
         guard case let .replyThread(replyThreadMessage) = chatLocation, let effectiveMessageId = replyThreadMessage.effectiveMessageId else { return nil }
         return EngineMessageReplySubject(messageId: effectiveMessageId, quote: nil, innerSubject: nil)
     }
 
-    func dgHandleAdditionalPluginRequest(installationId: String, method: String, params: DGPluginJSON, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Bool {
+    func dgHandleAdditionalPluginRequest(installationId: String, method: String, params: DGPluginJSON, commandRecipient: DGPluginCommandRecipient?, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Bool {
         let supported: Set<String> = ["messages.read", "messages.send", "messages.edit", "messages.delete", "chats.metadata", "peers.read", "navigation.open", "notifications.local", "files.pick", "files.read", "messages.prepare", "messages.sendInteractive", "messages.compose", "translation.request"]
         guard supported.contains(method) else { return false }
         let manager = DGPluginManager.shared(accountKey: String(context.account.id.int64))
@@ -238,7 +246,7 @@ extension ChatControllerImpl {
             case "messages.prepare", "messages.compose", "messages.sendInteractive":
                 try dgPluginMessageAction(installationId: installationId, scope: scope, method: method, arguments: arguments, pluginName: pluginName, validity: validity, completion: completion)
             case "messages.send", "messages.edit", "messages.delete":
-                try dgPluginDirectMessageAction(installationId: installationId, scope: scope, method: method, arguments: arguments, validity: validity, completion: completion)
+                try dgPluginDirectMessageAction(installationId: installationId, scope: scope, method: method, arguments: arguments, commandRecipient: commandRecipient, validity: validity, completion: completion)
             case "translation.request":
                 guard Set(arguments.keys).isSubset(of: ["targetLanguage", "text"]), let language = arguments["targetLanguage"]?.stringValue, language.range(of: "^[A-Za-z]{2,3}(-[A-Za-z]{2,8})?$", options: .regularExpression) != nil, let text = dgPluginSelectedText(installationId: installationId), !text.isEmpty, text.utf16.count <= 4096, arguments["text"] == nil || arguments["text"] == .string(text) else { throw DGPluginError(code: "scope_denied", message: "translation requires the exact native text selection") }
                 dgPluginConfirm(installationId: installationId, scope: scope, title: pluginName, text: dgPluginText("Перевести через Telegram · ", "Translate with Telegram · ") + language + "\n\n" + text, validity: validity, completion: completion) { [weak self] finish, confirmationCurrent, resources in
@@ -335,11 +343,10 @@ extension ChatControllerImpl {
         DispatchQueue.main.asyncAfter(deadline: .now() + 45) { finish(.failure(DGPluginError(code: "timeout", message: "native confirmation expired"))) }
     }
 
-    private func dgPluginDirectMessageAction(installationId: String, scope: String, method: String, arguments: [String: DGPluginJSON], validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) throws {
+    private func dgPluginDirectMessageAction(installationId: String, scope: String, method: String, arguments: [String: DGPluginJSON], commandRecipient: DGPluginCommandRecipient?, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) throws {
         guard dgPluginSafeComposer(), let peerId = chatLocation.peerId else { throw DGPluginError(code: "scope_denied", message: "an active chat is required") }
         let manager = DGPluginManager.shared(accountKey: String(context.account.id.int64))
         let threadId = chatLocation.threadId
-        let threadReply = dgPluginThreadReply()
         let lifetime = dgPluginChatState.lifetime
         let chatCurrent = lifetime.snapshot()
         let sendCurrent = { chatCurrent() && validity() }
@@ -353,6 +360,11 @@ extension ChatControllerImpl {
         }
         let messageId: EngineMessage.Id?
         if method == "messages.send" {
+            guard let commandRecipient, commandRecipient.peerId == peerId, commandRecipient.threadId == threadId,
+                  presentationInterfaceState.renderedPeer?.chatMainPeer?.id == peerId,
+                  commandRecipient.sendAsPeerId == presentationInterfaceState.currentSendAsPeerId else {
+                throw DGPluginError(code: "scope_denied", message: "the recipient or send-as identity no longer matches the chat command")
+            }
             guard Set(arguments.keys) == ["text"], presentationInterfaceState.sendPaidMessageStars == nil else { throw DGPluginError(code: "permission_denied", message: "only ordinary unpaid text can be sent") }
             messageId = nil
         } else {
@@ -386,8 +398,8 @@ extension ChatControllerImpl {
         guard let token else { throw DGPluginError(code: "quota_exceeded", message: "native resource limit reached") }
         lifetime.own(token) { finish(.failure(DGPluginError(code: "cancelled", message: "chat closed"))) }
         guard sendCurrent() else { finish(.failure(DGPluginError(code: "cancelled", message: "message action is no longer current"))); return }
-        if method == "messages.send", let text {
-            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: peerId, threadId: threadId, threadReply: threadReply, text: text, sendAsPeerId: presentationInterfaceState.currentSendAsPeerId, isCurrent: sendCurrent) |> take(1) |> deliverOnMainQueue).start(next: { queued in
+        if method == "messages.send", let text, let commandRecipient {
+            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: commandRecipient.peerId, threadId: commandRecipient.threadId, threadReply: commandRecipient.threadReply, text: text, sendAsPeerId: commandRecipient.sendAsPeerId, isCurrent: sendCurrent) |> take(1) |> deliverOnMainQueue).start(next: { queued in
                 finish(queued ? .success(.object(["status": .string("queued")])) : .failure(DGPluginError(code: "send_failed", message: "message was not queued")))
             }))
         } else if let messageId {

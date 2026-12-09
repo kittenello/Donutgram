@@ -18,7 +18,7 @@ final class DGPluginPolicyTests: XCTestCase {
         for (method, capability, scope) in [("messages.send", "messages.send", "chosenRecipient"), ("messages.edit", "messages.edit", "selectedMessages"), ("messages.delete", "messages.delete", "selectedMessages"), ("messages.interceptor.register", "messages.intercept", "activeComposer")] {
             XCTAssertEqual(DGPluginPolicy.methods[method]?.capability, capability)
             XCTAssertEqual(DGPluginPolicy.methods[method]?.scope, scope)
-            XCTAssertEqual(DGPluginPolicy.methods[method]?.requiresGesture, false)
+            XCTAssertEqual(DGPluginPolicy.methods[method]?.requiresGesture, method == "messages.send")
             let permission = DGPluginPermission(capability: capability, scope: scope, reason: "message automation")
             XCTAssertThrowsError(try DGPluginPolicy.validateProfile(self.manifest(profile: "publicNetwork", permissions: [permission])))
             XCTAssertNoThrow(try DGPluginPolicy.validateProfile(self.manifest(permissions: [permission])))

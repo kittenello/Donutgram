@@ -25,6 +25,7 @@ final class DGPluginChatState {
     let lifetime = DGPluginChatLifetime()
     var drafts: [String: DGPluginDraftSnapshot] = [:]
     var selectedMessages: [String: EngineMessage] = [:]
+    var activeCommands = Set<String>()
     var renderedPages: [String: DGPluginChatRenderedPage] = [:]
     var outgoingSendPending = false
     /// The alert of the last failed page callback. While it is on screen, further failures are not stacked on it.
@@ -181,15 +182,15 @@ extension ChatControllerImpl {
         return true
     }
 
-    private func dgPluginRequestAdapter() -> DGPluginNativeRequest {
+    private func dgPluginRequestAdapter(recipient: DGPluginCommandRecipient? = nil) -> DGPluginNativeRequest {
         let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
         return { [weak self] installationId, method, params, validity, completion in
             guard let self else { completion(.failure(DGPluginError(code: "cancelled", message: "chat is no longer available"))); return }
-            self.dgHandlePluginRequest(installationId: installationId, method: method, params: params, validity: { chatCurrent() && validity() }, completion: completion)
+            self.dgHandlePluginRequest(installationId: installationId, method: method, params: params, commandRecipient: recipient, validity: { chatCurrent() && validity() }, completion: completion)
         }
     }
 
-    private func dgHandlePluginRequest(installationId: String, method: String, params: DGPluginJSON, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) {
+    private func dgHandlePluginRequest(installationId: String, method: String, params: DGPluginJSON, commandRecipient: DGPluginCommandRecipient?, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) {
         guard Thread.isMainThread, self.isNodeLoaded, self.view.window != nil, validity() else { completion(.failure(DGPluginError(code: "cancelled", message: "native context is no longer active"))); return }
         let arguments = params.objectValue ?? [:]
         do {
@@ -257,7 +258,7 @@ extension ChatControllerImpl {
                 self.dgPresentPluginNotice(title: dgPluginNoticeTitle(pluginName: name, russian: self.dgPluginRussian), text: text)
                 completion(.success(.null))
             default:
-                if self.dgHandleAdditionalPluginRequest(installationId: installationId, method: method, params: params, validity: validity, completion: completion) { return }
+                if self.dgHandleAdditionalPluginRequest(installationId: installationId, method: method, params: params, commandRecipient: commandRecipient, validity: validity, completion: completion) { return }
                 throw DGPluginError(code: "feature_unavailable", message: "this native adapter is unavailable")
             }
         } catch let error as DGPluginError { completion(.failure(error)) }
@@ -283,12 +284,17 @@ extension ChatControllerImpl {
             let pluginName = manager.installations.first(where: { $0.id == command.installationId })?.manifest.name ?? self.dgPluginText("Плагин", "Plugin")
             return .action(ContextMenuActionItem(text: command.title + " · " + pluginName, icon: { _ in nil }, action: { [weak self] _, dismiss in
                 dismiss(.default)
-                guard let self, chatCurrent() else { return }
+                guard let self, chatCurrent(), self.dgPluginSafeComposer(),
+                      self.dgPluginChatState.activeCommands.insert(command.installationId).inserted else { return }
                 self.dgBindChatPlugins()
+                let recipient = self.chatLocation.peerId.map { peerId in
+                    DGPluginCommandRecipient(peerId: peerId, threadId: self.chatLocation.threadId, threadReply: self.dgPluginThreadReply(), sendAsPeerId: self.presentationInterfaceState.currentSendAsPeerId)
+                }
                 if let message { self.dgPluginChatState.selectedMessages[command.installationId] = message }
                 else { self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId) }
-                manager.runCommand(installationId: command.installationId, commandId: command.id, chatRequest: self.dgPluginRequestAdapter()) { [weak self] result in
+                manager.runCommand(installationId: command.installationId, commandId: command.id, chatRequest: self.dgPluginRequestAdapter(recipient: recipient)) { [weak self] result in
                     guard let self, chatCurrent() else { return }
+                    self.dgPluginChatState.activeCommands.remove(command.installationId)
                     self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId)
                     self.dgPluginChatState.drafts = self.dgPluginChatState.drafts.filter { $0.value.owner != command.installationId }
                     if case let .failure(error) = result, error.code != "cancelled" {

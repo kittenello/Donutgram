@@ -25,9 +25,33 @@ class SDKTests(unittest.TestCase):
             target = Path(temporary)
             scopes = {"messages.intercept": "activeComposer", "messages.send": "chosenRecipient", "messages.edit": "selectedMessages", "messages.delete": "selectedMessages"}
             metadata = {"kind": "donutgram.plugin", "schemaVersion": 1, "id": "dev.example.message-tools", "name": "message tools", "version": "1.0.0", "description": "explicit message automation", "apiVersion": "^1.0.0", "permissions": [{"capability": capability, "scope": scope, "reason": "explicit automation"} for capability, scope in scopes.items()]}
+            metadata["permissions"].extend({"capability": "ui.contribute", "scope": scope, "reason": "message command"} for scope in ("composer", "settings"))
             (target / "manifest.json").write_text(json.dumps(metadata), encoding="utf-8")
-            (target / "main.js").write_text('const _plugin="donutgram"; definePlugin({async activate(api){await api.messages.beforeSend({id:"command"},input=>input.text===".testdonut"?{text:"replacement"}:{});await api.messages.send({text:"sent"});await api.messages.edit({text:"edited"});await api.messages.delete();}});', encoding="utf-8")
-            fixture = {"transforms": [{"id": "command", "input": {"text": ".testdonut", "cancelled": False}, "expectedPatch": {"text": "replacement"}}], "nativeResults": {"messages.send": {"status": "queued"}, "messages.edit": {"status": "edited"}, "messages.delete": {"status": "deletionRequested"}}, "expectedNativeCalls": [{"method": "messages.send", "params": {"text": "sent"}}, {"method": "messages.edit", "params": {"text": "edited"}}, {"method": "messages.delete", "params": {}}]}
+            (target / "main.js").write_text("""
+                const _plugin = "donutgram";
+                definePlugin({async activate(api) {
+                    const expectDenial = async (label, code) => {
+                        try { await api.messages.send({text: label}); throw Error("expected denial"); }
+                        catch (error) { if (error.code !== code) throw error; }
+                    };
+                    await api.messages.beforeSend({id: "command"}, input => input.text === ".testdonut" ? {text: "replacement"} : {});
+                    await expectDenial("background", "permission_denied");
+                    await api.commands.register({id: "send", title: "Send", placement: "composer", run: () => api.messages.send({text: "sent"})});
+                    await api.commands.register({id: "settings", title: "Settings", placement: "settings", run: () => expectDenial("settings", "scope_denied")});
+                    await api.messages.edit({text: "edited"});
+                    await api.messages.delete();
+                }});
+                """, encoding="utf-8")
+            fixture = {
+                "commands": ["settings", "send"],
+                "transforms": [{"id": "command", "input": {"text": ".testdonut", "cancelled": False}, "expectedPatch": {"text": "replacement"}}],
+                "nativeResults": {"messages.send": {"status": "queued"}, "messages.edit": {"status": "edited"}, "messages.delete": {"status": "deletionRequested"}},
+                "expectedNativeCalls": [
+                    {"method": "messages.edit", "params": {"text": "edited"}},
+                    {"method": "messages.delete", "params": {}},
+                    {"method": "messages.send", "params": {"text": "sent"}},
+                ],
+            }
             fixture_path = target / "fixture.json"
             fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
             self.assertTrue(tool.mock_test(target, fixture_path)["passed"])

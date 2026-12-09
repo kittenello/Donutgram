@@ -22,6 +22,7 @@ const transformReplies = new Map();
 const eventNames = new Set(['plugin.activated', 'account.contextChanged', 'app.foreground', 'theme.changed', 'locale.changed', 'chat.opened', 'chat.closed', 'composer.changed', 'message.observed']);
 let themeTokens = null;
 let gesture = false;
+let chatCommand = false;
 let draft = structuredClone(fixture.draft || null);
 let revision = 0;
 let settings = structuredClone(fixture.settings || Object.fromEntries(Object.entries(snapshot.manifest.settingsSchema?.properties || {}).filter(([, value]) => 'default' in value).map(([key, value]) => [key, value.default])));
@@ -52,7 +53,7 @@ const rules = {
   'messages.prepare': ['messages.sendInteractive', 'chosenRecipient', true],
   'messages.sendInteractive': ['messages.sendInteractive', 'chosenRecipient', true],
   'messages.compose': ['messages.compose', 'chosenRecipient', true],
-  'messages.send': ['messages.send', 'chosenRecipient'],
+  'messages.send': ['messages.send', 'chosenRecipient', true],
   'messages.edit': ['messages.edit', 'selectedMessages'],
   'messages.delete': ['messages.delete', 'selectedMessages'],
   'messages.interceptor.register': ['messages.intercept', 'activeComposer'],
@@ -70,6 +71,7 @@ function host(method, params) {
     requireHost(grants.some((grant) => grant.capability === rule[0] && grant.scope === rule[1]), 'permission_denied');
     if (rule[2]) requireHost(gesture, 'permission_denied');
   }
+  if (method === 'messages.send') requireHost(chatCommand, 'scope_denied');
   if (method === 'ui.command.register') {
     assert(grants.some((grant) => grant.capability === 'ui.contribute' && grant.scope === params.placement), 'scope_denied');
     assert(!registered.has(params.id), 'duplicate command');
@@ -189,8 +191,9 @@ await vm.runInContext('__dgActivate()', context, {timeout: 250});
 for (const command of fixture.commands || []) {
   assert(registered.has(command), 'command_not_registered');
   gesture = true;
+  chatCommand = ['composer', 'chatToolbar', 'selection', 'messageMenu'].includes(registered.get(command).placement);
   try { await vm.runInContext(`__dgDispatch("command", ${JSON.stringify({id: command})})`, context, {timeout: 250}); }
-  finally { gesture = false; }
+  finally { gesture = false; chatCommand = false; }
 }
 for (const event of fixture.uiEvents || []) {
   const page = pages.get(event.page);

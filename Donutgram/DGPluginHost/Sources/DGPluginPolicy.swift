@@ -38,7 +38,7 @@ public enum DGPluginPolicy {
         add(["notifications.local"], "notifications.local", "pluginAccount", gesture: true)
         add(["files.pick"], "files.userSelected", "selectedFile", gesture: true)
         add(["files.read"], "files.userSelected", "selectedFile")
-        add(["messages.send"], "messages.send", "chosenRecipient")
+        add(["messages.send"], "messages.send", "chosenRecipient", gesture: true)
         add(["messages.edit"], "messages.edit", "selectedMessages")
         add(["messages.delete"], "messages.delete", "selectedMessages")
         add(["messages.interceptor.register", "messages.interceptor.unregister", "messages.interceptor.result"], "messages.intercept", "activeComposer")

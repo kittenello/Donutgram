@@ -159,7 +159,7 @@ func dgPluginPermissionTitle(_ capability: String, russian: Bool) -> String {
     case "notifications.local": return tr("Локальные уведомления", "Local notifications")
     case "files.userSelected": return tr("Выбранный вами файл", "File you choose")
     case "messages.compose": return tr("Подготовка сообщения", "Prepare a message")
-    case "messages.send": return tr("Отправка без дополнительного подтверждения", "Send without an additional confirmation")
+    case "messages.send": return tr("Отправка по команде плагина в чате", "Send from a plugin command in the chat")
     case "messages.edit": return tr("Замена текста выбранных сообщений, форматирование не сохраняется", "Replace the text of messages you choose; formatting is not kept")
     case "messages.delete": return tr("Удаление выбранных сообщений у всех", "Delete selected messages for everyone")
     case "messages.intercept": return tr("Изменение текста перед отправкой", "Change text before sending")
