@@ -911,12 +911,27 @@ public final class DGPluginManager {
                     record.accounts[self.accountKey] = DGPluginAccountRecord(settings: DGPluginPolicy.settingsDefaults(package.manifest))
                 }
                 let destination = self.coordinator.packageURL(record)
-                try self.coordinator.testFailure("packageWrite")
-                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try package.originalData.write(to: destination, options: .atomic)
-                self.coordinator.state.installations.removeAll { $0.id == record.id }
-                self.coordinator.state.installations.append(record)
-                do { try self.coordinator.persist() } catch { self.coordinator.state = previousState; throw error }
+                let directory = destination.deletingLastPathComponent()
+                let files = FileManager.default
+                let directoryExisted = files.fileExists(atPath: directory.path)
+                let archiveExisted = files.fileExists(atPath: destination.path)
+                do {
+                    try self.coordinator.testFailure("packageWrite")
+                    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try package.originalData.write(to: destination, options: .atomic)
+                    self.coordinator.state.installations.removeAll { $0.id == record.id }
+                    self.coordinator.state.installations.append(record)
+                    try self.coordinator.persist()
+                } catch {
+                    self.coordinator.state = previousState
+                    // An update uses the same directory as the versions already in the registry.
+                    if !directoryExisted {
+                        try? files.removeItem(at: directory)
+                    } else if !archiveExisted {
+                        try? files.removeItem(at: destination)
+                    }
+                    throw error
+                }
                 self.coordinator.packages[package.digest] = package
                 try? self.coordinator.pruneVersions(record)
                 self.coordinator.publishAll()

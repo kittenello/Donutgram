@@ -92,11 +92,20 @@ func runPersistenceFaultTests() throws {
     test.wait(for: [cleaned], timeout: 2)
     try portableResult { manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
     try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-    let update = try portablePackage(id: first.manifest.id, version: "2.0.0", body: "throw Error('must not activate');")
-    portableFault("packageWrite")
-    XCTAssertThrowsError(try portableResult { manager.install(update, completion: $0) }.get())
-    XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.digest, first.digest)
-    XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.manifest.version, "1.0.0")
+    let pending = try portablePackage(id: "dev.example.pending-" + UUID().uuidString.lowercased())
+    let root = try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"])
+    let initialFiles = try FileManager.default.contentsOfDirectory(atPath: root).sorted()
+    for fault in ["packageWrite", "persist"] {
+        portableFault(fault)
+        let result = portableResult { manager.install(pending, completion: $0) }
+        guard case let .failure(error) = result else { return XCTFail("installation survived \(fault) fault") }
+        XCTAssertEqual(error.code, "storage_error")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root).sorted(), initialFiles)
+        XCTAssertFalse(manager.installations.contains { $0.manifest.id == pending.manifest.id })
+        XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.digest, first.digest)
+    }
+    let pendingId = try portableResult { manager.install(pending, completion: $0) }.get()
+    try portableResult { manager.remove(id: pendingId, completion: $0) }.get()
     portableFault("persist")
     XCTAssertThrowsError(try portableResult { manager.remove(id: id, completion: $0) }.get())
     XCTAssertNil(manager.nativeScope(installationId: id))
@@ -105,7 +114,7 @@ func runPersistenceFaultTests() throws {
     XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.state, .removing)
     try portableResult { manager.remove(id: id, completion: $0) }.get()
     XCTAssertNil(manager.installations.first(where: { $0.id == id }))
-    print("production persistence faults: disable, package-write and removal retry passed")
+    print("production persistence faults: disable, installation rollback and removal retry passed")
 }
 
 func runRestartChild(mode: String) throws {
