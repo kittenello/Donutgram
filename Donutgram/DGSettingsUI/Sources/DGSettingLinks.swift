@@ -24,6 +24,7 @@ struct DGSettingItemTag: ItemListItemTag {
 
 private enum DGSettingDescription {
     private static let downloads = "Когда вы отправляете ссылку на TikTok или YouTube Shorts, Donutgram скачивает ролик и отправляет его собеседнику вместо ссылки."
+    private static let profileV2Only = "работает только при Profile V2"
 
     static let byKey: [String: String] = [
         "removePings": "Когда вас упомянут, отдельной отметки и уведомления об упоминании не будет.",
@@ -36,6 +37,8 @@ private enum DGSettingDescription {
         "hideAIFeatures": "Скрывает кнопки функций ИИ в редакторах сообщений и подписей.",
         "removeLinkPreviews": "Отправляет ссылки без карточек предпросмотра.",
         "neutralComposeButton": "Использует обычный цвет для кнопки нового сообщения в списке чатов.",
+        "animateColoredProfileAvatar": profileV2Only,
+        "animatePlainProfileAvatar": profileV2Only,
         "gifUnlock": "Отправляет GIF как видео без звука. Обход не сработает, если в чате запрещена отправка видео.",
         "stickerUnlock": "Отправляет стикеры как видео без звука. Обход не сработает, если в чате запрещена отправка видео.",
         "bypassContentRestrictions": "Открывает чаты и каналы, недоступные из-за ограничений именно на iPhone.",
