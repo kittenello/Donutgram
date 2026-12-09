@@ -422,9 +422,9 @@ public final class PeerInfoScreenData {
     public let peerNotificationSettings: TelegramPeerNotificationSettings?
     public let threadNotificationSettings: TelegramPeerNotificationSettings?
     public let globalNotificationSettings: EngineGlobalNotificationSettings?
-    public let nativeAvailablePanes: [PeerInfoPaneKey]
+    let nativeAvailablePanes: [PeerInfoPaneKey]
     public private(set) var availablePanes: [PeerInfoPaneKey]
-    public let pluginKnownEmptyPanes: Set<PeerInfoPaneKey>
+    let pluginKnownEmptyPanes: Set<PeerInfoPaneKey>
     public let groupsInCommon: GroupsInCommonContext?
     public let linkedDiscussionPeer: EnginePeer?
     public let linkedMonoforumPeer: EnginePeer?
@@ -586,8 +586,16 @@ public final class PeerInfoScreenData {
         self.agentState = agentState
     }
 
-    public func applyPluginAvailablePanes(_ panes: Set<PeerInfoPaneKey>) {
-        let keep = Set(DGPluginEmptyPaneProjection.ids(source: self.nativeAvailablePanes.map { String(describing: $0) }, knownEmpty: Set(self.pluginKnownEmptyPanes.map { String(describing: $0) }), requested: Set(panes.map { String(describing: $0) })))
+    func applyPluginAvailablePanes(requested: Set<String>?) {
+        guard let requested else {
+            self.availablePanes = self.nativeAvailablePanes
+            return
+        }
+        let keep = Set(DGPluginEmptyPaneProjection.ids(
+            source: self.nativeAvailablePanes.map { String(describing: $0) },
+            knownEmpty: Set(self.pluginKnownEmptyPanes.map { String(describing: $0) }),
+            requested: requested
+        ))
         self.availablePanes = self.nativeAvailablePanes.filter { keep.contains(String(describing: $0)) }
     }
 }
