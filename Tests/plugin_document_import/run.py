@@ -25,6 +25,11 @@ def prepare():
     controller = (UI / "DGPluginsController.swift").read_text(encoding="utf-8")
     document = block(controller, "public func dgOpenPluginDocument(")
     icon = block(controller, "public func dgPluginDocumentIcon(")
+    open_chat = (ROOT / "submodules/TelegramUI/Sources/OpenChatMessage.swift").read_text(encoding="utf-8")
+    open_document = open_chat.split("case let .document(file, immediateShare):", 1)[1].split("case let .audio(file):", 1)[0]
+    # Installation creates an exportable local package. Protected files stay in the regular document preview.
+    assert open_document.index("let canShare = !params.message.isCopyProtected() && !params.copyProtected") < open_document.index("else if canShare, dgOpenPluginDocument(")
+    assert "file: file, canShare: canShare)" in open_document
     assert "dgPluginValidateDocument(source: source" in document
     assert "Queue.concurrentDefaultQueue()" not in document + icon
     assert "deliverOn(dgPluginDocumentIconQueue)" in icon
