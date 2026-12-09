@@ -874,20 +874,23 @@ public final class DGPluginManager {
         return record.manifest.permissions.allSatisfy { keys.contains(DGPluginPolicy.permissionKey($0)) }
     }
 
-    public func install(_ package: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
+    public func install(_ preview: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
                 guard Self.executionAvailable else { throw DGPluginError(code: "feature_unavailable", message: "external plugins are disabled in this distribution") }
+                let package = try DGPluginInstaller.preview(data: preview.originalData, fileName: preview.fileName)
+                guard package.digest == preview.digest else { throw DGPluginError(code: "integrity_error", message: "package changed since preview") }
                 try DGPluginPolicy.validateProfile(package.manifest)
                 guard !(self.coordinator.state.revokedPublishers ?? []).contains(package.publisherIdentity) else { throw DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device") }
-                let verified = try DGPluginInstaller.preview(data: package.originalData, fileName: package.fileName)
-                guard verified.digest == package.digest else { throw DGPluginError(code: "integrity_error", message: "package changed since preview") }
                 let previousState = self.coordinator.state
                 var record: DGPluginStoredRecord
                 if let existing = self.coordinator.state.installations.first(where: { $0.manifest.id == package.manifest.id }) {
                     guard !existing.removing else { throw DGPluginError(code: "conflict", message: "finish removing the previous installation first") }
                     guard existing.manifest.profile == package.manifest.profile else { throw DGPluginError(code: "permission_denied", message: "changing execution profile requires removing the old installation and its data") }
                     guard self.version(package.manifest.version, isNewerThan: existing.manifest.version) else { throw DGPluginError(code: "conflict", message: "only a newer reviewed version can replace this installation") }
+                    guard existing.trust == "signatureVerified", package.trust == "signatureVerified" else {
+                        throw DGPluginError(code: "publisher_unverified", message: "in-place updates require both versions to be signed; remove the old installation first")
+                    }
                     guard existing.publisherIdentity == package.publisherIdentity else { throw DGPluginError(code: "publisher_changed", message: "remove the old installation before changing publisher") }
                     self.coordinator.stopAll(id: existing.id)
                     record = existing

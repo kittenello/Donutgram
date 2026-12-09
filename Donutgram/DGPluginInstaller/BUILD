@@ -41,3 +41,5 @@ ios_unit_test(
     deps = [":DGPluginInstallerTestsLib"],
     visibility = ["//visibility:public"],
 )
+
+exports_files(["Tests/DGPluginTestArchive.swift"], visibility = ["//Donutgram/DGPluginTests:__pkg__"])

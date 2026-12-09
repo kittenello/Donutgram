@@ -31,8 +31,14 @@ def main():
         for method, signature in methods:
             lines.extend(["do {", f"let test = {classname}()", "try test.setUpWithError()"])
             invocation = ("try " if "throws" in signature else "") + "test." + method + "()"
-            lines.append("do { " + invocation + "; try test.tearDownWithError() } catch { try? test.tearDownWithError(); throw error }")
-            lines.extend([f'report("{classname}.{method}: passed")', "}"])
+            lines.extend([
+                "do { " + invocation + "; try test.tearDownWithError()",
+                f'report("{classname}.{method}: passed")',
+                "} catch let skip as DGPortableSkip { try test.tearDownWithError()",
+                f'report("{classname}.{method}: skipped (\\(skip.reason))")',
+                "} catch { try? test.tearDownWithError(); throw error }",
+                "}",
+            ])
     lines.extend([
         "try runDeferredSaveRegressions()",
         "try runViewModelCallbackRegressions()",

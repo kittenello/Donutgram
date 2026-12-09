@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 import DGPluginModel
 import DGPluginInstaller
 import DGPluginHost
@@ -262,17 +265,38 @@ private enum DGPluginReviewRegressions {
         }
         let before = cachedPackages()
         let pluginId = "dev.review.versions-" + UUID().uuidString.lowercased()
+        #if canImport(CryptoKit)
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let source = Data("const _plugin = \"donutgram\"; export default definePlugin({async activate(){}});".utf8)
         var installation = ""
-        for n in 1...5 {
-            let p = try package("",permissions:[],id:pluginId,version:"\(n).0.0")
-            installation = try result { m.install(p,completion:$0) }
+        for version in 1 ... 5 {
+            let manifest = DGPluginManifest(id: pluginId, name: "review probe", version: "\(version).0.0", description: "isolated review probe", permissions: [])
+            let data = try dgSignedPluginTestArchive(manifestData: JSONEncoder().encode(manifest), sourceData: source, signingKey: signingKey)
+            let signed = try DGPluginInstaller.preview(data: data, fileName: "probe.dgplugin")
+            installation = try result { m.install(signed, completion: $0) }
         }
-        let root = URL(fileURLWithPath:ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]!)
-        let files = try FileManager.default.contentsOfDirectory(atPath:root.appendingPathComponent(installation).path)
-        guard files.filter({ $0.hasSuffix(".package") }).count == 2 else { throw DGPluginError(code:"regression",message:"disk version retention") }
+        let expectedArchives = 2
+        #else
+        let first = try package("", permissions: [], id: pluginId)
+        let installation = try result { m.install(first, completion: $0) }
+        for version in 2 ... 5 {
+            let unsigned = try package("", permissions: [], id: pluginId, version: "\(version).0.0")
+            do {
+                _ = try result { m.install(unsigned, completion: $0) }
+                throw DGPluginError(code: "regression", message: "installed unsigned update")
+            } catch let error as DGPluginError where error.code == "publisher_unverified" {
+            }
+        }
+        let expectedArchives = 1
+        #endif
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]!)
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(installation).path)
+        guard files.filter({ $0.hasSuffix(".package") }).count == expectedArchives else {
+            throw DGPluginError(code: "regression", message: "disk version retention")
+        }
         let during = cachedPackages()
         try result { m.remove(id:installation,completion:$0) }
-        guard during-before <= 2, cachedPackages() == before else { throw DGPluginError(code:"regression",message:"package leak") }; log("package cache passed")
+        guard during - before <= expectedArchives, cachedPackages() == before else { throw DGPluginError(code:"regression",message:"package leak") }; log("package cache passed")
     }
     static func quotaProbe() throws {
         let m = manager("quota")

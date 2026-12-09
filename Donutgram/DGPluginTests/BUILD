@@ -5,7 +5,7 @@ load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl
 swift_library(
     name = "DGPluginTestsLib",
     testonly = True,
-    srcs = glob(["Tests/**/*.swift"]),
+    srcs = glob(["Tests/**/*.swift"]) + ["//Donutgram/DGPluginInstaller:Tests/DGPluginTestArchive.swift"],
     deps = [
         "//Donutgram/DGPluginModel",
         "//Donutgram/DGPluginInstaller",

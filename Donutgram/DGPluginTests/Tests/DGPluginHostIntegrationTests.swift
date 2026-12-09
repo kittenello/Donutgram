@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 import XCTest
 import DGPluginModel
 import DGPluginInstaller
@@ -7,6 +10,9 @@ import DGPluginHost
 final class DGPluginHostIntegrationTests: XCTestCase {
     private var manager: DGPluginManager!
     private var installedIds: [String] = []
+    #if canImport(CryptoKit)
+    private let signingKey = Curve25519.Signing.PrivateKey()
+    #endif
 
     override func setUpWithError() throws {
         try XCTSkipIf(!DGPluginManager.executionAvailable, "this distribution compiles external plugin execution out")
@@ -36,11 +42,21 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         return result ?? .failure(DGPluginError(code: "test_timeout", message: "host operation did not complete"))
     }
 
-    private func package(id: String = "dev.example.test-" + UUID().uuidString.lowercased(), version: String = "1.0.0", profile: String = "localPrivate", permissions: [DGPluginPermission] = [], optionalPermissions: [DGPluginPermission] = [], schema: DGPluginJSON? = nil, body: String) throws -> DGVerifiedPluginPackage {
+    private func package(id: String = "dev.example.test-" + UUID().uuidString.lowercased(), version: String = "1.0.0", profile: String = "localPrivate", permissions: [DGPluginPermission] = [], optionalPermissions: [DGPluginPermission] = [], schema: DGPluginJSON? = nil, signed: Bool = false, body: String) throws -> DGVerifiedPluginPackage {
         let manifest = DGPluginManifest(id: id, name: "host test", version: version, description: "host integration fixture", permissions: permissions, optionalPermissions: optionalPermissions, settingsSchema: schema, profile: profile)
-        let json = String(data: try JSONEncoder().encode(manifest), encoding: .utf8)!
+        let manifestData = try JSONEncoder().encode(manifest)
+        let json = String(decoding: manifestData, as: UTF8.self)
         let source = "const _plugin = \"donutgram\";\nconst manifest = " + json + ";\nexport default definePlugin(manifest,{async activate(api){" + body + "}});"
-        return try DGPluginInstaller.preview(data: Data(source.utf8), fileName: "fixture.donut.js")
+        let sourceData = Data(source.utf8)
+        if signed {
+            #if canImport(CryptoKit)
+            let archive = try dgSignedPluginTestArchive(manifestData: manifestData, sourceData: sourceData, signingKey: self.signingKey)
+            return try DGPluginInstaller.preview(data: archive, fileName: "fixture.dgplugin")
+            #else
+            try XCTSkipIf(true, "signed updates require native signature verification")
+            #endif
+        }
+        return try DGPluginInstaller.preview(data: sourceData, fileName: "fixture.donut.js")
     }
 
     func testSingleSettingUpdatesMergeWithCurrentAccountValues() throws {
@@ -363,12 +379,24 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertFalse(item.grants.contains(optional))
     }
 
-    func testReviewedEnableRejectsAChangedVersionWithoutGrantingIt() throws {
-        let pluginId = "dev.example.review-" + UUID().uuidString.lowercased()
+    func testUnsignedPackageCannotReplaceExistingInstallation() throws {
+        let pluginId = "dev.example.unsigned-update-" + UUID().uuidString.lowercased()
         let first = try self.package(id: pluginId, body: "")
         let id = try self.install(first)
+        let replacement = try self.package(id: pluginId, version: "2.0.0", body: "")
+        let result = self.result { self.manager.install(replacement, completion: $0) }
+        guard case let .failure(error) = result else { return XCTFail("an unsigned package replaced the installed version") }
+        XCTAssertEqual(error.code, "publisher_unverified")
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.digest, first.digest)
+        XCTAssertFalse(self.manager.canRollback(id: id))
+    }
+
+    func testReviewedEnableRejectsAChangedVersionWithoutGrantingIt() throws {
+        let pluginId = "dev.example.review-" + UUID().uuidString.lowercased()
+        let first = try self.package(id: pluginId, signed: true, body: "")
+        let id = try self.install(first)
         let permission = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "new capability")
-        let next = try self.package(id: pluginId, version: "2.0.0", permissions: [permission], body: "")
+        let next = try self.package(id: pluginId, version: "2.0.0", permissions: [permission], signed: true, body: "")
         _ = try self.result { self.manager.install(next, completion: $0) }.get()
         let result = self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: first.digest, completion: $0) }
         guard case let .failure(error) = result else { return XCTFail("an old review enabled a new version") }
@@ -825,10 +853,10 @@ final class DGPluginHostIntegrationTests: XCTestCase {
     func testFailedUpdatedActivationRestoresPreviousCodeAndDataDisabled() throws {
         let pluginId = "dev.example.rollback-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")
-        let v1 = try self.package(id: pluginId, permissions: [storage], body: "const value=await api.storage.get('version');if(value===null)await api.storage.set('version','v1');else if(value!=='v1')throw Error('previous data not restored');")
+        let v1 = try self.package(id: pluginId, permissions: [storage], signed: true, body: "const value=await api.storage.get('version');if(value===null)await api.storage.set('version','v1');else if(value!=='v1')throw Error('previous data not restored');")
         let id = try self.install(v1, permissions: [storage])
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], body: "await api.storage.set('version','v2');throw Error('new activation failed');")
+        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], signed: true, body: "await api.storage.set('version','v2');throw Error('new activation failed');")
         XCTAssertEqual(try self.result { self.manager.install(v2, completion: $0) }.get(), id)
         XCTAssertThrowsError(try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get())
         let restored = try XCTUnwrap(self.manager.installations.first(where: { $0.id == id }))
@@ -843,10 +871,10 @@ final class DGPluginHostIntegrationTests: XCTestCase {
     func testLaterActivationFailureKeepsUpdatedVersion() throws {
         let pluginId = "dev.example.confirmed-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")
-        let v1 = try self.package(id: pluginId, permissions: [storage], body: "")
+        let v1 = try self.package(id: pluginId, permissions: [storage], signed: true, body: "")
         let id = try self.install(v1, permissions: [storage])
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], body: "const runs=(await api.storage.get('runs'))||0;await api.storage.set('runs',runs+1);if(runs>=1)throw Error('later activation failed');")
+        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], signed: true, body: "const runs=(await api.storage.get('runs'))||0;await api.storage.set('runs',runs+1);if(runs>=1)throw Error('later activation failed');")
         XCTAssertEqual(try self.result { self.manager.install(v2, completion: $0) }.get(), id)
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
         try self.result { self.manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
@@ -861,10 +889,10 @@ final class DGPluginHostIntegrationTests: XCTestCase {
     func testRollbackCannotResurrectRevokedGrants() throws {
         let pluginId = "dev.example.revoke-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")
-        let v1 = try self.package(id: pluginId, permissions: [storage], body: "await api.storage.set('private','old');")
+        let v1 = try self.package(id: pluginId, permissions: [storage], signed: true, body: "await api.storage.set('private','old');")
         let id = try self.install(v1, permissions: [storage])
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], body: "")
+        let v2 = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], signed: true, body: "")
         _ = try self.result { self.manager.install(v2, completion: $0) }.get()
         try self.result { self.manager.setGrants(id: id, permissions: [], completion: $0) }.get()
         try self.result { self.manager.rollback(id: id, completion: $0) }.get()
@@ -887,10 +915,10 @@ final class DGPluginHostIntegrationTests: XCTestCase {
     func testResetDataCannotResurrectPrivateStateThroughRollback() throws {
         let pluginId = "dev.example.reset-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")
-        let first = try self.package(id: pluginId, permissions: [storage], body: "await api.storage.set('private','secret');")
+        let first = try self.package(id: pluginId, permissions: [storage], signed: true, body: "await api.storage.set('private','secret');")
         let id = try self.install(first, permissions: [storage])
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
-        let update = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], body: "if(await api.storage.get('private')!==null)throw Error('deleted private state resurrected');")
+        let update = try self.package(id: pluginId, version: "2.0.0", permissions: [storage], signed: true, body: "if(await api.storage.get('private')!==null)throw Error('deleted private state resurrected');")
         _ = try self.result { self.manager.install(update, completion: $0) }.get()
         try self.result { self.manager.resetData(id: id, completion: $0) }.get()
         XCTAssertFalse(self.manager.canRollback(id: id))

@@ -87,7 +87,7 @@ final class DGPluginInstallerTests: XCTestCase {
 
     func testArchivePreviewAndBrokenOptionalIcon() throws {
         let metadata = self.metadata.replacingOccurrences(of: "\"name\":\"test\"", with: "\"icon\":\"assets/icon.png\",\"name\":\"test\"")
-        let archive = self.zip([( "manifest.json", Data(metadata.utf8)), ("main.js", self.source()), ("assets/icon.png", Data("not a png".utf8))])
+        let archive = dgPluginTestArchive([( "manifest.json", Data(metadata.utf8)), ("main.js", self.source()), ("assets/icon.png", Data("not a png".utf8))])
         let result = try DGPluginInstaller.preview(data: archive, fileName: "example.dgplugin")
         XCTAssertEqual(result.files.count, 3)
         XCTAssertNil(result.iconData)
@@ -95,10 +95,10 @@ final class DGPluginInstallerTests: XCTestCase {
 
     func testTraversalCaseCollisionAndCorruptionRejected() {
         for paths in [["../main.js"], ["/main.js"], ["a\\main.js"], ["main.js", "MAIN.js"], ["a.js", "A.js/main.js"], ["main.js", "main.js"]] {
-            let archive = self.zip(paths.map { ($0, self.source()) })
+            let archive = dgPluginTestArchive(paths.map { ($0, self.source()) })
             XCTAssertThrowsError(try DGBoundedArchive(data: archive).files())
         }
-        var corrupt = self.zip([("main.js", self.source())])
+        var corrupt = dgPluginTestArchive([("main.js", self.source())])
         corrupt[35] ^= 1
         XCTAssertThrowsError(try DGBoundedArchive(data: corrupt).files())
         XCTAssertThrowsError(try DGBoundedArchive(data: Data(repeating: 0, count: 21)).files())
@@ -119,17 +119,17 @@ final class DGPluginInstallerTests: XCTestCase {
         let signature = try key.signature(for: payload)
         let envelope: [String: DGPluginJSON] = ["algorithm": .string("Ed25519"), "canonicalization": .string(DGPluginCanonicalJSON.format), "publicKey": .string(key.publicKey.rawRepresentation.base64EncodedString()), "signature": .string(signature.base64EncodedString())]
         let signatureData = try encoder.encode(DGPluginJSON.object(envelope))
-        let archive = self.zip([("manifest.json", Data(self.metadata.utf8)), ("main.js", main), ("signature.json", signatureData)])
+        let archive = dgPluginTestArchive([("manifest.json", Data(self.metadata.utf8)), ("main.js", main), ("signature.json", signatureData)])
         let result = try DGPluginInstaller.preview(data: archive, fileName: "example.dgplugin")
         XCTAssertEqual(result.trust, "signatureVerified")
         XCTAssertEqual(result.publisherIdentity, "ed25519:" + DGPluginInstaller.digest(key.publicKey.rawRepresentation))
-        let modified = self.zip([("manifest.json", Data(self.metadata.utf8)), ("main.js", self.source(suffix: "while(true){}")), ("signature.json", signatureData)])
+        let modified = dgPluginTestArchive([("manifest.json", Data(self.metadata.utf8)), ("main.js", self.source(suffix: "while(true){}")), ("signature.json", signatureData)])
         XCTAssertThrowsError(try DGPluginInstaller.preview(data: modified, fileName: "example.dgplugin"))
-        let invalidEnvelope = self.zip([("manifest.json", Data(self.metadata.utf8)), ("main.js", main), ("signature.json", Data("{}".utf8))])
+        let invalidEnvelope = dgPluginTestArchive([("manifest.json", Data(self.metadata.utf8)), ("main.js", main), ("signature.json", Data("{}".utf8))])
         XCTAssertThrowsError(try DGPluginInstaller.preview(data: invalidEnvelope, fileName: "example.dgplugin"))
         #else
         let envelope: DGPluginJSON = .object(["algorithm": .string("Ed25519"), "canonicalization": .string(DGPluginCanonicalJSON.format), "publicKey": .string(Data(repeating: 0, count: 32).base64EncodedString()), "signature": .string(Data(repeating: 0, count: 64).base64EncodedString())])
-        let archive = self.zip([("manifest.json", Data(self.metadata.utf8)), ("main.js", self.source()), ("signature.json", try JSONEncoder().encode(envelope))])
+        let archive = dgPluginTestArchive([("manifest.json", Data(self.metadata.utf8)), ("main.js", self.source()), ("signature.json", try JSONEncoder().encode(envelope))])
         do {
             _ = try DGPluginInstaller.preview(data: archive, fileName: "example.dgplugin")
             XCTFail("signed package must not bypass unavailable native verification")
@@ -148,12 +148,12 @@ final class DGPluginInstallerTests: XCTestCase {
             XCTAssertEqual(DGPluginInstaller.digest(encoded), fields["sha256"]!.stringValue!)
         }
         var files = encodedFiles.mapValues { Data(base64Encoded: $0.stringValue!)! }
-        let archive = self.zip(files.map { ($0.key, $0.value) })
+        let archive = dgPluginTestArchive(files.map { ($0.key, $0.value) })
         #if canImport(CryptoKit)
         let verified = try DGPluginInstaller.preview(data: archive, fileName: "fixture.dgplugin")
         XCTAssertEqual(verified.trust, "signatureVerified")
         files["main.js"]!.append(Data(";void 0;".utf8))
-        XCTAssertThrowsError(try DGPluginInstaller.preview(data: self.zip(files.map { ($0.key, $0.value) }), fileName: "fixture.dgplugin"))
+        XCTAssertThrowsError(try DGPluginInstaller.preview(data: dgPluginTestArchive(files.map { ($0.key, $0.value) }), fileName: "fixture.dgplugin"))
         #else
         do { _ = try DGPluginInstaller.preview(data: archive, fileName: "fixture.dgplugin"); XCTFail("unavailable signature verification accepted") }
         catch let error as DGPluginError { XCTAssertEqual(error.code, "feature_unavailable") }
@@ -162,7 +162,7 @@ final class DGPluginInstallerTests: XCTestCase {
         for version in [DGPluginJSON.null, .string("unknown"), .string("json-sorted-keys")] {
             if version == .null { envelope.removeValue(forKey: "canonicalization") } else { envelope["canonicalization"] = version }
             files["signature.json"] = try JSONEncoder().encode(DGPluginJSON.object(envelope))
-            do { _ = try DGPluginInstaller.preview(data: self.zip(files.map { ($0.key, $0.value) }), fileName: "fixture.dgplugin"); XCTFail("invalid canonicalization accepted") }
+            do { _ = try DGPluginInstaller.preview(data: dgPluginTestArchive(files.map { ($0.key, $0.value) }), fileName: "fixture.dgplugin"); XCTFail("invalid canonicalization accepted") }
             catch let error as DGPluginError { XCTAssertEqual(error.code, "invalid_signature") }
         }
     }
@@ -174,35 +174,4 @@ final class DGPluginInstallerTests: XCTestCase {
         XCTAssertThrowsError(try parser.complete())
     }
 
-    private func zip(_ files: [(String, Data)]) -> Data {
-        var local = Data()
-        var central = Data()
-        func word(_ value: UInt32, width: Int = 4) -> Data { return Data((0 ..< width).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }) }
-        func crc(_ data: Data) -> UInt32 {
-            var result: UInt32 = 0xffffffff
-            for byte in data {
-                result ^= UInt32(byte)
-                for _ in 0 ..< 8 { result = (result >> 1) ^ ((result & 1) == 1 ? 0xedb88320 : 0) }
-            }
-            return result ^ 0xffffffff
-        }
-        for (name, data) in files {
-            let path = Data(name.utf8)
-            let offset = UInt32(local.count)
-            let checksum = crc(data)
-            local.append(word(0x04034b50))
-            local.append(word(20, width: 2)); local.append(word(0x800, width: 2)); local.append(word(0, width: 2))
-            local.append(word(0)); local.append(word(checksum)); local.append(word(UInt32(data.count))); local.append(word(UInt32(data.count)))
-            local.append(word(UInt32(path.count), width: 2)); local.append(word(0, width: 2)); local.append(path); local.append(data)
-            central.append(word(0x02014b50)); central.append(word(20, width: 2)); central.append(word(20, width: 2))
-            central.append(word(0x800, width: 2)); central.append(word(0, width: 2)); central.append(word(0))
-            central.append(word(checksum)); central.append(word(UInt32(data.count))); central.append(word(UInt32(data.count)))
-            central.append(word(UInt32(path.count), width: 2)); central.append(word(0, width: 2)); central.append(word(0, width: 2))
-            central.append(word(0, width: 2)); central.append(word(0, width: 2)); central.append(word(0)); central.append(word(offset)); central.append(path)
-        }
-        let start = UInt32(local.count)
-        local.append(central); local.append(word(0x06054b50)); local.append(word(0)); local.append(word(UInt32(files.count), width: 2)); local.append(word(UInt32(files.count), width: 2))
-        local.append(word(UInt32(central.count))); local.append(word(start)); local.append(word(0, width: 2))
-        return local
-    }
 }
