@@ -37,7 +37,7 @@ private enum DGPluginReviewRegressions {
     static let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "review")
     static let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "review")
     static let transform = DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "review")
-    
+
     static func cacheProbe() throws {
         let m = manager("cache")
         let schema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["hide": .object(["type": .string("boolean"), "title": .string("hide"), "default": .bool(true)])])])

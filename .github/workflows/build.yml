@@ -23,7 +23,7 @@ jobs:
   tests:
     name: Run tests
     runs-on: xcode-27
-    timeout-minutes: 130
+    timeout-minutes: 160
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -99,6 +99,30 @@ jobs:
           path: |
             bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.log
             bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.xml
+          if-no-files-found: ignore
+
+      - name: Run plugin tests with sideloading enabled
+        id: plugin_tests
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The test configuration uses the fake signing identity and sets is_appstore_build=false.
+          python3 -u build-system/Make/Make.py test \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --target=//Donutgram/DGPluginTests:DGPluginTests \
+            --target=//Donutgram/DGPluginInstaller:DGPluginInstallerTests \
+            --target=//Donutgram/DGPluginNetwork:DGPluginNetworkTests
+
+      - name: Upload plugin test logs
+        if: ${{ failure() && steps.plugin_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Plugin-Test-Logs
+          path: |
+            bazel-testlogs/Donutgram/DGPlugin*/*Tests/test.log
+            bazel-testlogs/Donutgram/DGPlugin*/*Tests/test.xml
           if-no-files-found: ignore
 
   build:
