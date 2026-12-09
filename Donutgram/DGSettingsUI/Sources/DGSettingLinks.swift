@@ -214,6 +214,8 @@ final class DGSettingsLongPressHandler: NSObject, UIGestureRecognizerDelegate {
                 controller.present(share, animated: true)
             }
         )
+        // A held row's pressed background can include its section spacing. The popover's arrow is its anchor.
+        target.node.setHighlighted(false, at: .zero, animated: false)
         controller.view.endEditing(true)
         menu.loadViewIfNeeded()
         controller.present(menu, animated: true)
@@ -221,7 +223,6 @@ final class DGSettingsLongPressHandler: NSObject, UIGestureRecognizerDelegate {
 }
 
 private final class DGSettingMenuController: UIViewController, UIPopoverPresentationControllerDelegate {
-    private weak var sourceNode: ListViewItemNode?
     private weak var sourceView: UIView?
     private let presentationData: PresentationData
     private let detail: String?
@@ -230,7 +231,6 @@ private final class DGSettingMenuController: UIViewController, UIPopoverPresenta
 
     init(sourceNode: ListViewItemNode, presentationData: PresentationData, description: String?, copy: @escaping () -> Void, share: @escaping () -> Void) {
         let sourceView = sourceNode.view
-        self.sourceNode = sourceNode
         self.sourceView = sourceView
         self.presentationData = presentationData
         self.detail = description
@@ -243,7 +243,7 @@ private final class DGSettingMenuController: UIViewController, UIPopoverPresenta
         if let popover = self.popoverPresentationController {
             popover.delegate = self
             popover.sourceView = sourceView
-            let bounds = CGRect(origin: .zero, size: sourceNode.contentSize)
+            let bounds = sourceNode.contentBounds
             let inset = min(62.0, bounds.width * 0.25)
             let anchorX = sourceView.effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.maxX - inset : bounds.minX + inset
             popover.sourceRect = CGRect(x: anchorX, y: bounds.minY, width: 1.0, height: bounds.height).insetBy(dx: 0.0, dy: -4.0)
@@ -333,20 +333,6 @@ private final class DGSettingMenuController: UIViewController, UIPopoverPresenta
                 popover.permittedArrowDirections = .up
             }
         }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        self.sourceNode?.setHighlighted(true, at: .zero, animated: false)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        self.clearHighlight()
-    }
-
-    func clearHighlight() {
-        self.sourceNode?.setHighlighted(false, at: .zero, animated: false)
     }
 
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
