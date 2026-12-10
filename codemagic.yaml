@@ -1,0 +1,117 @@
+workflows:
+  donutgram-test-ipa:
+    name: Donutgram test IPA (manual)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: "27.1"
+      groups:
+        - donutgram_telegram
+    cache:
+      cache_paths:
+        - $HOME/telegram-bazel-cache
+    scripts:
+      - name: Build unsigned test IPA
+        script: |
+          set -euo pipefail
+          if ! [[ "${TG_API_ID:-}" =~ ^[0-9]+$ ]] || [ "${#TG_API_HASH}" -lt 16 ]; then
+            echo "Missing or invalid Telegram credentials in donutgram_telegram."
+            exit 1
+          fi
+          cd "$CM_BUILD_DIR"
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --unshallow origin
+          fi
+          git submodule update --init --recursive
+          EXPECTED_XCODE="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          ACTUAL_XCODE="$(xcodebuild -version | awk 'NR == 1 {print $2}')"
+          test "$ACTUAL_XCODE" = "$EXPECTED_XCODE"
+          SOURCE_DIR="/Users/Shared/telegram-ios"
+          sudo mkdir -p "$SOURCE_DIR"
+          sudo chown "$(id -u):$(id -g)" "$SOURCE_DIR"
+          rsync -a --exclude '/build-artifacts/' "$CM_BUILD_DIR/" "$SOURCE_DIR/"
+          BAZEL_USER_ROOT="/private/var/tmp/_bazel_telegram_ios"
+          cd "$SOURCE_DIR"
+
+          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
+          COMMIT_COUNT="$(git rev-list --count HEAD^)"
+          BUILD_NUMBER="$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))"
+
+          echo "Build number: $BUILD_NUMBER"
+
+          umask 077
+          export CONFIG_PATH="$(mktemp -t donutgram-config)"
+          trap 'rm -f "$CONFIG_PATH"' EXIT
+          python3 - <<'PY'
+          import json
+          import os
+
+          source = "build-system/donutgram-configuration.json"
+          destination = os.environ["CONFIG_PATH"]
+
+          with open(source, "r", encoding="utf-8") as file:
+              config = json.load(file)
+
+          # The repository's fake provisioning profile is issued for Telegram's
+          # build-time bundle id. Sideloadly will re-sign the final IPA, so we
+          # change the installed identity to com.kittenello.donutgram after Bazel
+          # has produced the application.
+          config["bundle_id"] = "ph.telegra.Telegraph"
+          config["api_id"] = os.environ["TG_API_ID"]
+          config["api_hash"] = os.environ["TG_API_HASH"]
+
+          with open(destination, "w", encoding="utf-8") as file:
+              json.dump(config, file, indent=2)
+              file.write("\n")
+          PY
+
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$BAZEL_USER_ROOT" \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --continueOnError \
+            --configurationPath="$CONFIG_PATH" \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER"
+
+          mkdir -p "$CM_BUILD_DIR/build-artifacts"
+
+          IPA_PATH="$SOURCE_DIR/bazel-bin/Telegram/Telegram.ipa"
+          if [ ! -f "$IPA_PATH" ]; then
+            echo "Telegram.ipa was not found at: $IPA_PATH"
+            find "$SOURCE_DIR/bazel-bin" -type f -name '*.ipa' -print || true
+            exit 1
+          fi
+
+          PACKAGE_DIR="$(mktemp -d)"
+          unzip -q "$IPA_PATH" -d "$PACKAGE_DIR"
+
+          APP_PATH="$(find "$PACKAGE_DIR/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app bundle found inside IPA"
+            exit 1
+          fi
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.kittenello.donutgram" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Donutgram" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Donutgram" "$APP_PATH/Info.plist"
+
+          # Extensions require App Groups / extra capabilities that free sideload
+          # certificates often do not provide. The Bazel build already disables
+          # them, but remove PlugIns defensively if one is present.
+          rm -rf "$APP_PATH/PlugIns"
+
+          (
+            cd "$PACKAGE_DIR"
+            zip -qry "$CM_BUILD_DIR/build-artifacts/Donutgram.ipa" Payload
+          )
+
+          echo "Final IPA identity:"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP_PATH/Info.plist"
+          ls -lh "$CM_BUILD_DIR/build-artifacts/Donutgram.ipa"
+    artifacts:
+      - build-artifacts/Donutgram.ipa
