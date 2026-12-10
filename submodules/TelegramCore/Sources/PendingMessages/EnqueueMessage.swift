@@ -1053,6 +1053,12 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
     }
 }
 
+/// Secret chats send immediately because they do not support scheduled messages.
+public func donutgramAutomaticallySchedulesMessages(to peerId: PeerId) -> Bool {
+    let settings = DGSimpleSettings.shared
+    return settings.ghostModeEnabled && settings.ghostUseScheduledMessages && peerId.namespace != Namespaces.Peer.SecretChat
+}
+
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
     // Donutgram: a screenshot notification is not sent in ghost mode, and with nothing queued
     // nothing is read on the user's behalf either.
@@ -1122,8 +1128,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         }
         let ghostSettings = DGSimpleSettings.shared
         let shouldSendSilently = ghostSettings.ghostSendWithoutSound == 2 || (ghostSettings.ghostSendWithoutSound == 1 && ghostSettings.ghostModeEnabled)
-        // Secret chats have no scheduled messages, so ghost mode sends there at once.
-        let shouldSchedule = ghostSettings.ghostModeEnabled && ghostSettings.ghostUseScheduledMessages && peerId.namespace != Namespaces.Peer.SecretChat
+        let shouldSchedule = donutgramAutomaticallySchedulesMessages(to: peerId)
         if shouldSendSilently || shouldSchedule {
             updatedMessage = updatedMessage.withUpdatedAttributes { current in
                 var current = current

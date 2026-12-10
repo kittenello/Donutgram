@@ -211,6 +211,8 @@ extension ProfilePageCore {
         let containerFrame = CGRect(x: 0.0, y: pageScroll, width: self.pageScroller.bounds.width, height: self.pageScroller.bounds.height)
         writer.frame(orbits.backContainer, containerFrame)
         writer.frame(orbits.frontContainer, containerFrame)
+        writer.alpha(orbits.backContainer, collapse.avatarAlpha)
+        writer.alpha(orbits.frontContainer, collapse.avatarAlpha)
         let restAvatar = input.header.avatarFrame
         let inputs = ProfileGiftOrbitsView.Inputs(
             center: CGPoint(x: restAvatar.midX, y: restAvatar.midY),

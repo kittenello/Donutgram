@@ -93,6 +93,8 @@ public struct ProfileCollapseInput: Equatable {
     public var nameRestCenter: CGPoint
     /// Where the avatar goes (`profileIslandRect`); nil: it rides the page.
     public var island: CGRect?
+    /// A profile that opts out of the island fades its avatar out while it scrolls past the navigation row.
+    public var fadesAvatarWhileScrolling = false
     /// The island's bottom corners where it is a notch (larger than half its height: `DeviceMetrics.Cutout`); nil: a
     /// capsule. Only the suck-in's black outline reads it (`profileSuctionPaths`).
     public var islandCornerRadius: CGFloat?
@@ -135,6 +137,7 @@ public struct ProfileCollapse: Equatable {
     public let suction: CGFloat
     public let avatarCenter: CGPoint
     public let avatarRadius: CGFloat
+    public let avatarAlpha: CGFloat
     /// The suction's shading: the bridge's softness `k` (pt), the photo's darkening, the island's 36 pt shade, the soft
     /// copy's alpha and the layer's own alpha.
     public let bridgeSoftness: CGFloat
@@ -142,6 +145,8 @@ public struct ProfileCollapse: Equatable {
     public let islandShade: CGFloat
     public let softCopyAlpha: CGFloat
     public let suctionAlpha: CGFloat
+    /// The backdrop that makes the black bridge visible over a dark, uncolored profile.
+    public let islandBackdropAlpha: CGFloat
     /// 0…1: the name has become the title.
     public let titleFraction: CGFloat
     public let nameCenter: CGPoint
@@ -213,10 +218,19 @@ public func profileCollapse(_ input: ProfileCollapseInput) -> ProfileCollapse {
         avatarCenter = CGPoint(x: rest.midX, y: rest.midY + ProfilePhotoMetrics.stretchFollow * stretch)
         avatarRadius = restRadius * (1.0 + stretch * ProfilePhotoMetrics.stretchGrowth)
     }
+    let avatarAlpha: CGFloat
+    if input.fadesAvatarWhileScrolling && input.island == nil {
+        let fadeEnd = max(1.0, rest.midY - (rowCenterY + M.titleNameOffset))
+        let fadeStart = max(0.0, fadeEnd - restRadius * 0.65)
+        avatarAlpha = 1.0 - C.smooth(C.ramp(scroll, fadeStart, fadeEnd))
+    } else {
+        avatarAlpha = 1.0
+    }
     let bridgeSoftness = C.mix(4.0, 24.0, C.smooth(C.ramp(suction, 0.05, 0.4))) * (1.0 - 0.85 * C.smooth(C.ramp(suction, 0.7, 1.0)))
     let darkening = C.smooth(C.ramp(suction, 0.35, 0.95))
     let islandShade = C.smooth(C.ramp(suction, 0.0, 0.3))
     let softCopyAlpha = C.smooth(C.ramp(suction, 0.2, 0.7))
+    let islandBackdropAlpha = C.smooth(C.ramp(suction, 0.14, 0.4)) * (1.0 - C.smooth(C.ramp(suction, 0.8, 1.0)))
 
     // The title: the name rides the page until it reaches the chat pill's name line, shrinking over the last 36 pt.
     let nameRest = input.nameRestCenter
@@ -295,11 +309,13 @@ public func profileCollapse(_ input: ProfileCollapseInput) -> ProfileCollapse {
         suction: suction,
         avatarCenter: avatarCenter,
         avatarRadius: avatarRadius,
+        avatarAlpha: avatarAlpha,
         bridgeSoftness: bridgeSoftness,
         darkening: darkening,
         islandShade: islandShade,
         softCopyAlpha: softCopyAlpha,
         suctionAlpha: suctionAlpha,
+        islandBackdropAlpha: islandBackdropAlpha,
         titleFraction: titleFraction,
         nameCenter: nameCenter,
         nameScale: nameScale,

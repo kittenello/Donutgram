@@ -5,6 +5,33 @@ import AccountContext
 import SwiftSignalKit
 import TelegramPresentationData
 import AlertComponent
+import DGSimpleSettings
+
+public func donutgramGhostOnlineDisclosure(languageCode: String) -> String? {
+    guard DGSimpleSettings.shared.shouldConfirmGhostOnlineAction else {
+        return nil
+    }
+    return dgLocalized("Это действие может ненадолго показать, что вы в сети.", languageCode: languageCode)
+}
+
+public func donutgramConfirmGhostOnlineAction(context: AccountContext, present: (ViewController) -> Void, proceed: @escaping () -> Void, cancel: @escaping () -> Void = {}) {
+    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
+    let languageCode = strings.primaryComponent.languageCode
+    guard let disclosure = donutgramGhostOnlineDisclosure(languageCode: languageCode) else {
+        proceed()
+        return
+    }
+    present(textAlertController(
+        context: context,
+        title: dgLocalized("Показать, что вы в сети?", languageCode: languageCode),
+        text: disclosure,
+        actions: [
+            TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: cancel),
+            TextAlertAction(type: .defaultAction, title: dgLocalized("Продолжить", languageCode: languageCode), action: proceed)
+        ],
+        dismissOnOutsideTap: false
+    ))
+}
 
 public func textAlertController(
     context: AccountContext,

@@ -63,6 +63,9 @@ def prepare():
     icons = ROOT / "submodules/TelegramUI/Images.xcassets/Item List/Icons"
     missing = sorted(set(glyphs) - {path.name[:-len(".imageset")] for path in icons.glob("*.imageset")})
     assert not missing, missing
+    # A setting popover must not paint the list row or the section spacing beneath it.
+    assert "setHighlighted(true" not in block(links, "final class DGSettingsLongPressHandler:")
+    assert "setHighlighted(" not in block(links, "private final class DGSettingMenuController:")
     enum = block(links, "enum DGSettingsPage:")
     shown_row = block(features, "private func dgShownRow(").replace("DGSimpleSettings.shared", "testSettings")
     current_row = block(features, "private func dgCurrentRowLocation(")

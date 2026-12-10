@@ -6066,21 +6066,31 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                 }
                 
-                if let targetThreadId {
-                    self.historyNode.stopHistoryUpdates()
-                    self.controller?.updateChatLocationThread(threadId: targetThreadId, animationDirection: .right, transferInputState: true, completion: { [weak self] in
-                        guard let self else {
-                            return
-                        }
-                        doSend(targetThreadId)
-                        if clearMainThreadForward, let peerId {
-                            let _ = ChatInterfaceState.update(engine: self.context.engine, peerId: peerId, threadId: nil, { current in
-                                return current.withUpdatedForwardMessageIds(nil)
-                            }).startStandalone()
-                        }
-                    })
+                let send: () -> Void = { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    if let targetThreadId {
+                        self.historyNode.stopHistoryUpdates()
+                        self.controller?.updateChatLocationThread(threadId: targetThreadId, animationDirection: .right, transferInputState: true, completion: { [weak self] in
+                            guard let self else {
+                                return
+                            }
+                            doSend(targetThreadId)
+                            if clearMainThreadForward, let peerId {
+                                let _ = ChatInterfaceState.update(engine: self.context.engine, peerId: peerId, threadId: nil, { current in
+                                    return current.withUpdatedForwardMessageIds(nil)
+                                }).startStandalone()
+                            }
+                        })
+                    } else {
+                        doSend(nil)
+                    }
+                }
+                if peerId != nil, let controller = self.controller {
+                    controller.donutgramConfirmSend(scheduleTime: scheduleTime, send)
                 } else {
-                    doSend(nil)
+                    send()
                 }
             }
         }

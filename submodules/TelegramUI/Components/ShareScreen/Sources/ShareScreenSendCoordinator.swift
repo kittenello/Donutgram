@@ -5,6 +5,7 @@ import TelegramCore
 import SwiftSignalKit
 import AccountContext
 import TelegramPresentationData
+import PresentationDataUtils
 import TelegramStringFormatting
 import TextFormat
 import ChatMessagePaymentAlertController
@@ -47,7 +48,7 @@ final class ShareScreenSendCoordinator {
 
     static func messageCount(subject: ShareScreen.Subject, caption: NSAttributedString) -> Int {
         switch subject {
-        case let .fromExternal(count, _):
+        case let .fromExternal(count, _, _):
             return count
         case .url, .image:
             return 1
@@ -165,6 +166,24 @@ final class ShareScreenSendCoordinator {
         // Return types new lines in the caption, so leading and trailing ones are trimmed as the chat composer does.
         let caption = trimChatInputText(caption)
         guard !self.isSending, !peers.isEmpty, Self.messageCount(subject: self.subject, caption: caption) > 0 else { return }
+        let supportsGhostScheduling: Bool
+        if case let .fromExternal(_, _, supportsScheduling) = self.subject {
+            supportsGhostScheduling = supportsScheduling
+        } else {
+            supportsGhostScheduling = true
+        }
+        let schedulesAllMessages = supportsGhostScheduling && peers.allSatisfy { donutgramAutomaticallySchedulesMessages(to: $0.id) }
+        if !schedulesAllMessages, let present = self.present {
+            donutgramConfirmGhostOnlineAction(context: self.context, present: present, proceed: { [weak self] in
+                self?.performSend(peers: peers, topics: topics, caption: caption, silently: silently, hidesSenderNames: hidesSenderNames)
+            })
+        } else {
+            self.performSend(peers: peers, topics: topics, caption: caption, silently: silently, hidesSenderNames: hidesSenderNames)
+        }
+    }
+
+    private func performSend(peers: [EnginePeer], topics: [EnginePeer.Id: Int64], caption: NSAttributedString, silently: Bool, hidesSenderNames: Bool) {
+        guard !self.isSending else { return }
         self.silently = silently
         self.hidesSenderNames = hidesSenderNames
         self.isSending = true
@@ -300,7 +319,7 @@ final class ShareScreenSendCoordinator {
 
     private func enqueue(peers: [EnginePeer], topics: [EnginePeer.Id: Int64], caption: NSAttributedString, stars: [EnginePeer.Id: StarsAmount]) {
         self.willEnqueue?(peers.map(\.id))
-        if case let .fromExternal(_, send) = self.subject {
+        if case let .fromExternal(_, send, _) = self.subject {
             self.externalStatusUpdated?(.preparing(false))
             var didComplete = false
             self.disposable.set((send(peers.map(\.id), topics, stars, caption.string, ShareControllerAppAccountContext(context: self.context), self.silently)

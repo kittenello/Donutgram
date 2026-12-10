@@ -9,6 +9,7 @@ public struct PeerId: Codable, Equatable {
     }
     public let namespace: Int32
     public let id: Id
+    public func toInt64() -> Int64 { return self.id.value }
 }
 public enum Namespaces {
     public enum Peer { public static let CloudUser: Int32 = 0 }
@@ -88,6 +89,16 @@ default:
         TelegramChannel(verified: false, icon: 987),   // Major
         TelegramGroup(),
     ]
+    let account = userId(17)
+    let teamAccount = userId(7395289125)
+    let previousLocalVerification = settings.localVerification(accountId: account.toInt64())
+    let previousTeamVerification = settings.localVerification(accountId: teamAccount.toInt64())
+    defer {
+        settings.setLocalVerification(previousLocalVerification, accountId: account.toInt64())
+        settings.setLocalVerification(previousTeamVerification, accountId: teamAccount.toInt64())
+    }
+    settings.setLocalVerification(.major, accountId: account.toInt64())
+    settings.setLocalVerification(.hold, accountId: teamAccount.toInt64())
     var notifications = 0
     let observer = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: nil) { _ in notifications += 1 }
     defer { NotificationCenter.default.removeObserver(observer) }
@@ -113,6 +124,17 @@ default:
         expect(donutgramBadge(peerId: userId(8494126379)) == .supporter, "supporter badge preserved")
         expect(donutgramBadge(peerId: userId(7395289125, namespace: 2)) == nil, "badge applies only to users")
         expect(donutgramBadge(peerId: userId(1)) == nil, "ordinary peers have no team badge")
+        let serverIcon = DonutgramVerificationDisplay.iconFileId(123)
+        let ownProfile = ProfileHeaderVerificationMarks(peerId: account, accountPeerId: account, isMyProfile: true, verifiedIconFileId: serverIcon)
+        expect(ownProfile.fileId == (hidden ? nil : DGLocalVerification.major.details?.iconFileId), "Profile V2 prefers the selected local check")
+        let savedMessages = ProfileHeaderVerificationMarks(peerId: account, accountPeerId: account, isMyProfile: false, verifiedIconFileId: serverIcon)
+        expect(savedMessages.fileId == serverIcon, "Saved Messages does not get the local check")
+        let otherProfile = ProfileHeaderVerificationMarks(peerId: userId(19), accountPeerId: account, isMyProfile: true, verifiedIconFileId: serverIcon)
+        expect(otherProfile.fileId == serverIcon, "local check is limited to the active account")
+        let visitingTeamProfile = ProfileHeaderVerificationMarks(peerId: teamAccount, accountPeerId: account, isMyProfile: false, verifiedIconFileId: serverIcon)
+        expect(visitingTeamProfile.fileId == nil && visitingTeamProfile.teamBadge == .baha, "team badge takes precedence over a server verifier")
+        let ownTeamProfile = ProfileHeaderVerificationMarks(peerId: teamAccount, accountPeerId: teamAccount, isMyProfile: true, verifiedIconFileId: serverIcon)
+        expect(ownTeamProfile.fileId == (hidden ? nil : DGLocalVerification.hold.details?.iconFileId) && ownTeamProfile.teamBadge == .baha, "local check can coexist with a team badge")
     }
     expect(notifications == 3, "each actual setting change notifies observers")
     settings.hideVerification = false

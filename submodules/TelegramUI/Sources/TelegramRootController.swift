@@ -435,7 +435,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                         }
                         |> then(.single(ShareControllerExternalStatus.done))
                     }
-                }), showInChat: nil, externalShare: false)), in: .window(.root))
+                }, supportsGhostScheduling: true), showInChat: nil, externalShare: false)), in: .window(.root))
             }
             completion()
         })

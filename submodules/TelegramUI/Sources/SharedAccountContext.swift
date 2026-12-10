@@ -5254,7 +5254,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             case let .image(representations): return (.image(representations), nil)
             case let .media(reference, parameters): return (.media(reference), parameters)
             case let .mapMedia(media): return (.mapMedia(media), nil)
-            case let .fromExternal(count, send): return (.fromExternal(count, send), nil)
+            case let .fromExternal(count, send, supportsGhostScheduling): return (.fromExternal(count, send, supportsGhostScheduling: supportsGhostScheduling), nil)
             }
         }
         let (subject, mediaParameters) = mapSubject(params.subject)

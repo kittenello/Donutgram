@@ -190,7 +190,8 @@ public final class DGSimpleSettings {
         static let gifUnlock = "donutgram.general.gifUnlock"
         static let stickerUnlock = "donutgram.general.stickerUnlock"
         static let hideEmptyReplyDrafts = "donutgram.chats.hideEmptyReplyDrafts"
-        static let compactProfileMusicAndBalance = "donutgram.profiles.compactMusicAndBalance"
+        static let animateColoredProfileAvatar = "donutgram.profiles.animateColoredAvatar"
+        static let animatePlainProfileAvatar = "donutgram.profiles.animatePlainAvatar"
         static let keepBannedChats = "donutgram.general.keepBannedChats"
         static let saveInBotChats = "donutgram.spy.saveInBotChats"
         static let saveOwnDeletedMessages = "donutgram.spy.saveOwnDeletedMessages"
@@ -199,6 +200,7 @@ public final class DGSimpleSettings {
         static let approximateLastSeenStartedAt = "donutgram.spy.approximateLastSeenStartedAt"
 
         static let ghostModeEnabled = "donutgram.ghost.enabled"
+        static let ghostConfirmOnlineActions = "donutgram.ghost.confirmOnlineActions"
         static let ghostReadMessages = "donutgram.ghost.readMessages"
         static let ghostReadStories = "donutgram.ghost.readStories"
         static let ghostSendOnline = "donutgram.ghost.sendOnline"
@@ -526,6 +528,13 @@ public final class DGSimpleSettings {
     public var ghostAutomaticOffline: Bool { get { bool(Key.ghostAutomaticOffline) } set { setBool(newValue, Key.ghostAutomaticOffline) } }
     public var ghostHidesOnline: Bool {
         return ghostModeEnabled && (!ghostSendOnline || ghostAutomaticOffline)
+    }
+    public var ghostConfirmOnlineActions: Bool {
+        get { self.defaults.object(forKey: Key.ghostConfirmOnlineActions) == nil || bool(Key.ghostConfirmOnlineActions) }
+        set { setBool(newValue, Key.ghostConfirmOnlineActions) }
+    }
+    public var shouldConfirmGhostOnlineAction: Bool {
+        return self.ghostConfirmOnlineActions && self.ghostHidesOnline
     }
     public var ghostReadOnAction: Bool { get { bool(Key.ghostReadOnAction) } set { setBool(newValue, Key.ghostReadOnAction) } }
     public var ghostUseScheduledMessages: Bool { get { bool(Key.ghostUseScheduledMessages) } set { setBool(newValue, Key.ghostUseScheduledMessages) } }
@@ -1258,7 +1267,17 @@ public final class DGSimpleSettings {
     public var infiniteRecentStickers: Bool { get { bool(Key.infiniteRecentStickers) } set { setBool(newValue, Key.infiniteRecentStickers) } }
     public var stickerUnlock: Bool { get { bool(Key.stickerUnlock) } set { setBool(newValue, Key.stickerUnlock) } }
     public var hideEmptyReplyDrafts: Bool { get { bool(Key.hideEmptyReplyDrafts) } set { setBool(newValue, Key.hideEmptyReplyDrafts) } }
-    public var compactProfileMusicAndBalance: Bool { get { bool(Key.compactProfileMusicAndBalance) } set { setBool(newValue, Key.compactProfileMusicAndBalance) } }
+    public var animateColoredProfileAvatar: Bool {
+        get { self.defaults.object(forKey: Key.animateColoredProfileAvatar) == nil || bool(Key.animateColoredProfileAvatar) }
+        set { setBool(newValue, Key.animateColoredProfileAvatar) }
+    }
+    public var animatePlainProfileAvatar: Bool {
+        get { bool(Key.animatePlainProfileAvatar) }
+        set { setBool(newValue, Key.animatePlainProfileAvatar) }
+    }
+    public func animatesProfileAvatar(hasProfileColor: Bool) -> Bool {
+        return hasProfileColor ? self.animateColoredProfileAvatar : self.animatePlainProfileAvatar
+    }
     public var hidePaidReactions: Bool { get { bool(Key.hidePaidReactions) } set { setBool(newValue, Key.hidePaidReactions) } }
     public var hideTrendingStickers: Bool { get { bool(Key.hideTrendingStickers) } set { setBool(newValue, Key.hideTrendingStickers) } }
     public var hideTrendingEmoji: Bool { get { bool(Key.hideTrendingEmoji) } set { setBool(newValue, Key.hideTrendingEmoji) } }

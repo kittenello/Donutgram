@@ -39,6 +39,7 @@ struct ProfilePageHeaderInput {
     var statusBarHeight: CGFloat
     /// The page reaches the screen's top (not in a modal): the island's suck-in and the photo's cutout.
     var reachesScreenTop: Bool
+    var usesDonutgramAvatarAnimationSettings = false
     /// The peer the header shows (a Saved sub-chat's saved peer, else the page's).
     var headerPeer: EnginePeer?
 }
@@ -123,7 +124,8 @@ extension ProfilePageCore {
             input.musicIslandWidth = ProfileMusicIslandView.measure(content)
         }
 
-        let nameLines = ProfileHeaderView.nameLines(snapshot: snapshot, maxWidth: profileHeaderLayout(input).nameMaxWidth)
+        let verification = ProfileHeaderVerificationMarks(peerId: page.headerPeer?.id, accountPeerId: context.account.peerId, isMyProfile: snapshot.isMyProfile, verifiedIconFileId: snapshot.verificationIconFileId)
+        let nameLines = ProfileHeaderView.nameLines(snapshot: snapshot, verification: verification, strings: strings, maxWidth: profileHeaderLayout(input).nameMaxWidth)
         input.nameLineCount = nameLines.lines.count
         let layout = profileHeaderLayout(input)
 
@@ -176,7 +178,7 @@ extension ProfilePageCore {
             CATransaction.commit()
         }
         // A Saved sub-chat's header shows the saved peer (today's `savedMessagesPeer ?? peer`, slice 7a).
-        self.headerView.update(context: context, peer: page.headerPeer, snapshot: snapshot, nameLines: nameLines, layout: layout, bandMinX: bandMinX, bandWidth: bandWidth, titleMaxWidth: titleMaxWidth, colors: colors, pills: pills, theme: theme, strings: strings, transition: transition)
+        self.headerView.update(context: context, peer: page.headerPeer, snapshot: snapshot, verification: verification, nameLines: nameLines, layout: layout, bandMinX: bandMinX, bandWidth: bandWidth, titleMaxWidth: titleMaxWidth, colors: colors, pills: pills, theme: theme, strings: strings, transition: transition)
         self.applyAvatarUpload()
         self.headerView.updateStoryRing(self.isEditing ? nil : self.storyRing, colors: profileStoryRingColors(context: context, theme: theme, peer: self.peer), isLoading: self.isLoadingStories, transition: transition)
         // The rest geometry the per-scroll pass reads (`applyHeaderMotion`). The island: the screen's cutout, else a
@@ -184,8 +186,15 @@ extension ProfilePageCore {
         // The cutout of the phone itself (`DeviceMetrics.cutout`: under Display Zoom the profile matched by size can be
         // another model's), with a notch's corners for the black's outline.
         let cutout = page.deviceMetrics.cutout
-        let island = profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth)
-        let restGeometry = ProfileCollapseInput(
+        let hasProfileColor: Bool
+        if case .colorful = snapshot.look {
+            hasProfileColor = true
+        } else {
+            hasProfileColor = false
+        }
+        let animatesAvatar = !page.usesDonutgramAvatarAnimationSettings || DGSimpleSettings.shared.animatesProfileAvatar(hasProfileColor: hasProfileColor)
+        let screenIsland = profileIslandRect(cutout: cutout?.frame, statusBarHeight: page.statusBarHeight, reachesScreenTop: page.reachesScreenTop, bandMinX: bandMinX, bandWidth: bandWidth)
+        var restGeometry = ProfileCollapseInput(
             scroll: 0.0,
             rowCenterY: rowCenterY,
             header: layout,
@@ -193,7 +202,7 @@ extension ProfilePageCore {
             bandWidth: bandWidth,
             nameLineCount: nameLines.lines.count,
             nameRestCenter: self.headerView.nameRestCenter,
-            island: island,
+            island: animatesAvatar ? screenIsland : nil,
             nameWidth: ProfileHeaderView.titleWidth(snapshot, fontSize: ProfileCollapseMetrics.nameFontSize),
             titleNameWidth: ProfileHeaderView.titleWidth(snapshot, fontSize: ProfileCollapseMetrics.titleNameFontSize),
             statusWidth: ProfileHeaderView.statusWidth(snapshot),
@@ -203,6 +212,8 @@ extension ProfilePageCore {
             titleRoomInsets: page.titleRoomInsets,
             islandCornerRadius: cutout?.bottomCornerRadius
         )
+        restGeometry.fadesAvatarWhileScrolling = !animatesAvatar && screenIsland != nil
+        self.headerView.showsIslandBackdrop = page.usesDonutgramAvatarAnimationSettings && !hasProfileColor && theme.overallDarkAppearance
         self.headerView.restGeometry = restGeometry
         self.screenCornerRadius = page.deviceMetrics.screenCornerRadius
         self.photoCanExpand = hasPhoto && profilePhotoExpansionFits(containerSize: availableSize, bandWidth: bandWidth)

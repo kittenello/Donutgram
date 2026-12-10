@@ -1567,6 +1567,7 @@ final class ProfileScreenComponent: Component {
                     deviceMetrics: environment.deviceMetrics,
                     statusBarHeight: environment.statusBarHeight,
                     reachesScreenTop: !(environment.controller()?._presentedInModal ?? false),
+                    usesDonutgramAvatarAnimationSettings: true,
                     headerPeer: component.data?.savedMessagesPeer ?? component.data?.peer
                 ), transition: transition) else {
                     return availableSize

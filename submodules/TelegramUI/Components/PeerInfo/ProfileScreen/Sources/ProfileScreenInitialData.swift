@@ -89,7 +89,7 @@ final class ProfileScreenInitialData {
     }
 
     /// The file ids of `peer`'s custom-emoji marks: its emoji status and its verifier's icon.
-    static func markFileIds(peer: EnginePeer?, accountPeerId: EnginePeer.Id? = nil) -> [Int64] {
+    static func markFileIds(peer: EnginePeer?, accountPeerId: EnginePeer.Id? = nil, isMyProfile: Bool = false) -> [Int64] {
         guard let peer else {
             return []
         }
@@ -103,7 +103,8 @@ final class ProfileScreenInitialData {
                 fileIds.append(fileId)
             }
         }
-        if let fileId = peer.donutgramDisplayVerificationIconFileId {
+        let verification = ProfileHeaderVerificationMarks(peerId: peer.id, accountPeerId: accountPeerId, isMyProfile: isMyProfile, verifiedIconFileId: peer.donutgramDisplayVerificationIconFileId)
+        if let fileId = verification.fileId, !fileIds.contains(fileId) {
             fileIds.append(fileId)
         }
         return fileIds
@@ -135,7 +136,8 @@ final class ProfileScreenInitialData {
 
         let (firstData, firstStoryState, firstPresentationData) = await profileFirstValue(combineLatest(sources.screenData.get(), storyState, presentationData))
         // One database read, never the network: a mark not stored yet is resolved by the header as before.
-        let markFiles = await profileFirstValue(context.engine.stickers.resolveInlineStickersLocal(fileIds: ProfileScreenInitialData.markFileIds(peer: firstData.peer, accountPeerId: context.account.peerId)))
+        let markFileIds = ProfileScreenInitialData.markFileIds(peer: firstData.peer, accountPeerId: context.account.peerId, isMyProfile: profileEntryIsMyProfile(entry))
+        let markFiles = await profileFirstValue(context.engine.stickers.resolveInlineStickersLocal(fileIds: markFileIds))
         return ProfileScreenInitialData(sources: sources, firstData: firstData, firstStoryState: firstStoryState, presentationData: firstPresentationData, markFiles: markFiles)
     }
 
