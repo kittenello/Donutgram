@@ -23,7 +23,7 @@ jobs:
   tests:
     name: Run tests
     runs-on: xcode-27
-    timeout-minutes: 130
+    timeout-minutes: 160
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -101,6 +101,30 @@ jobs:
             bazel-testlogs/submodules/TelegramCore/TelegramCoreTests*/test.xml
           if-no-files-found: ignore
 
+      - name: Run plugin tests with sideloading enabled
+        id: plugin_tests
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The test configuration uses the fake signing identity and sets is_appstore_build=false.
+          python3 -u build-system/Make/Make.py test \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --target=//Donutgram/DGPluginTests:DGPluginTests \
+            --target=//Donutgram/DGPluginInstaller:DGPluginInstallerTests \
+            --target=//Donutgram/DGPluginNetwork:DGPluginNetworkTests
+
+      - name: Upload plugin test logs
+        if: ${{ failure() && steps.plugin_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Plugin-Test-Logs
+          path: |
+            bazel-testlogs/Donutgram/DGPlugin*/*Tests/test.log
+            bazel-testlogs/Donutgram/DGPlugin*/*Tests/test.xml
+          if-no-files-found: ignore
+
   build:
     needs: tests
     name: Build iOS IPA
@@ -167,6 +191,15 @@ jobs:
             donutgram-bazel-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel', 'MODULE.bazel.lock') }}-${{ github.event.pull_request.number && format('pr{0}-', github.event.pull_request.number) || '' }}
             donutgram-bazel-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel', 'MODULE.bazel.lock') }}-
 
+      # Verified copies of the build's external archives, kept with the Bazel cache so a GitHub download
+      # outage does not have to fail the build. Best effort: an archive that cannot be fetched or does not
+      # match its checksum is left to Bazel's own download. Only this step sees the token (release API).
+      - name: Prefetch Bazel dependencies
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 build-system/Make/CacheBazelDependencies.py --best-effort "$HOME/telegram-bazel-cache/distdir"
+
       - name: Prepare canonical source path
         shell: bash
         run: |
@@ -219,6 +252,16 @@ jobs:
           PY
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+
+          # Archives the prefetch step stored; anything missing is downloaded by Bazel.
+          DISTDIR="$HOME/telegram-bazel-cache/distdir"
+          if [ -d "$DISTDIR" ]; then
+            printf '\ncommon --distdir=%s\n' "$DISTDIR" >> .bazelrc
+            for archive_dir in "$DISTDIR"/*/; do
+              [ -d "$archive_dir" ] || continue
+              printf 'common --distdir=%s\n' "$archive_dir" >> .bazelrc
+            done
+          fi
 
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \

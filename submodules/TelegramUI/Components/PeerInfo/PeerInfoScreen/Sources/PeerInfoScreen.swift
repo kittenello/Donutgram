@@ -393,6 +393,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     let sourceMessageId: EngineMessage.Id?
     var canDeleteReaction = false
     var dataDisposable: Disposable?
+    private let pluginPanes: PeerInfoPluginPanes?
     private var donutgramSettingsObserver: NSObjectProtocol?
     
     let activeActionDisposable = MetaDisposable()
@@ -506,6 +507,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.sourceMessageId = sourceMessageId
         self.callMessages = callMessages
         self.isSettings = isSettings
+        self.pluginPanes = isSettings ? nil : PeerInfoPluginPanes(context: context)
         self.isMyProfile = isMyProfile
         self.chatLocation = chatLocation
         self.chatLocationContextHolder = chatLocationContextHolder
@@ -2602,6 +2604,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             reactionSourceMessage = .single(nil)
         }
 
+        self.pluginPanes?.updated = { [weak self] in
+            guard let self, let data = self.data else {
+                return
+            }
+            self.updateData(data)
+        }
         self.dataDisposable = combineLatest(
             queue: Queue.mainQueue(),
             screenData,
@@ -2879,6 +2887,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var didPreloadShareTheme = false
 
     private func updateData(_ data: PeerInfoScreenData) {
+        self.pluginPanes?.apply(to: data)
         let previousData = self.data
         if !self.didPreloadShareTheme, let peer = data.peer, peer.id != self.context.account.peerId, let addressName = peer.addressName, !addressName.isEmpty {
             self.didPreloadShareTheme = true

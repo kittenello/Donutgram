@@ -1,4 +1,5 @@
 import Foundation
+import DGPluginsUI
 import MediaPlayer
 import AVFAudio
 import Display
@@ -238,11 +239,17 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
             case let .document(file, immediateShare):
                 params.dismissInput()
                 let presentationData = params.context.sharedContext.currentPresentationData.with { $0 }
+                let canShare = !params.message.isCopyProtected() && !params.copyProtected
                 if immediateShare {
                     params.context.sharedContext.presentExternalShare(context: params.context, subject: .media(.standalone(media: file), nil), shareAsLink: false)
+                } else if canShare, dgOpenPluginDocument(context: params.context, file: .message(message: MessageReference(params.message), media: file), present: { controller in
+                    params.present(controller, nil, .window(.root))
+                }, presentOverlay: { controller in
+                    params.present(controller, nil, .window(.root))
+                }) {
+                    return true
                 } else if let rootController = params.navigationController?.view.window?.rootViewController {
                     let proceed = {
-                        let canShare = !params.message.isCopyProtected() && !params.copyProtected
                         var useBrowserScreen = false
                         if BrowserScreen.supportedDocumentMimeTypes.contains(file.mimeType) {
                             useBrowserScreen = true

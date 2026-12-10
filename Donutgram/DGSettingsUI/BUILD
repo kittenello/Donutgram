@@ -11,6 +11,8 @@ swift_library(
     ],
     deps = [
         "//submodules/TelegramUI/Components/News/NewsFeedSupport",
+        "//Donutgram/DGPluginsUI:DGPluginsUI",
+        "//Donutgram/DGPluginHost:DGPluginHost",
         "//submodules/UIKitRuntimeUtils",
         "//submodules/TelegramUI/Components/TabBarComponent:TabBarComponent",
         "//submodules/ComponentFlow:ComponentFlow",

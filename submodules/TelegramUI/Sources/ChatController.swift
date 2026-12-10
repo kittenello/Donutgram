@@ -356,6 +356,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     let externalWallpaper: ChatExternalWallpaper?
     public private(set) var controllerInteraction: ChatControllerInteraction?
     var interfaceInteraction: ChatPanelInterfaceInteraction?
+    let dgPluginChatState = DGPluginChatState()
     
     let messageContextDisposable = MetaDisposable()
     let controllerNavigationDisposable = MetaDisposable()
@@ -6502,7 +6503,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     source = .reference(ChatControllerContextReferenceContentSource(controller: strongSelf, sourceView: node.view, insets: .zero))
                 }
                 
-                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: items |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
+                // Donutgram: built here on the main thread. The items signal maps on the Postbox queue, and the plugin
+                // items read the chat's view and interface state.
+                let pluginCommands = strongSelf.dgPluginMenuItems(placements: ["composer", "chatToolbar"])
+                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: items |> map { list in
+                    return ContextController.Items(content: .list(list + pluginCommands))
+                }, gesture: gesture)
                 contextController.dismissed = { [weak self] in
                     self?.canReadHistory.set(true)
                 }
@@ -7906,6 +7912,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.dgPluginChatState.lifetime.open()
+        self.dgBindChatPlugins()
+        self.dgPluginChatOpened()
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.prewarmSideListPanel()
         // The chat's unread counters are on screen again: asked again if it was away.
@@ -8358,6 +8367,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        // Not in viewWillDisappear: that runs when a swipe back begins, also one the user then cancels.
+        self.dgPluginChatClosing()
+        self.dgPluginChatClosed()
         self.forwardSideListAppearance(.didDisappear, animated: animated)
         self.chatDisplayNode.companionIsVisible = false
         // Covered by another screen or popped: its unread counters are not on screen.
@@ -11539,7 +11551,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             
             self.currentChatSwitchDirection = nil
-            self.chatLocation = updatedChatLocation
+            self.dgPluginCommitChatLocation(updatedChatLocation)
             self.chatLocationContextHolder = chatLocationContextHolder
             historyNode.areContentAnimationsEnabled = true
             self.chatDisplayNode.prepareSwitchToChatLocation(chatLocation: chatLocation, historyNode: historyNode, animationDirection: nil)
@@ -11586,7 +11598,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             
             self.currentChatSwitchDirection = nil
-            self.chatLocation = updatedChatLocation
+            self.dgPluginCommitChatLocation(updatedChatLocation)
             self.chatLocationContextHolder = chatLocationContextHolder
             historyNode.areContentAnimationsEnabled = true
             self.chatDisplayNode.prepareSwitchToChatLocation(chatLocation: updatedChatLocation, historyNode: historyNode, animationDirection: nil)
@@ -11720,7 +11732,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
 
                 self.currentChatSwitchDirection = animationDirection
-                self.chatLocation = updatedChatLocation
+                self.dgPluginCommitChatLocation(updatedChatLocation)
                 // Keep the controller's own holder in step with the location: `navigateToMessage`,
                 // `scrollToPointInHistory` and the unread-count subscription all read `self.chatLocationContextHolder`
                 // together with `self.chatLocation`, and a holder left over from the previous thread would pair a
