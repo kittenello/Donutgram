@@ -63,8 +63,24 @@ if mode == "write" {
     check(!settings.hideEmptyReplyDrafts, "hiding empty reply drafts is opt-in")
     check(!settings.neutralComposeButton, "the compose button keeps its accent color by default")
     settings.neutralComposeButton = true
-    check(!settings.compactProfileMusicAndBalance, "compact music and balance is opt-in")
-    settings.compactProfileMusicAndBalance = true
+    check(settings.animatesProfileAvatar(hasProfileColor: true), "colored profiles animate by default")
+    check(!settings.animatesProfileAvatar(hasProfileColor: false), "plain profiles can opt into the animation")
+    settings.animateColoredProfileAvatar = false
+    settings.animatePlainProfileAvatar = true
+    check(!settings.animatesProfileAvatar(hasProfileColor: true) && settings.animatesProfileAvatar(hasProfileColor: false), "profile colors use independent animation settings")
+    check(settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "the default online warning only applies in Ghost Mode")
+    settings.ghostModeEnabled = true
+    check(settings.shouldConfirmGhostOnlineAction, "Ghost Mode asks before exposing hidden presence")
+    settings.ghostSendOnline = true
+    settings.ghostAutomaticOffline = false
+    check(!settings.shouldConfirmGhostOnlineAction, "explicitly visible presence does not need a warning")
+    settings.ghostAutomaticOffline = true
+    check(settings.shouldConfirmGhostOnlineAction, "automatic offline can still require a warning in Ghost Mode")
+    settings.ghostModeEnabled = false
+    settings.ghostAutomaticOffline = true
+    check(settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "Ghost Mode must be on even with automatic offline and warnings enabled")
+    settings.ghostAutomaticOffline = false
+    settings.ghostConfirmOnlineActions = false
     settings.hideEmptyReplyDrafts = true
     check(!settings.stickerUnlock && !settings.hideTrendingStickers && !settings.hideTrendingEmoji && !settings.hideAIFeatures && !settings.hidePhoneNumberInChatTitle && !settings.disableProfileMusicAutoplay, "new media preferences preserve the default behavior")
     check(settings.gifScrubber, "GIFs get a scrubber until it is switched off")
@@ -134,7 +150,10 @@ if mode == "write" {
     check(settings.visualWalletBalance(accountId: 1001) == nil, "clearing visual wallet balance restores normal display")
     check(settings.hideEmptyReplyDrafts, "hiding empty reply drafts survives a process restart")
     check(settings.neutralComposeButton, "the compose button color survives a process restart")
-    check(settings.compactProfileMusicAndBalance, "compact music and balance survives a process restart")
+    check(!settings.animateColoredProfileAvatar && settings.animatePlainProfileAvatar, "profile avatar animation settings survive a process restart independently")
+    settings.ghostModeEnabled = true
+    check(!settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "turning Ghost Mode back on preserves the user's warning preference")
+    settings.ghostModeEnabled = false
     check(settings.stickerUnlock && settings.hideTrendingStickers && settings.hideTrendingEmoji && settings.hideAIFeatures && settings.hidePhoneNumberInChatTitle && settings.disableProfileMusicAutoplay, "media preferences survive a process restart")
     check(!settings.gifScrubber, "a switched-off GIF scrubber stays off after a process restart")
     check(settings.anonymousStickerPackData(accountId: 1001, fileId: 5001) == Data([1, 2, 3]), "sticker pack data survives process restart")

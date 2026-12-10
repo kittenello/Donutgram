@@ -21,11 +21,18 @@ extension ChatControllerImpl {
         return channel.participationStatus != .member
     }
 
-    /// Asks whether to react in a chat that has not been joined, and runs `apply` on «Да».
-    func donutgramPresentReactionConfirmation(apply: @escaping () -> Void) {
+    func donutgramPresentReactionConfirmation(confirmsUnjoinedChat: Bool, apply: @escaping () -> Void) {
+        guard confirmsUnjoinedChat else {
+            self.donutgramConfirmOnlineAction(apply)
+            return
+        }
         let presentationData = self.presentationData
         let languageCode = presentationData.strings.primaryComponent.languageCode
-        self.present(textAlertController(context: self.context, title: nil, text: dgLocalized("Вы точно хотите поставить реакцию в чате, в который еще не вступили?", languageCode: languageCode), actions: [
+        var text = dgLocalized("Вы точно хотите поставить реакцию в чате, в который еще не вступили?", languageCode: languageCode)
+        if let disclosure = donutgramGhostOnlineDisclosure(languageCode: languageCode) {
+            text += "\n\n" + disclosure
+        }
+        self.present(textAlertController(context: self.context, title: nil, text: text, actions: [
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_No, action: {}),
             TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Yes, action: apply)
         ]), in: .window(.root))

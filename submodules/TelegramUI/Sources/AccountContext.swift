@@ -1068,17 +1068,19 @@ public final class AccountContextImpl: AccountContext {
     }
     
     public func requestCall(peerId: EnginePeer.Id, isVideo: Bool, completion: @escaping () -> Void) {
+        let proceed: () -> Void = { [weak self] in
+            self?.requestCallWithoutDonutgramConfirmation(peerId: peerId, isVideo: isVideo, completion: completion)
+        }
         if DGSimpleSettings.shared.confirmCalls {
             let presentationData = self.sharedContext.currentPresentationData.with { $0 }
-            self.sharedContext.mainWindow?.present(textAlertController(context: self, title: isVideo ? "Начать видеозвонок?" : "Начать звонок?", text: "", actions: [
+            let languageCode = presentationData.strings.primaryComponent.languageCode
+            self.sharedContext.mainWindow?.present(textAlertController(context: self, title: isVideo ? "Начать видеозвонок?" : "Начать звонок?", text: donutgramGhostOnlineDisclosure(languageCode: languageCode) ?? "", actions: [
                 TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Cancel, action: {}),
-                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_OK, action: { [weak self] in
-                    self?.requestCallWithoutDonutgramConfirmation(peerId: peerId, isVideo: isVideo, completion: completion)
-                })
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_OK, action: proceed)
             ]), on: .root)
             return
         }
-        self.requestCallWithoutDonutgramConfirmation(peerId: peerId, isVideo: isVideo, completion: completion)
+        donutgramConfirmGhostOnlineAction(context: self, present: { self.sharedContext.mainWindow?.present($0, on: .root) }, proceed: proceed)
     }
 
     private func requestCallWithoutDonutgramConfirmation(peerId: EnginePeer.Id, isVideo: Bool, completion: @escaping () -> Void) {

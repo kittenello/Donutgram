@@ -54,6 +54,9 @@ def prepare():
     assert 'listEntries.insert(.input(-3, -2, "settingsSearch", state.searchQuery' in controller
     assert 'dgSettingsControllerForLink(context: context, page: item.page, key: item.key)' in controller
     assert 'state.searchQuery = value' in controller
+    # A setting popover must not paint the list row or the section spacing beneath it.
+    assert "setHighlighted(true" not in block(links, "final class DGSettingsLongPressHandler:")
+    assert "setHighlighted(" not in block(links, "private final class DGSettingMenuController:")
     enum = block(links, "enum DGSettingsPage:")
     shown_row = block(features, "private func dgShownRow(").replace("DGSimpleSettings.shared", "testSettings")
     fixture = Path(__file__).with_name("fixtures.swift").read_text(encoding="utf-8")
