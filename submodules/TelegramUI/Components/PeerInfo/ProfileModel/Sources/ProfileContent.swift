@@ -36,6 +36,7 @@ public enum ProfileBadge: Equatable {
     case verified
     case fake
     case scam
+    case localText(String)
     case emojiStatus(fileId: Int64)
 }
 
@@ -44,7 +45,7 @@ public enum ProfileBadge: Equatable {
 public struct ProfileBadges: Equatable {
     public var verificationIconFileId: Int64?
     public var emojiStatusFileId: Int64?
-    /// Premium, verified, fake or scam (never `.emojiStatus`).
+    /// Premium, verified, fake, scam or a local label.
     public var credibility: ProfileBadge?
 
     public init(verificationIconFileId: Int64?, emojiStatusFileId: Int64?, credibility: ProfileBadge?) {

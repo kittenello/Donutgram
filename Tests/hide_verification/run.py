@@ -32,11 +32,13 @@ def harness():
     badge = (ROOT / "submodules/TelegramUI/Components/ChatTitleView/Sources/DonutgramTeamBadge.swift").read_text(encoding="utf-8")
     badge_start = badge.index("public enum DonutgramBadge:")
     badge_end = badge.index("/// `.compact`")
+    profile_sources = ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources"
+    profile_marks = (profile_sources / "ProfileHeaderVerificationMarks.swift").read_text(encoding="utf-8")
     production = "\n".join([
         verification, policy,
         "public extension Peer {\n" + peer_getters + "\n}",
         "public extension EnginePeer {\n" + engine_getters + "\n}",
-        badge[badge_start:badge_end],
+        badge[badge_start:badge_end], block(profile_marks, "struct ProfileHeaderVerificationMarks"),
     ])
     template = Path(__file__).with_name("fixtures.swift").read_text(encoding="utf-8")
     assert template.count("// PRODUCTION") == 1
@@ -72,7 +74,7 @@ def harness():
         "submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift",
         "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileChannelSnapshotAdapter.swift",
         "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileGroupSnapshotAdapter.swift",
-        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift",
+        "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift",
         "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift",
         "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift",
         "submodules/WebUI/Sources/FullscreenControlsComponent.swift",
@@ -114,6 +116,12 @@ def harness():
     assert '"hideVerification", "Скрыть верификацию", s.hideVerification' in appearance, "Settings entry is missing"
     assert 'case "hideVerification": s.hideVerification = value' in appearance, "Settings entry is not wired to the flag"
     assert "hideVerification" not in badge
+    profile_header = (profile_sources / "ProfileHeaderView.swift").read_text(encoding="utf-8")
+    profile_layout = (profile_sources / "PageCore/ProfilePageCore+Layout.swift").read_text(encoding="utf-8")
+    assert "donutgramBadgeContent(teamBadge, sizeType: .large)" in profile_header
+    assert "presentDonutgramBadge(teamBadge, context: context, peerName: peerName)" in profile_header
+    assert "verification: verification, nameLines: nameLines" in profile_layout
+    assert "ProfileHeaderVerificationMarks(peerId: peer.id" in (profile_sources / "ProfileScreenInitialData.swift").read_text(encoding="utf-8")
     for name in ["ChatTitleComponent.swift", "ChatTitleView.swift"]:
         source = (ROOT / "submodules/TelegramUI/Components/ChatTitleView/Sources" / name).read_text(encoding="utf-8")
         assert "donutgramBadge(peerId: peer.id)" in source

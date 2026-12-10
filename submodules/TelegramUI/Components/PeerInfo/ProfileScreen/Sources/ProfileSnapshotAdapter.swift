@@ -95,7 +95,7 @@ extension ProfileSnapshot {
 
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         let hidesPremiumStatus = donutgramHidesPremiumStatus(peerId: peer.id, accountPeerId: context.account.peerId)
-        let badges = profileBadges(
+        var badges = profileBadges(
             isVerified: peer.donutgramDisplayIsVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
@@ -107,6 +107,22 @@ extension ProfileSnapshot {
             isSuspiciousPeer: isSuspiciousPeer,
             verificationIconFileId: peer.donutgramDisplayVerificationIconFileId
         )
+        if isMyProfile && user.id == context.account.peerId {
+            let label = DGSimpleSettings.shared.visualLabel(accountId: user.id.toInt64())
+            switch label {
+            case .none:
+                break
+            case .fake:
+                badges.credibility = .fake
+            case .scam:
+                badges.credibility = .scam
+            case .support, .bot:
+                badges.credibility = .localText(label.badgeText)
+            }
+            if label != .none {
+                badges.emojiStatusFileId = nil
+            }
+        }
         let badge = badges.credibility
 
         let isMuted = peerInfoIsChatMuted(peer: peer, peerNotificationSettings: data.peerNotificationSettings, threadNotificationSettings: data.threadNotificationSettings, globalNotificationSettings: data.globalNotificationSettings)

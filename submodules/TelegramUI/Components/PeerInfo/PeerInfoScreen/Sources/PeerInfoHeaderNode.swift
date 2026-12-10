@@ -624,9 +624,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         guard peer.id == self.context.account.peerId, self.isSettings || self.isMyProfile else {
             return nil
         }
-        let settings = DGSimpleSettings.shared
-        let verification = settings.localVerification(accountId: peer.id.toInt64())
-        return DonutgramVerificationDisplay.iconFileId(settings.localVerificationIcon(verification))
+        return DonutgramVerificationDisplay.localProfileIconFileId(accountId: peer.id.toInt64())
     }
 
     func update(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat, sideInsets: PeerInfoSideInsets, statusBarHeight: CGFloat, navigationHeight: CGFloat, presentedInFormSheet: Bool, isMediaOnly: Bool, contentOffset: CGFloat, paneContainerY: CGFloat, presentationData: PresentationData, peer: EnginePeer?, cachedData: EngineCachedPeerData?, threadData: MessageHistoryThreadData?, peerNotificationSettings: TelegramPeerNotificationSettings?, threadNotificationSettings: TelegramPeerNotificationSettings?, globalNotificationSettings: EngineGlobalNotificationSettings?, statusData: PeerInfoStatusData?, panelStatusData: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?), isSecretChat: Bool, isContact: Bool, isSettings: Bool, state: PeerInfoState, profileGiftsContext: ProfileGiftsContext?, screenData: PeerInfoScreenData?, isSearching: Bool, metrics: LayoutMetrics, deviceMetrics: DeviceMetrics, transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) -> CGFloat {

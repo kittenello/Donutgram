@@ -15,6 +15,12 @@ public enum DonutgramVerificationDisplay {
         return self.isHidden ? nil : value
     }
 
+    public static func localProfileIconFileId(accountId: Int64) -> Int64? {
+        let settings = DGSimpleSettings.shared
+        let selection = settings.localVerification(accountId: accountId)
+        return self.iconFileId(settings.localVerificationIcon(selection))
+    }
+
     public static func verification(_ value: PeerVerification?) -> PeerVerification? {
         return self.isHidden ? nil : value
     }
