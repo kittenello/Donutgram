@@ -5,6 +5,7 @@ import AccountContext
 import ChatPresentationInterfaceState
 import TelegramCore
 import ContextUI
+import SwiftSignalKit
 import PresentationDataUtils
 import UndoUI
 import DGPluginModel
@@ -293,14 +294,21 @@ extension ChatControllerImpl {
         guard self.dgPluginSafeComposer() else { return [] }
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
         let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
-        return manager.commands.filter { command in
+        let registered = manager.commands
+        guard !registered.isEmpty else { return [] }
+        let installations = manager.installations
+        let plugins = Dictionary(installations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let restricted = message.map { !self.dgPluginSafeMessage($0) } ?? false
+        let commands = registered.filter { command in
             guard placements.contains(command.placement) else { return false }
-            if let message, !self.dgPluginSafeMessage(message) {
-                return manager.installations.first(where: { $0.id == command.installationId })?.grants.contains(where: { $0.capability == "messages.edit" || $0.capability == "messages.delete" }) == true
+            if restricted {
+                return plugins[command.installationId]?.grants.contains(where: { $0.capability == "messages.edit" || $0.capability == "messages.delete" }) == true
             }
             return true
-        }.prefix(32).map { command in
-            let pluginName = manager.installations.first(where: { $0.id == command.installationId })?.manifest.name ?? self.dgPluginText("Плагин", "Plugin")
+        }
+        let fallback = self.dgPluginText("Плагин", "Plugin")
+        func item(_ command: DGPluginCommandDescriptor) -> ContextMenuItem {
+            let pluginName = plugins[command.installationId]?.manifest.name ?? fallback
             return .action(ContextMenuActionItem(text: command.title + " · " + pluginName, icon: { _ in nil }, action: { [weak self] _, dismiss in
                 dismiss(.default)
                 guard let self, chatCurrent(), self.dgPluginSafeComposer(),
@@ -320,6 +328,17 @@ extension ChatControllerImpl {
                         self.present(textAlertController(context: self.context, title: pluginName, text: dgPluginErrorDescription(error, russian: self.dgPluginRussian), actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
                     }
                 }
+            }))
+        }
+        if commands.count <= 32 { return commands.map(item) }
+        let groups = Dictionary(grouping: commands, by: { $0.installationId })
+        let back = self.presentationData.strings.Common_Back
+        return installations.compactMap { plugin -> ContextMenuItem? in
+            guard let group = groups[plugin.id] else { return nil }
+            return .action(ContextMenuActionItem(text: plugin.manifest.name, icon: { _ in nil }, action: { controller, _ in
+                let items = group.map(item)
+                let previous = ContextMenuItem.action(ContextMenuActionItem(text: back, icon: { _ in nil }, action: { current, _ in current?.popItems() }))
+                controller?.pushItems(items: .single(ContextController.Items(content: .list([previous, .separator] + items))))
             }))
         }
     }

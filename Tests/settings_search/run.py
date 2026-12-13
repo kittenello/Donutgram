@@ -71,6 +71,7 @@ def prepare():
     current_row = block(features, "private func dgCurrentRowLocation(")
     moved_row = block(features, "private func dgMovedRowLocation(")
     fixture = Path(__file__).with_name("fixtures.swift").read_text(encoding="utf-8")
+    search = search.replace("import DGPluginHost", "enum DGPluginManager { static let executionAvailable = true }")
     return search.replace("import DGSimpleSettings\n", "") + "\n" + enum + "\n" + shown_row + "\n" + current_row + "\n" + moved_row + "\n" + fixture
 
 

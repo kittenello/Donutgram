@@ -10,6 +10,7 @@ final class DGPluginChatListViewAdapter {
     private let lock = NSLock()
     private var visible = Set<EnginePeer.Id>()
     private var window = Set<EnginePeer.Id>()
+    private var hasHiddenRows = false
     private var handles: [EnginePeer.Id: String] = [:]
     private var observer: UUID?
     private var transformState: DGPluginViewTransformState?
@@ -26,6 +27,10 @@ final class DGPluginChatListViewAdapter {
         let state = self.manager.viewTransformState(slot: "chatList")
         self.lock.lock()
         let changed = state.requiresUpdate(from: self.transformState)
+        if changed {
+            self.window.removeAll()
+            self.hasHiddenRows = false
+        }
         self.transformState = state
         self.lock.unlock()
         if changed { self.didChange?() }
@@ -58,10 +63,9 @@ final class DGPluginChatListViewAdapter {
         guard self.manager.viewTransformState(slot: "chatList").active else { return entries }
         self.lock.lock()
         let visible = self.visible
-        let retained = self.window
+        let wanted = DGPluginLocalChatProjection.window(visible: visible, retained: self.window, hasHiddenRows: self.hasHiddenRows)
         self.lock.unlock()
         guard !visible.isEmpty else { return entries }
-        let wanted = !retained.isDisjoint(with: visible) ? retained : visible
         var runs: [[Int]] = []
         var run: [Int] = []
         var pinned: [Int] = []
@@ -97,11 +101,15 @@ final class DGPluginChatListViewAdapter {
             rows.append(DGPluginLocalChatRow(handle: handle, title: peer.compactDisplayTitle, unread: unread, pinned: pinned))
             if !pinned { original[handle] = row }
         }
+        if self.window != retainedIds { self.hasHiddenRows = false }
         self.window = retainedIds
         self.lock.unlock()
         let input = DGPluginLocalChatProjection.input(rows)
         let output = self.manager.transformedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.didChange?() })
         guard output != input, let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else { return entries }
+        self.lock.lock()
+        self.hasHiddenRows = ordered.count < rows.count
+        self.lock.unlock()
         let replacements = ordered.compactMap { original[$0] }.reversed()
         var result = entries
         let projected = replacements.map(ChatListNodeEntry.PeerEntry)

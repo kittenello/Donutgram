@@ -74,6 +74,14 @@ struct DGPluginViewAdapterChecks {
     }
 
     static func main() throws {
+        let start = Set(0..<10)
+        let next = Set(5..<15)
+        try require(DGPluginLocalChatProjection.window(visible: next, retained: start, hasHiddenRows: false) == Set(0..<15), "scroll dropped newly visible rows")
+        try require(DGPluginLocalChatProjection.window(visible: next, retained: Set(20..<30), hasHiddenRows: true) == next, "jump kept stale rows")
+        let full = Set(0..<40)
+        let tail = Set(35..<45)
+        try require(DGPluginLocalChatProjection.window(visible: tail, retained: full, hasHiddenRows: false) == tail, "sort window stalled")
+        try require(DGPluginLocalChatProjection.window(visible: tail, retained: full, hasHiddenRows: true) == full, "filter oscillated at capacity")
         try notificationChecks()
         let lifetime = DGPluginChatLifetime()
         try require(!lifetime.snapshot()(), "closed chat accepted an operation")
@@ -151,6 +159,6 @@ struct DGPluginViewAdapterChecks {
                 transitions += 1
             }
         }
-        print("passed 24 native projection/confirmation checks and \(transitions) real stable-merge transitions")
+        print("passed 28 native projection/confirmation checks and \(transitions) real stable-merge transitions")
     }
 }

@@ -20,6 +20,13 @@ public struct DGPluginLocalChatRow: Equatable {
 }
 
 public enum DGPluginLocalChatProjection {
+    public static func window<ID: Hashable>(visible: Set<ID>, retained: Set<ID>, hasHiddenRows: Bool) -> Set<ID> {
+        guard !retained.isDisjoint(with: visible) else { return visible }
+        let expanded = retained.union(visible)
+        if expanded.count <= 40 { return expanded }
+        return hasHiddenRows ? retained : visible
+    }
+
     public static func input(_ rows: [DGPluginLocalChatRow]) -> DGPluginJSON { return .object(["items": .array(rows.map { $0.json })]) }
 
     public static func handles(rows: [DGPluginLocalChatRow], output: DGPluginJSON) -> [String]? {

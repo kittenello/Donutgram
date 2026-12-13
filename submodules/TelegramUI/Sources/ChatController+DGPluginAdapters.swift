@@ -461,7 +461,10 @@ extension ChatControllerImpl {
         let identityText = method == "messages.compose" ? "" : identity.map { dgPluginText(" · от имени ", " · as ") + String($0.prefix(128)) } ?? ""
         let disclosure = method == "messages.sendInteractive" && dgPluginRequiresOnlineConfirmation(peerId) ? donutgramGhostOnlineDisclosure(languageCode: presentationData.strings.primaryComponent.languageCode) : nil
         let preview = (disclosure.map { $0 + "\n\n" } ?? "") + action + " · " + title + identityText + "\n\n" + text
-        dgPluginConfirm(installationId: installationId, scope: scope, title: pluginName, text: preview, validity: validity, completion: completion) { [weak self] finish, confirmationCurrent, resources in
+        dgPluginConfirm(installationId: installationId, scope: scope, title: pluginName, text: preview, validity: validity, completion: { result in
+            store.cancel(handle: handle)
+            completion(result)
+        }) { [weak self] finish, confirmationCurrent, resources in
             guard let self, confirmationCurrent(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId, self.dgPluginSafeComposer(), self.presentationInterfaceState.sendPaidMessageStars == nil else { store.cancel(handle: handle); finish(.failure(DGPluginError(code: "cancelled", message: "recipient, price or account changed"))); return }
             resources.add((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.SendPaidMessageStars(id: peerId)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self] price in
                 guard let self, confirmationCurrent(), price == nil, self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId, self.presentationInterfaceState.sendPaidMessageStars == nil else { store.cancel(handle: handle); finish(.failure(DGPluginError(code: "permission_denied", message: "paid or stale recipient is not allowed"))); return }

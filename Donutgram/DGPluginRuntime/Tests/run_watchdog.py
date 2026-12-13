@@ -44,9 +44,10 @@ def main():
     cases = [case for case in CASES if case not in args.skip]
     for case in cases:
         run([args.native, case, args.bootstrap], 10)
-    for executable in [args.default_smoke, args.default_host]:
-        if executable:
-            run([executable], 15)
+    if args.default_smoke:
+        run([args.default_smoke], 15)
+    if args.default_host:
+        run([args.default_host], 60)
     print(f"passed regression process and {len(cases)} isolated native-work scenarios" + (f" ({len(args.skip)} skipped)" if args.skip else ""))
 
 

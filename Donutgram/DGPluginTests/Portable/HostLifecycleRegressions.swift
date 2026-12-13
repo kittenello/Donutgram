@@ -6,6 +6,17 @@ import DGPluginInstaller
 func runInterruptedRecoveryChild(mode: String) throws {
     if mode == "marker-write" { try runMarkerWriteFailureTests(child: true); return }
     let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]!)
+    if mode == "activate" {
+        DGPluginManager.activateAccount(key: "recovery-account")
+        let ready = DispatchSemaphore(value: 0)
+        DGPluginManager.setTestIOFailure(nil) { ready.signal() }
+        XCTAssertEqual(ready.wait(timeout: .now() + 5), .success)
+        let active = DGPluginManager.shared(accountKey: "recovery-account")
+        let limit = ProcessInfo.processInfo.systemUptime + 5
+        while active.installations.first?.state != .running && ProcessInfo.processInfo.systemUptime < limit { Thread.sleep(forTimeInterval: 0.02) }
+        XCTAssertEqual(active.installations.first?.state, .running)
+        return
+    }
     let manager = DGPluginManager.shared(accountKey: "recovery-account")
     let loaded = DispatchSemaphore(value: 0)
     DGPluginManager.setTestIOFailure(nil) { loaded.signal() }
@@ -48,7 +59,22 @@ func runInterruptedRecoveryTests() throws {
     let padding = 32 * 1024 * 1024 - (try state(padding: 0)).count - 8
     try state(padding: padding).write(to: stateURL)
     try JSONSerialization.data(withJSONObject: [["account": "recovery-account", "installation": id]]).write(to: root.appendingPathComponent("running.json"))
-    for mode in ["fail", "retry", "verify"] {
+    for mode in ["fail", "retry", "verify", "activate"] {
+        if mode == "activate" {
+            let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
+            let data = Data(("const _plugin = \"donutgram\";\nconst manifest = " + json + ";\nexport default definePlugin(manifest,{async activate(api){}});").utf8)
+            let package = try DGPluginInstaller.preview(data: data, fileName: "fixture.donut.js")
+            let directory = root.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(package.digest + ".package"))
+            var device = try JSONSerialization.jsonObject(with: state(padding: 0)) as! [String: Any]
+            var records = device["installations"] as! [[String: Any]]
+            records[0]["digest"] = package.digest
+            records[0]["publisherIdentity"] = package.publisherIdentity
+            records[0]["trust"] = package.trust
+            device["installations"] = records
+            try JSONSerialization.data(withJSONObject: device).write(to: stateURL)
+        }
         if mode == "retry" { try state(padding: 0).write(to: stateURL) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])

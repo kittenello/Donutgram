@@ -7,6 +7,7 @@ import DGPluginNetwork
 private struct DGPluginAccountRecord: Codable {
     var enabled = false
     var grants: [DGPluginPermission] = []
+    var deniedSettingsPermissions: Set<String>?
     var settings: [String: DGPluginJSON] = [:]
     var storage: [String: DGPluginJSON] = [:]
     var failures = 0
@@ -108,8 +109,7 @@ private final class DGPluginOutgoingOperation {
     var finished = false
     /// The plugin of the current step, while it waits for its runtime or runs; a failure of the operation names it.
     var currentInstallation: String?
-    /// Set only while that plugin's handler is running: a timeout stops the plugin only then.
-    var activeInstallation: String?
+    var waitingForRuntime = false
 }
 
 private final class DGPluginPendingTransform {
@@ -483,11 +483,12 @@ public final class DGPluginManager {
 
     public static func activateAccount(key: String?) {
         let coordinator = DGPluginCoordinator.shared
+        let manager = key.map { shared(accountKey: $0) }
         coordinator.queue.async {
             guard coordinator.activeAccountKey != key else { return }
             coordinator.stopAll()
             coordinator.activeAccountKey = key
-            for manager in allManagers() where manager.accountKey == key { manager.reconcile() }
+            manager?.reconcile()
             coordinator.publishAll()
         }
     }
@@ -656,20 +657,18 @@ public final class DGPluginManager {
             }
             do {
                 let input = try DGPluginOutgoingMessage.input(text)
+                self.coordinator.queue.asyncAfter(deadline: .now() + 3) {
+                    guard !operation.finished else { return }
+                    if operation.waitingForRuntime {
+                        finish(.failure(DGPluginError(code: "busy", message: "outgoing plugin stayed busy; retry sending the draft")))
+                    } else {
+                        finish(.failure(DGPluginError(code: "timeout", message: "outgoing plugin processing timed out; the draft was kept")))
+                    }
+                }
                 self.applyOutgoingInterceptors(self.outgoingRegistrations(), index: 0, input: input, operation: operation) { result in
                     switch result {
                     case let .success(value): finish(.success(value.objectValue?["cancelled"] == .bool(true) ? nil : value.objectValue?["text"]?.stringValue))
                     case let .failure(error): finish(.failure(error))
-                    }
-                }
-                self.coordinator.queue.asyncAfter(deadline: .now() + 3) {
-                    guard !operation.finished else { return }
-                    if let id = operation.activeInstallation {
-                        finish(.failure(DGPluginError(code: "timeout", message: "outgoing plugin processing timed out; the draft was kept")))
-                        self.fail(id: id, message: "outgoing message handler timed out")
-                    } else {
-                        // Still waiting for a plugin that is busy with something else: it did nothing wrong.
-                        finish(.failure(DGPluginError(code: "busy", message: "outgoing plugin stayed busy; retry sending the draft")))
                     }
                 }
             } catch { finish(.failure(self.pluginError(error))) }
@@ -682,6 +681,7 @@ public final class DGPluginManager {
         let (id, execution, registration) = registrations[index]
         operation.currentInstallation = id
         guard current(id, execution.generation), execution.transforms[registration.id]?.slot == "outgoing" else { completion(.failure(DGPluginError(code: "busy", message: "outgoing plugin is unavailable; retry sending the draft"))); return }
+        operation.waitingForRuntime = execution.busy
         guard !execution.busy else {
             // An event, a view transform or a command is running (a command can wait on the network): wait for it.
             // The operation's 3 s timer ends the wait.
@@ -690,7 +690,6 @@ public final class DGPluginManager {
             }
             return
         }
-        operation.activeInstallation = id
         let requestId = UUID().uuidString.lowercased()
         let pending = DGPluginPendingTransform(registrationId: registration.id, slot: "outgoing", input: input)
         execution.pendingTransforms[requestId] = pending
@@ -699,17 +698,28 @@ public final class DGPluginManager {
         guard let bytes = try? JSONEncoder().encode(payload), let json = String(data: bytes, encoding: .utf8) else {
             execution.busy = false
             execution.pendingTransforms.removeValue(forKey: requestId)
-            operation.activeInstallation = nil
             completion(.failure(DGPluginError(code: "invalid_argument", message: "outgoing message could not be encoded")))
             return
+        }
+        let generation = execution.generation
+        coordinator.queue.asyncAfter(deadline: .now() + 3) {
+            guard self.current(id, generation), self.executions[id]?.pendingTransforms[requestId] != nil else { return }
+            self.fail(id: id, message: "outgoing message handler timed out")
         }
         execution.runtime?.dispatch(kind: "transform", payloadJSON: json) { outcome in
             self.coordinator.queue.async {
                 execution.busy = false
                 execution.pendingTransforms.removeValue(forKey: requestId)
-                // The handler has answered: from here a timeout must not stop this plugin.
-                operation.activeInstallation = nil
-                guard !operation.finished else { return }
+                if operation.finished {
+                    guard self.current(id, generation) else { return }
+                    if case let .failure(error) = outcome, error.code != "plugin_rejected" && error.code != "runtime_busy" {
+                        self.fail(id: id, message: "outgoing message handler exceeded its budget or stopped")
+                    } else {
+                        self.refreshDeferredViewModels()
+                        self.drainEvents(id: id)
+                    }
+                    return
+                }
                 guard self.current(id, execution.generation), execution.transforms[registration.id]?.slot == "outgoing" else { completion(.failure(DGPluginError(code: "cancelled", message: "outgoing plugin permission changed"))); return }
                 switch outcome {
                 case .success where pending.result != nil:
@@ -985,6 +995,7 @@ public final class DGPluginManager {
                         let retained = account.grants.filter { declared.contains(DGPluginPolicy.permissionKey($0)) }
                         let keys = Set(retained.map(DGPluginPolicy.permissionKey))
                         account.grants = retained + record.manifest.permissions.filter { !keys.contains(DGPluginPolicy.permissionKey($0)) }
+                        account.deniedSettingsPermissions?.subtract(account.grants.map(DGPluginPolicy.permissionKey))
                     }
                 }
                 if enabled {
@@ -1059,6 +1070,10 @@ public final class DGPluginManager {
                 let permissions = try update(record, account.grants)
                 let declared = Set((record.manifest.permissions + record.manifest.optionalPermissions).map(DGPluginPolicy.permissionKey))
                 guard permissions.allSatisfy({ declared.contains(DGPluginPolicy.permissionKey($0)) }) else { throw DGPluginError(code: "permission_denied", message: "permission was not declared by this package") }
+                let previous = Set(account.grants.map(DGPluginPolicy.permissionKey))
+                let local = Set(self.settingsPermissions(record).map(DGPluginPolicy.permissionKey))
+                let denied = (account.deniedSettingsPermissions ?? []).union(previous.intersection(local)).subtracting(permissions.map(DGPluginPolicy.permissionKey))
+                account.deniedSettingsPermissions = denied.isEmpty ? nil : denied
                 account.grants = permissions
                 account.lastError = nil
                 // The runtime stops either way: it must not keep work that a revoked permission allowed, and a new grant
@@ -1117,6 +1132,7 @@ public final class DGPluginManager {
         restored.accounts = previous.accounts
         for key in restored.accounts.keys {
             let retained = Set((current.accounts[key]?.grants ?? []).map(DGPluginPolicy.permissionKey))
+            restored.accounts[key]?.deniedSettingsPermissions = current.accounts[key]?.deniedSettingsPermissions
             restored.accounts[key]?.enabled = false
             restored.accounts[key]?.grants.removeAll { !retained.contains(DGPluginPolicy.permissionKey($0)) }
             restored.accounts[key]?.lastError = nil
@@ -1273,6 +1289,7 @@ public final class DGPluginManager {
             }
             guard settings || requiredGranted(record, account(record)) else { throw DGPluginError(code: "permission_denied", message: "required permissions were revoked") }
             if settings {
+                guard settingsPermissions(record).contains(where: { $0.capability == "ui.contribute" }) else { throw DGPluginError(code: "permission_denied", message: "settings access was revoked") }
                 guard executions.values.filter({ $0.settingsOnly }).count < 2 else { throw DGPluginError(code: "quota_exceeded", message: "at most two plugin settings screens may be open at once") }
             }
             let package = try coordinator.package(record)
@@ -1524,12 +1541,12 @@ public final class DGPluginManager {
 
     private static let settingsMethods: Set<String> = ["environment.get", "settings.get", "settings.set", "capabilities.has", "capabilities.list", "storage.get", "storage.set", "storage.remove", "storage.keys", "ui.command.register", "ui.command.unregister", "ui.render", "ui.dispose", "ui.toast", "assets.image", "theme.get", "theme.contribute", "theme.clear"]
 
-    /// The local permissions of a settings session: the ones the plugin would hold if it were turned on now, so its
-    /// required permissions and the optional ones the user granted. A declined or revoked optional permission stays off.
     private func settingsPermissions(_ record: DGPluginStoredRecord) -> [DGPluginPermission] {
-        let granted = Set(account(record).grants.map(DGPluginPolicy.permissionKey))
+        let account = self.account(record)
+        let granted = Set(account.grants.map(DGPluginPolicy.permissionKey))
         let optional = record.manifest.optionalPermissions.filter { granted.contains(DGPluginPolicy.permissionKey($0)) }
-        return (record.manifest.permissions + optional).filter {
+        let required = record.manifest.permissions.filter { account.deniedSettingsPermissions?.contains(DGPluginPolicy.permissionKey($0)) != true }
+        return (required + optional).filter {
             ($0.capability == "ui.contribute" && ["settings", "supportedSlots"].contains($0.scope)) || ($0.capability == "storage.local" && $0.scope == "pluginAccount") || ($0.capability == "theme.read" && $0.scope == "currentTheme") || ($0.capability == "theme.contribute" && $0.scope == "localTokens")
         }
     }

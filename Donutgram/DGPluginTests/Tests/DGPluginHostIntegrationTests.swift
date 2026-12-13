@@ -741,6 +741,45 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertFalse(self.manager.interceptsOutgoingMessages)
     }
 
+    func testSettingsRespectRevokedRequiredPermissions() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings")
+        let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "preferences")
+        let package = try self.package(permissions: [ui, storage], body: """
+            await api.commands.register({id:'check',title:'check',placement:'settings',run:async()=>{
+                if(await api.capabilities.has('storage.local')) throw Error('revoked storage visible');
+                try { await api.storage.set('test',true) } catch(e) { if(e.code==='permission_denied') return; throw e }
+                throw Error('revoked storage writable')
+            }});
+            """)
+        let id = try self.install(package, permissions: [ui, storage])
+        try self.result { self.manager.setGrant(id: id, permission: storage, granted: false, reviewedDigest: package.digest, completion: $0) }.get()
+        let owner = UUID()
+        defer { self.manager.closeSettings(id: id, owner: owner) }
+        try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
+        try self.result { self.manager.runCommand(installationId: id, commandId: "check", completion: $0) }.get()
+        try self.result { self.manager.setGrants(id: id, permissions: [], completion: $0) }.get()
+        try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
+        XCTAssertFalse(self.manager.commands.contains { $0.installationId == id })
+    }
+
+    func testSharedDeadlineDoesNotDisableLastInterceptor() throws {
+        let permissions = [DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "delay"), DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "wait")]
+        let first = try self.package(permissions: permissions, body: "await api.messages.beforeSend({id:'a',priority:-1},async()=>{await api.ui.toast('a');return {text:'a'}});")
+        let last = try self.package(permissions: permissions, body: "await api.messages.beforeSend({id:'b',priority:1},async()=>{await api.ui.toast('b');return {text:'b'}});")
+        let a = try self.install(first, permissions: permissions)
+        let b = try self.install(last, permissions: permissions)
+        for id in [a, b] { try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get() }
+        self.manager.nativeRequest = { _, _, _, _, reply in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { reply(.success(.null)) }
+        }
+        let result = self.result { self.manager.interceptOutgoingText("original", completion: $0) }
+        guard case let .failure(error) = result else { XCTFail("expected timeout"); return }
+        XCTAssertEqual(error.code, "timeout")
+        XCTAssertEqual(self.manager.installations.first { $0.id == b }?.state, .running)
+        self.manager.nativeRequest = { _, _, _, _, reply in reply(.success(.null)) }
+        XCTAssertEqual(try self.result { self.manager.interceptOutgoingText("retry", completion: $0) }.get(), "b")
+    }
+
     func testOutgoingRevocationRejectsDelayedReplacement() throws {
         let permissions = [DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "delay replacement"), DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "delayed native fixture")]
         let package = try self.package(permissions: permissions, body: "await api.messages.beforeSend({id:'delayed'},async()=>{await api.ui.toast('wait');return {text:'late'}});")
