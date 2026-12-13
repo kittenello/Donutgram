@@ -478,6 +478,31 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertNil(item.lastError)
     }
 
+    func testAllInstalledPluginsRunAndResumeTogether() throws {
+        for _ in 0 ..< 32 {
+            let plugin = try self.package(body: "")
+            let id = try self.install(plugin)
+            try self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: plugin.digest, completion: $0) }.get()
+        }
+        let extra = try self.package(body: "")
+        XCTAssertThrowsError(try self.install(extra))
+        XCTAssertEqual(self.manager.installations.filter { $0.state == .running }.count, 32)
+        self.manager.setGloballyEnabled(false)
+        _ = try self.result { self.manager.exportPackage(id: self.installedIds[0], completion: $0) }.get()
+        XCTAssertTrue(self.manager.installations.allSatisfy { $0.enabled && $0.state != .running })
+        let resumed = self.expectation(description: "all installed plugins resumed")
+        var completed = false
+        let observer = self.manager.observe {
+            if !completed, self.manager.installations.filter({ $0.state == .running }).count == 32 {
+                completed = true
+                resumed.fulfill()
+            }
+        }
+        defer { self.manager.removeObserver(observer) }
+        self.manager.setGloballyEnabled(true)
+        self.wait(for: [resumed], timeout: 15)
+    }
+
     func testGlobalPauseAndResumePreserveIndividualSwitches() throws {
         let active = try self.package(body: "")
         let activeId = try self.install(active)
