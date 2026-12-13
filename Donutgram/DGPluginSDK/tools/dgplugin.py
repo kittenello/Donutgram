@@ -369,6 +369,11 @@ def read_package(path):
 
 def pack(source, destination):
     metadata, files = read_package(source)
+    if "manifest.json" not in files:
+        manifest_data = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        require(len(manifest_data) <= 131072, "manifest limit")
+        files = {**files, "manifest.json": manifest_data}
+        validate_files(files, metadata)
     output = Path(destination)
     require(output.suffix == ".dgplugin", "output must end in .dgplugin")
     buffer = io.BytesIO()

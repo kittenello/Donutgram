@@ -297,6 +297,21 @@ class SDKTests(unittest.TestCase):
         fixture.write_text(json.dumps({"expectedToasts": ["unavailable contracts rejected"]}), encoding="utf-8")
         self.assertTrue(tool.mock_test(target, fixture)["passed"])
 
+    def test_pack_single_file_round_trip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tool.create(root / "example", "dev.example.single")
+            manifest = json.loads((root / "example/manifest.json").read_text(encoding="utf-8"))
+            manifest["name"] = "пример"
+            source = root / "example.donut.js"
+            source.write_text('const _plugin = "donutgram";\nconst manifest = ' + json.dumps(manifest) + ';\nexport default definePlugin(manifest, {activate(){}});', encoding="utf-8")
+            output = root / "example.dgplugin"
+            tool.pack(source, output)
+            metadata, files = tool.read_package(output)
+            self.assertEqual(metadata, manifest)
+            self.assertEqual(files["main.js"], source.read_bytes())
+            self.assertEqual(json.loads(files["manifest.json"]), manifest)
+
     def test_create_and_deterministic_pack(self):
         directory = self.directory / "generated"
         tool.create(directory, "dev.example.generated")
