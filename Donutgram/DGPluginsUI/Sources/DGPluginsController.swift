@@ -128,6 +128,7 @@ private final class DGPluginPage {
     private var settingDrafts: [String: String] = [:]
     private var settingDraftRevisions: [String: UUID] = [:]
     private var settingDraftCommittedValues: [String: DGPluginJSON] = [:]
+    private var invalidNumericDrafts = Set<String>()
     private var settingDraftSaves: [String: DispatchWorkItem] = [:]
 
     init(context: AccountContext, mode: DGPluginPageMode) {
@@ -366,6 +367,9 @@ private final class DGPluginPage {
                     if integer, minimum.isFinite, maximum.isFinite, abs(minimum) <= 1e9, abs(maximum) <= 1e9, minimum < maximum, maximum - minimum >= step, number >= minimum, number <= maximum {
                         rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .stepper, key: "setting:" + key, title: title, number: number, minimum: minimum, maximum: maximum, step: step))
                     } else { add(section, .input, "setting:" + key, title, detail: self.settingDrafts[key] ?? self.settingText(value)) }
+                    if self.invalidNumericDrafts.contains(key) {
+                        add(section, .text, "", self.tr("Значение не сохранено. Проверьте формат и диапазон числа.", "Value not saved. Check the number format and range."))
+                    }
                 default:
                     add(section, .text, "", title + ": " + self.tr("этот тип настройки пока недоступен", "this setting type is unavailable"))
                 }
@@ -451,12 +455,11 @@ private final class DGPluginPage {
         guard !self.busy else { return }
         if key.hasPrefix("render:"), case let .rendered(state) = self.mode, let node = state.node(String(key.dropFirst(7))), state.validity() {
             if node.type == "select" {
-                let actions = node.options.map { option in TextAlertAction(type: .genericAction, title: option.title, action: { [weak self, weak state] in
+                self.presentChoices(title: node.title, titles: node.options.map { $0.title }) { [weak self, weak state] index in
                     guard let self, let state, case let .rendered(current) = self.mode, current === state else { return }
-                    state.invoke(node, value: option.value)
+                    state.invoke(node, value: node.options[index].value)
                     self.refresh()
-                }) } + [TextAlertAction(type: .defaultAction, title: self.tr("Отмена", "Cancel"), action: {})]
-                self.controller?.present(textAlertController(context: self.context, title: node.title, text: "", actions: actions), in: .window(.root))
+                }
             } else { state.invoke(node, value: .null) }
             return
         }
@@ -489,7 +492,7 @@ private final class DGPluginPage {
             }
         } else if key.hasPrefix("rollback:") {
             let id = String(key.dropFirst(9))
-            self.confirm(title: self.tr("Вернуться к предыдущей версии?", "Restore previous version?"), text: self.tr("Плагин будет остановлен, а его настройки и данные вернутся к состоянию на момент обновления. Проверьте разрешения перед повторным включением.", "The plugin will stop, and its settings and data will return to what they were at the update. Review permissions before enabling it again."), destructive: false) { [weak self] in
+            self.confirm(title: self.tr("Вернуться к предыдущей версии?", "Restore previous version?"), text: self.tr("Плагин выключится на всех аккаунтах устройства. Настройки и данные плагина во всех аккаунтах вернутся к состоянию на момент обновления. Более поздние изменения будут потеряны. Проверьте разрешения перед повторным включением.", "The plugin will stop for all accounts on this device. Plugin settings and data for every account will revert to the time of the update. Later changes will be lost. Review permissions before enabling it again."), destructive: true) { [weak self] in
                 self?.manager.rollback(id: id) { [weak self] result in self?.complete(result) }
             }
         } else if key.hasPrefix("publisher:") {
@@ -505,13 +508,27 @@ private final class DGPluginPage {
         } else if key.hasPrefix("enum:"), case let .settings(id) = self.mode, let item = self.installation(id) {
             let setting = String(key.dropFirst(5))
             guard case let .array(choices)? = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue?["enum"], choices.count <= 32 else { return }
-            let actions = choices.map { choice in
-                TextAlertAction(type: .genericAction, title: self.settingText(choice), action: { [weak self] in
-                    self?.manager.updateSetting(id: id, key: setting, value: choice, reviewedDigest: item.digest) { [weak self] result in self?.complete(result) }
-                })
-            } + [TextAlertAction(type: .defaultAction, title: self.tr("Отмена", "Cancel"), action: {})]
-            self.controller?.present(textAlertController(context: self.context, title: setting, text: "", actions: actions), in: .window(.root))
+            let title = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue?["title"]?.stringValue ?? setting
+            self.presentChoices(title: title, titles: choices.map { self.settingText($0) }) { [weak self] index in
+                self?.manager.updateSetting(id: id, key: setting, value: choices[index], reviewedDigest: item.digest) { [weak self] result in self?.complete(result) }
+            }
         }
+    }
+
+    private func presentChoices(title: String, titles: [String], select: @escaping (Int) -> Void) {
+        guard let controller = self.controller else { return }
+        controller.view.endEditing(true)
+        let sheet = ActionSheetController(presentationData: self.context.sharedContext.currentPresentationData.with { $0 })
+        var items: [ActionSheetItem] = [ActionSheetTextItem(title: title, parseMarkdown: false)]
+        for (index, label) in titles.enumerated() {
+            items.append(ActionSheetButtonItem(title: label.isEmpty ? self.tr("Пустое значение", "Empty value") : label) { [weak sheet] in
+                sheet?.dismissAnimated()
+                select(index)
+            })
+        }
+        let cancel = ActionSheetButtonItem(title: self.tr("Отмена", "Cancel"), font: .bold) { [weak sheet] in sheet?.dismissAnimated() }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [cancel])])
+        controller.present(sheet, in: .window(.root))
     }
 
     func toggle(_ key: String, _ value: Bool) {
@@ -569,9 +586,10 @@ private final class DGPluginPage {
         let value: DGPluginJSON
         do { value = try dgPluginSettingDraftValue(text, schema: schema) }
         catch {
-            self.complete(.failure(error as? DGPluginError ?? DGPluginError(code: "invalid_argument", message: "invalid numeric setting")))
+            if self.invalidNumericDrafts.insert(setting).inserted { self.refresh() }
             return
         }
+        if self.invalidNumericDrafts.remove(setting) != nil { self.refresh() }
         self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: item.digest) { [weak self] result in
             guard let self else { return }
             // A newer draft typed while this one was saving stays shown.

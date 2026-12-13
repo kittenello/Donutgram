@@ -210,6 +210,12 @@ func dgPluginSettingDraftValue(_ text: String, schema: DGPluginJSON?) throws -> 
         guard let number = Double(text), number.isFinite, type != "integer" || number.rounded() == number else {
             throw DGPluginError(code: "invalid_argument", message: "invalid numeric setting")
         }
+        if case let .number(minimum)? = schema?.objectValue?["minimum"], number < minimum {
+            throw DGPluginError(code: "invalid_argument", message: "number below minimum")
+        }
+        if case let .number(maximum)? = schema?.objectValue?["maximum"], number > maximum {
+            throw DGPluginError(code: "invalid_argument", message: "number above maximum")
+        }
         return .number(number)
     }
     return .string(text)

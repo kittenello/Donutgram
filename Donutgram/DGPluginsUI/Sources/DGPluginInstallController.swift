@@ -21,6 +21,7 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
     private let grabber = UIView()
     private let closeButton = UIButton(type: .system)
     private let imageView = UIImageView()
+    private var iconDigest: String?
     private let nameLabel = UILabel()
     private let authorLabel = UILabel()
     private let descriptionBackground = UIView()
@@ -91,7 +92,6 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         self.imageView.contentMode = .scaleAspectFit
         self.imageView.clipsToBounds = true
         self.imageView.layer.cornerRadius = 18
-        self.imageView.image = dgPluginIcon(data: self.package.iconData, id: self.package.manifest.id, name: self.package.manifest.name, size: 68)
         for label in [self.nameLabel, self.authorLabel, self.descriptionLabel, self.permissionsHeader, self.permissionsLabel, self.permissionsFooter, self.enabledLabel, self.errorLabel] { label.numberOfLines = 0 }
         for label in [self.nameLabel, self.authorLabel] { label.textAlignment = .center }
         self.nameLabel.accessibilityTraits = .header
@@ -139,17 +139,30 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         self.closeButton.tintColor = theme.list.itemSecondaryTextColor
         self.closeButton.isEnabled = !self.busy
         self.backdrop.isEnabled = !self.busy
-        self.nameLabel.text = self.package.manifest.name
+        let installed = self.installedId == nil ? nil : existing
+        let manifest = installed?.manifest ?? self.package.manifest
+        let publisher = installed == nil ? self.package.publisherIdentity : installed.flatMap { self.manager.publisherIdentity(id: $0.id) }
+        let digest = installed?.digest ?? self.package.digest
+        if self.iconDigest != digest {
+            let icon = installed == nil ? self.package.iconData : installed.flatMap { self.manager.iconData(id: $0.id) }
+            self.imageView.image = dgPluginIcon(data: icon, id: manifest.id, name: manifest.name, size: 68)
+            self.iconDigest = digest
+        }
+        self.nameLabel.text = manifest.name
         self.nameLabel.font = .systemFont(ofSize: 24 * scale, weight: .semibold)
         self.nameLabel.textColor = theme.list.itemPrimaryTextColor
-        let version = update ? (self.previousVersion ?? "") + " → " + self.package.manifest.version : (existing?.manifest.version ?? self.package.manifest.version)
-        let author = self.package.manifest.author?.name
-        let trust = dgPluginTrustNote(self.package.trust, hasAuthor: author != nil, publisher: self.package.publisherIdentity, russian: self.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru"))
+        let version = update ? (self.previousVersion ?? "") + " → " + self.package.manifest.version : manifest.version
+        let author = manifest.author?.name
+        let trust = dgPluginTrustNote(installed?.trust ?? self.package.trust, hasAuthor: author != nil, publisher: publisher, russian: self.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru"))
         self.authorLabel.text = (author ?? self.tr("Автор не указан", "Author not specified")) + " · " + version + "\n" + trust
         self.authorLabel.font = .systemFont(ofSize: 13 * scale)
         self.authorLabel.textColor = theme.list.itemSecondaryTextColor
         let changelog = self.package.manifest.changelog ?? ""
-        self.descriptionLabel.text = update && !changelog.isEmpty ? changelog : self.package.manifest.description
+        if let installed, installed.digest != self.package.digest {
+            self.descriptionLabel.text = self.tr("Этот файл отличается от установленного плагина. Показана установленная версия.", "This file differs from the installed plugin. The installed version is shown.") + "\n\n" + manifest.description
+        } else {
+            self.descriptionLabel.text = update && !changelog.isEmpty ? changelog : manifest.description
+        }
         self.descriptionLabel.font = .systemFont(ofSize: 16 * scale)
         self.descriptionLabel.textColor = theme.list.itemPrimaryTextColor
         // The one action below grants the required permissions, so the sheet names all of them first; an update marks

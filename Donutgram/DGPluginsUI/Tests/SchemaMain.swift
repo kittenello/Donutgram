@@ -58,6 +58,14 @@ struct DGPluginPageSchemaTests {
               try dgPluginSettingDraftValue("text", schema: nil) == .string("text") else {
             throw DGPluginError(code: "test_failure", message: "draft flush used the wrong setting type")
         }
+        let boundedNumber: DGPluginJSON = .object(["type": .string("number"), "minimum": .number(-1), "maximum": .number(2)])
+        guard try dgPluginSettingDraftValue("-1", schema: boundedNumber) == .number(-1),
+              try dgPluginSettingDraftValue("2", schema: boundedNumber) == .number(2),
+              (try? dgPluginSettingDraftValue("-1.1", schema: boundedNumber)) == nil,
+              (try? dgPluginSettingDraftValue("2.1", schema: boundedNumber)) == nil else {
+            throw DGPluginError(code: "test_failure", message: "numeric draft range is incorrect")
+        }
+        passed += 1
         for text in ["-", "", "0..5", "inf", "nan"] {
             do {
                 _ = try dgPluginSettingDraftValue(text, schema: number)
@@ -83,6 +91,12 @@ struct DGPluginPageSchemaTests {
         try accepts("markdown remains data", page([node("markdown", fields: ["text": .string("# heading\n**bold** <script> literal [label](https://example.org)")])]))
         try accepts("multiline text", page([node("multiline", fields: ["value": .string("one\ntwo"), "callbackId": .string("callback.1")])]))
         try accepts("select null option", page([node("select", fields: ["value": .null, "callbackId": .string("callback.1"), "options": .array([.object(["title": .string("none"), "value": .null])])])]))
+        let choices: [DGPluginJSON] = (0..<32).map { .object(["title": .string("choice"), "value": .number(Double($0))]) }
+        let choicePage = try state(page([node("select", fields: ["value": .number(31), "callbackId": .string("callback.1"), "options": .array(choices)])]))
+        guard let options = choicePage.node("node")?.options, options.count == 32, options[31].value == .number(31) else {
+            throw DGPluginError(code: "test_failure", message: "select lost the last option with repeated titles")
+        }
+        passed += 1
         try accepts("opaque local image", page([node("image", fields: ["asset": .string("asset.12345")])]))
         let numeric: [String: DGPluginJSON] = ["value": .number(0.5), "minimum": .number(0), "maximum": .number(1), "step": .number(0.1), "callbackId": .string("callback.2")]
         try accepts("finite slider", page([node("slider", fields: numeric)]))
