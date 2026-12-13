@@ -121,6 +121,36 @@ func runRestartChild(mode: String) throws {
     let root = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let marker = root.appendingPathComponent("restart-id.txt")
     let original = root.appendingPathComponent("original-document.donut.js")
+    if mode == "rollback" {
+        let id = UUID().uuidString.lowercased()
+        let directory = root.appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        func record(version: String) throws -> [String: Any] {
+            let package = try portablePackage(id: "dev.example.rollback", version: version)
+            try package.originalData.write(to: directory.appendingPathComponent(package.digest + ".package"))
+            let manifest = try JSONSerialization.jsonObject(with: JSONEncoder().encode(package.manifest))
+            return ["manifest": manifest, "digest": package.digest, "publisherIdentity": package.publisherIdentity, "trust": package.trust, "fileName": package.fileName, "accounts": [String: Any]()]
+        }
+        var current = try record(version: "2.0.0")
+        current["id"] = id
+        current["removing"] = false
+        current["previous"] = try record(version: "1.0.0")
+        let state: [String: Any] = ["schemaVersion": 1, "globallyEnabled": true, "installations": [current]]
+        try JSONSerialization.data(withJSONObject: state).write(to: root.appendingPathComponent("state.json"))
+        let manager = DGPluginManager.shared(accountKey: "rollback-fixture-account")
+        manager.setAccountActive(true)
+        try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let scope = try XCTUnwrap(manager.nativeScope(installationId: id))
+        portableFault("persist")
+        XCTAssertThrowsError(try portableResult { manager.rollback(id: id, completion: $0) }.get())
+        XCTAssertEqual(manager.nativeScope(installationId: id), scope)
+        XCTAssertEqual(manager.installations.first?.manifest.version, "2.0.0")
+        XCTAssertEqual(manager.installations.first?.state, .running)
+        try portableResult { manager.rollback(id: id, completion: $0) }.get()
+        XCTAssertNil(manager.nativeScope(installationId: id))
+        XCTAssertEqual(manager.installations.first?.manifest.version, "1.0.0")
+        return
+    }
     let manager = DGPluginManager.shared(accountKey: "restart-fixture-account")
     portableFault(nil)
     if mode == "create" {
@@ -155,7 +185,7 @@ func runDurableRemovalRestartTests() throws {
     let base = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let childRoot = base.appendingPathComponent("restart-child-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: childRoot, withIntermediateDirectories: true)
-    for mode in ["create", "verify"] {
+    for mode in ["create", "verify", "rollback"] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = [CommandLine.arguments[1]]

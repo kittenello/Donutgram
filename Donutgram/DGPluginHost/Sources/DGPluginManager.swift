@@ -35,7 +35,7 @@ private struct DGPluginPreviousVersion: Codable {
     let publisherIdentity: String
     let trust: String
     let fileName: String
-    let accounts: [String: DGPluginAccountRecord]
+    var accounts: [String: DGPluginAccountRecord]
 }
 
 private struct DGPluginDeviceState: Codable {
@@ -61,7 +61,7 @@ private final class DGPluginExecution {
     var contributions: [String: DGPluginJSON] = [:]
     var subscriptions = Set<String>()
     var cleanup: [() -> Void] = []
-    var busy = false
+    var busy = true
     var assets: [String: Data] = [:]
     var pageTokens: [String: UUID] = [:]
     var pageCleanup: [String: () -> Void] = [:]
@@ -138,6 +138,25 @@ private final class DGPluginCoordinator {
     var state = DGPluginDeviceState() { didSet { stateBytes = nil } }
     var stateBytes: Int?
     var packages: [String: DGVerifiedPluginPackage] = [:]
+    private var thumbnails: [String: Data] = [:]
+
+    func cacheIcon(_ package: DGVerifiedPluginPackage) {
+        guard package.manifest.icon != nil else { return }
+        if let data = package.iconData, data.count <= 262144 {
+            thumbnails[package.digest] = data
+        } else {
+            thumbnails[package.digest] = Data()
+        }
+    }
+
+    func icon(_ record: DGPluginStoredRecord) -> Data? {
+        guard !record.removing, record.manifest.icon != nil else { return nil }
+        if thumbnails[record.digest] == nil, let verified = try? package(record) {
+            cacheIcon(verified)
+        }
+        guard let data = thumbnails[record.digest], !data.isEmpty else { return nil }
+        return data
+    }
     var runningMarkers = Set<DGPluginRunningMarker>()
     var activeAccountKey: String?
     // The app reports the foreground once it becomes active (setForegroundActive), after the account is activated:
@@ -311,7 +330,6 @@ private final class DGPluginCoordinator {
         guard result.digest == record.digest, result.manifest == record.manifest, result.publisherIdentity == record.publisherIdentity else {
             throw DGPluginError(code: "integrity_error", message: "installed package changed after verification")
         }
-        packages[record.digest] = result
         return result
     }
 
@@ -322,12 +340,17 @@ private final class DGPluginCoordinator {
             throw DGPluginError(code: "invalid_argument", message: "invalid package removal path")
         }
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        thumbnails.removeValue(forKey: record.digest)
         packages.removeValue(forKey: record.digest)
-        if let previous = record.previous { packages.removeValue(forKey: previous.digest) }
+        if let previous = record.previous {
+            thumbnails.removeValue(forKey: previous.digest)
+            packages.removeValue(forKey: previous.digest)
+        }
     }
 
     func pruneVersions(_ record: DGPluginStoredRecord) throws {
         let referenced = Set(state.installations.flatMap { [$0.digest, $0.previous?.digest].compactMap { $0 } })
+        thumbnails = thumbnails.filter { referenced.contains($0.key) }
         packages = packages.filter { referenced.contains($0.key) }
         let directory = packageURL(record).deletingLastPathComponent()
         let retained = Set([record.digest, record.previous?.digest].compactMap { $0 }.map { $0 + ".package" })
@@ -842,7 +865,7 @@ public final class DGPluginManager {
             else if !requiredGranted(record, account) && account.enabled { state = .permissionRequired }
             else if account.lastError != nil { state = .failed }
             else { state = .installedDisabled }
-            if let package = try? coordinator.package(record), let data = package.iconData, data.count <= 262144 { icons[record.id] = data }
+            icons[record.id] = coordinator.icon(record)
             let trust = (coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) ? "revoked" : record.trust
             return DGPluginInstallation(id: record.id, manifest: record.manifest, digest: record.digest, trust: trust, enabled: account.enabled, state: state, grants: account.grants, settings: account.settings, lastError: account.lastError ?? coordinator.startupError?.message)
         }
@@ -902,7 +925,9 @@ public final class DGPluginManager {
                         record.accounts[key]?.grants.removeAll { !allowed.contains(DGPluginPolicy.permissionKey($0)) }
                         record.accounts[key]?.lastError = nil
                         record.accounts[key]?.failures = 0
-                        if let settings = record.accounts[key]?.settings, (try? DGPluginPolicy.validateSettings(settings, manifest: package.manifest)) == nil { record.accounts[key]?.settings = DGPluginPolicy.settingsDefaults(package.manifest) }
+                        if let settings = record.accounts[key]?.settings {
+                            record.accounts[key]?.settings = try DGPluginPolicy.migratedSettings(settings, manifest: package.manifest)
+                        }
                     }
                     record.manifest = package.manifest; record.digest = package.digest; record.trust = package.trust; record.fileName = package.fileName
                 } else {
@@ -932,7 +957,7 @@ public final class DGPluginManager {
                     }
                     throw error
                 }
-                self.coordinator.packages[package.digest] = package
+                self.coordinator.cacheIcon(package)
                 try? self.coordinator.pruneVersions(record)
                 self.coordinator.publishAll()
                 let installationId = record.id
@@ -1099,9 +1124,9 @@ public final class DGPluginManager {
             restored.accounts[key]?.lastError = nil
         }
         _ = try coordinator.package(restored)
-        coordinator.stopAll(id: id)
         coordinator.state.installations[index] = restored
         do { try coordinator.persist() } catch { coordinator.state.installations[index] = current; throw error }
+        coordinator.stopAll(id: id)
         try? coordinator.pruneVersions(restored)
     }
 
@@ -1139,12 +1164,17 @@ public final class DGPluginManager {
                 try action(record, &account)
                 if stop { self.stop(id: id) }
                 self.coordinator.state.installations[index].accounts[self.accountKey] = account
-                if clearPrevious { self.coordinator.state.installations[index].previous = nil; self.coordinator.state.installations[index].updateUnconfirmed = nil }
+                if clearPrevious, var previous = record.previous {
+                    previous.accounts.removeValue(forKey: self.accountKey)
+                    self.coordinator.state.installations[index].previous = previous.accounts.isEmpty ? nil : previous
+                    if previous.accounts.isEmpty { self.coordinator.state.installations[index].updateUnconfirmed = nil }
+                }
                 do { try self.coordinator.persist() } catch {
                     if !stop { self.coordinator.state.installations[index] = record }
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "unable to save plugin state; changes may not survive restart")
                 }
+                if clearPrevious { try? self.coordinator.pruneVersions(self.coordinator.state.installations[index]) }
                 if !stop { self.invalidateViewModels() }
                 self.coordinator.publishAll()
                 DispatchQueue.main.async { completion(.success(())) }
@@ -1176,6 +1206,9 @@ public final class DGPluginManager {
         guard let execution = executions.removeValue(forKey: id) else { return }
         coordinator.clearRunning(DGPluginRunningMarker(account: accountKey, installation: id))
         invalidateViewModels()
+        if let record = coordinator.state.installations.first(where: { $0.id == id }) {
+            coordinator.packages.removeValue(forKey: record.digest)
+        }
         execution.state = .stopping
         execution.commands.removeAll(); execution.contributions.removeAll(); execution.subscriptions.removeAll()
         execution.runtime?.stop()
@@ -1254,6 +1287,7 @@ public final class DGPluginManager {
             let execution = DGPluginExecution()
             execution.settingsOnly = settings
             if !execution.settingsOnly { try coordinator.markRunning(DGPluginRunningMarker(account: accountKey, installation: id)) }
+            coordinator.packages[record.digest] = package
             executions[id] = execution
             var runtimeEnvironment = environment
             runtimeEnvironment["lowPowerMode"] = .bool(coordinator.powerSaving)
@@ -1274,7 +1308,9 @@ public final class DGPluginManager {
                     switch result {
                     case .success:
                         execution.state = .running
+                        execution.busy = false
                         self.invalidateViewModels()
+                        self.drainEvents(id: id)
                         self.emitNativeEvent(name: "plugin.activated", payload: .object([:]), installationId: id)
                         self.emitNativeEvent(name: "account.contextChanged", payload: .object(["active": .bool(true)]), installationId: id)
                         self.emitNativeEvent(name: "app.foreground", payload: .object(["active": .bool(true)]), installationId: id)
@@ -1508,10 +1544,10 @@ public final class DGPluginManager {
 
     private func authorize(_ rule: DGPluginMethodRule, record: DGPluginStoredRecord, account: DGPluginAccountRecord, execution: DGPluginExecution, allowNativeWait: Bool = false) throws {
         try DGPluginPolicy.validateProfile(record.manifest)
-        if let capability = rule.capability {
+        if rule.capability != nil {
             let declared = Set((record.manifest.permissions + record.manifest.optionalPermissions).map(DGPluginPolicy.permissionKey))
             let grants = execution.settingsOnly ? settingsPermissions(record) : account.grants
-            guard grants.contains(where: { $0.capability == capability && (rule.scope == nil || $0.scope == rule.scope!) && declared.contains(DGPluginPolicy.permissionKey($0)) }) else {
+            guard grants.contains(where: { rule.matches($0) && declared.contains(DGPluginPolicy.permissionKey($0)) }) else {
                 throw DGPluginError(code: "permission_denied", message: "required capability or scope was not granted")
             }
         }
@@ -1542,7 +1578,7 @@ public final class DGPluginManager {
             return .bool(grants.contains { $0.capability == name && (name != "ui.transform" || ["profile", "chatList"].contains($0.scope)) } && DGPluginPolicy.methods.values.contains { $0.capability == name && $0.available })
         case "capabilities.list":
             return .object(Dictionary(uniqueKeysWithValues: DGPluginPolicy.methods.map { name, rule in
-                (name, .bool(rule.available && (!execution.settingsOnly || Self.settingsMethods.contains(name)) && (rule.capability == nil || grants.contains { $0.capability == rule.capability && (rule.capability != "ui.transform" || ["profile", "chatList"].contains($0.scope)) })))
+                (name, .bool(rule.available && (!execution.settingsOnly || Self.settingsMethods.contains(name)) && (rule.capability == nil || grants.contains { rule.matches($0) && (rule.capability != "ui.transform" || ["profile", "chatList"].contains($0.scope)) })))
             }))
         case "storage.keys":
             let after = arguments["after"]?.dgString

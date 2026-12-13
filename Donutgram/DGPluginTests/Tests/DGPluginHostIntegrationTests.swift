@@ -188,6 +188,51 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(self.manager.installations.first { $0.id == id }?.grants.isEmpty == true)
     }
 
+    func testCapabilitiesListRespectsUIPlacementScope() throws {
+        let composer = DGPluginPermission(capability: "ui.contribute", scope: "composer", reason: "composer command")
+        let package = try self.package(permissions: [composer], body: """
+            const list = await api.capabilities.list();
+            if (!list['ui.command.register'] || !list['ui.toast']) throw Error('missing composer methods');
+            for (const method of ['ui.render', 'ui.dispose', 'assets.image']) {
+                if (list[method] !== false) throw Error('unexpected settings method: ' + method);
+            }
+            """)
+        let id = try self.install(package, permissions: [composer])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+    }
+
+    func testPageCallbackDuringActivationWaitsForRuntime() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "activation page")
+        let package = try self.package(permissions: [ui], body: """
+            let ready = false;
+            const button = api.ui.callback(async () => {
+                if (!ready) throw Error('callback ran before activation finished');
+                await api.ui.toast('ready');
+            });
+            await api.ui.render({id:'page',title:'page',nodes:[{type:'button',id:'go',title:'go',callbackId:button.id}]});
+            ready = true;
+            """)
+        let id = try self.install(package, permissions: [ui])
+        let delivered = self.expectation(description: "callback delivered after activation")
+        self.manager.nativeRender = { _, page, _, _, _, callback, _ in
+            guard case let .array(nodes)? = page.objectValue?["nodes"], let button = nodes.first?.objectValue?["callbackId"]?.stringValue else {
+                return .failure(DGPluginError(code: "invalid_argument", message: "missing test callback"))
+            }
+            callback(button, .null)
+            return .success({})
+        }
+        defer { self.manager.nativeRender = nil }
+        self.manager.nativeRequest = { _, method, _, valid, completion in
+            XCTAssertEqual(method, "ui.toast")
+            XCTAssertTrue(valid())
+            completion(.success(.null))
+            delivered.fulfill()
+        }
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        self.wait(for: [delivered], timeout: 5)
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
+    }
+
     func testSettingsModeRejectsAccountActionsEvenWithExistingGrants() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "local settings")
         let send = DGPluginPermission(capability: "messages.send", scope: "chosenRecipient", reason: "normal execution only")
@@ -930,6 +975,29 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertThrowsError(try self.result { self.manager.install(equal, completion: $0) }.get())
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.digest, first.digest)
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.manifest.version, "1.0.0+first")
+    }
+
+    func testUpdateMigratesCompatibleSettingsAcrossAccounts() throws {
+        let pluginId = "dev.example.migration-" + UUID().uuidString.lowercased()
+        let flag: DGPluginJSON = .object(["type": .string("boolean"), "title": .string("flag"), "default": .bool(true)])
+        let oldSchema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["keep": flag, "removed": flag, "changed": flag])])
+        let text: DGPluginJSON = .object(["type": .string("string"), "title": .string("title"), "default": .string("new")])
+        let newSchema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["keep": flag, "added": flag, "changed": text])])
+        let first = try self.package(id: pluginId, schema: oldSchema, signed: true, body: "")
+        let id = try self.install(first)
+        let other = DGPluginManager.shared(accountKey: "migration-" + UUID().uuidString)
+        try self.result { self.manager.updateSettings(id: id, values: ["keep": .bool(false), "removed": .bool(true), "changed": .bool(false)], completion: $0) }.get()
+        try self.result { other.updateSettings(id: id, values: ["keep": .bool(false)], completion: $0) }.get()
+        let update = try self.package(id: pluginId, version: "2.0.0", schema: newSchema, signed: true, body: "")
+        _ = try self.result { self.manager.install(update, completion: $0) }.get()
+        let expected: [String: DGPluginJSON] = ["keep": .bool(false), "added": .bool(true), "changed": .string("new")]
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settings, expected)
+        XCTAssertEqual(other.installations.first { $0.id == id }?.settings, expected)
+        try self.result { self.manager.resetData(id: id, completion: $0) }.get()
+        XCTAssertTrue(other.canRollback(id: id))
+        try self.result { other.rollback(id: id, completion: $0) }.get()
+        XCTAssertEqual(other.installations.first { $0.id == id }?.settings["keep"], .bool(false))
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settings["keep"], .bool(true))
     }
 
     func testResetDataCannotResurrectPrivateStateThroughRollback() throws {

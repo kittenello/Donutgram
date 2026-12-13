@@ -4,7 +4,7 @@ import CryptoKit
 #endif
 import DGPluginModel
 import DGPluginInstaller
-import DGPluginHost
+@testable import DGPluginHost
 
 private enum DGPluginReviewRegressions {
     static func log(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
@@ -296,7 +296,7 @@ private enum DGPluginReviewRegressions {
         }
         let during = cachedPackages()
         try result { m.remove(id:installation,completion:$0) }
-        guard during - before <= expectedArchives, cachedPackages() == before else { throw DGPluginError(code:"regression",message:"package leak") }; log("package cache passed")
+        guard during == before, cachedPackages() == before else { throw DGPluginError(code:"regression",message:"package leak") }; log("package cache passed")
     }
     static func quotaProbe() throws {
         let m = manager("quota")
@@ -320,6 +320,11 @@ private enum DGPluginReviewRegressions {
 }
 
 func runPluginReviewRegressionTests() throws {
+    let flag: DGPluginJSON = .object(["type": .string("boolean"), "default": .bool(true)])
+    let schema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["added": flag, "keep": flag, "changed": flag])])
+    let manifest = DGPluginManifest(id: "dev.example.migration", name: "migration", version: "2.0.0", description: "migration", permissions: [], settingsSchema: schema)
+    let migrated = try DGPluginPolicy.migratedSettings(["keep": .bool(false), "changed": .string("old"), "removed": .number(1)], manifest: manifest)
+    XCTAssertEqual(migrated, ["keep": .bool(false), "added": .bool(true), "changed": .bool(true)])
     let styled = NSMutableAttributedString(string: "plain bold tail")
     styled.addAttribute(NSAttributedString.Key("bold"), value: true, range: NSRange(location: 6, length: 4))
     guard DGPluginOutgoingMessage.replacementPreservesAttributes(styled, range: NSRange(location: 0, length: 5)),

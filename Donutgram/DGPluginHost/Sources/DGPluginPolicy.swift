@@ -7,6 +7,10 @@ public struct DGPluginMethodRule {
     public let scope: String?
     public let requiresGesture: Bool
     public let available: Bool
+
+    func matches(_ permission: DGPluginPermission) -> Bool {
+        return permission.capability == capability && (scope == nil || permission.scope == scope)
+    }
 }
 
 public enum DGPluginPolicy {
@@ -96,6 +100,20 @@ public enum DGPluginPolicy {
         guard try JSONEncoder().encode(values).count <= 65536 else {
             throw DGPluginError(code: "quota_exceeded", message: "settings exceed their quota")
         }
+    }
+
+    static func migratedSettings(_ values: [String: DGPluginJSON], manifest: DGPluginManifest) throws -> [String: DGPluginJSON] {
+        var result = settingsDefaults(manifest)
+        for (key, value) in values {
+            do {
+                try validateSettings([key: value], manifest: manifest)
+                result[key] = value
+            } catch let error as DGPluginError where error.code == "invalid_argument" {
+                continue
+            }
+        }
+        try validateSettings(result, manifest: manifest)
+        return result
     }
 
     public static func settingsDefaults(_ manifest: DGPluginManifest) -> [String: DGPluginJSON] {
