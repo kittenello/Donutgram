@@ -304,12 +304,14 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
 
     private func failed(_ error: DGPluginError) {
         self.busy = false
+        let russian = self.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru")
         if error.code == "runtime_error", let previous = self.previousVersion,
            let current = self.manager.installations.first(where: { $0.manifest.id == self.package.manifest.id }),
-           current.manifest.version == previous, current.digest != self.package.digest {
-            self.errorLabel.text = self.tr("Плагин не запустился. Вернули версию ", "The plugin failed to start. Restored version ") + previous + "."
+           current.manifest.version == previous, current.digest != self.package.digest,
+           let message = dgPluginStartupMessage(error.message, russian: russian, restoredVersion: previous) {
+            self.errorLabel.text = message
         } else {
-            self.errorLabel.text = dgPluginErrorDescription(error, russian: self.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru"))
+            self.errorLabel.text = dgPluginErrorDescription(error, russian: russian)
         }
         self.update()
         UIAccessibility.post(notification: .announcement, argument: self.errorLabel.text)

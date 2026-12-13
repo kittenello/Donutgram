@@ -16,12 +16,36 @@ public func dgPluginNoticeTitle(pluginName: String?, russian: Bool) -> String {
     return prefix + " · " + pluginName
 }
 
+func dgPluginStartupMessage(_ reason: String, russian: Bool, restoredVersion: String? = nil) -> String? {
+    let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
+    let cause: String
+    switch reason {
+    case "plugin startup timed out":
+        cause = tr("Превышено время запуска плагина.", "The plugin took too long to start.")
+    case "plugin startup memory limit":
+        cause = tr("При запуске плагин превысил лимит памяти.", "The plugin exceeded its memory limit during startup.")
+    case "plugin startup work limit":
+        cause = tr("При запуске плагин превысил лимит вычислений.", "The plugin exceeded its processing limit during startup.")
+    case "plugin startup script error":
+        cause = tr("При запуске плагина произошла ошибка в скрипте.", "The plugin script reported an error during startup.")
+    case "plugin startup incomplete":
+        cause = tr("Плагин не завершил инициализацию.", "The plugin did not finish starting.")
+    case "plugin activation failed", "plugin activation failed or exceeded its budget", "plugin could not start":
+        cause = tr("Не удалось запустить плагин.", "The plugin failed to start.")
+    default:
+        return nil
+    }
+    if let version = restoredVersion {
+        return cause + tr(" Восстановлена версия \(version). Включите её в разделе «Плагины».", " Version \(version) was restored. Enable it in Plugins.")
+    }
+    return cause + tr(" Повторите попытку. Если ошибка повторится, обратитесь к автору плагина.", " Try again. If the problem persists, contact the plugin author.")
+}
+
 /// The explanation of a failed plugin operation for an alert.
 public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> String {
     let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
+    if let message = dgPluginStartupMessage(error.message, russian: russian) { return message }
     switch error.message {
-    case "plugin activation failed":
-        return tr("Не удалось запустить плагин.", "The plugin failed to start.")
     case "only a newer reviewed version can replace this installation":
         return tr("Заменить установленный плагин можно только более новой версией.", "Only a newer version can replace this plugin.")
     case "finish removing the previous installation first":
@@ -104,11 +128,8 @@ public func dgPluginStoredReason(_ text: String, russian: Bool) -> String {
         return String(text[..<space]) + " " + dgPluginStoredReason(String(text[text.index(after: space)...]), russian: russian)
     }
     let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
+    if let message = dgPluginStartupMessage(text, russian: russian) { return message }
     switch text {
-    case "plugin activation failed or exceeded its budget":
-        return tr("Не удалось запустить плагин.", "The plugin did not start: it failed or ran over its limit while starting.")
-    case "plugin could not start":
-        return tr("Плагин не удалось запустить.", "The plugin could not be started.")
     case "plugin event handlers failed five times in a row":
         return tr("Обработчики событий плагина пять раз подряд завершились ошибкой.", "The plugin's event handlers failed five times in a row.")
     case "plugin event handler exceeded its budget or stopped", "plugin event handler failed or exceeded its budget":

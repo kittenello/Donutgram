@@ -978,6 +978,17 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.transformedViewModel(slot: "profile", input: input, update: { XCTFail("stale transform repopulated cache") }), input)
     }
 
+    func testStartupReportsScriptFailureWithoutExposingRawErrors() throws {
+        let package = try self.package(body: "throw Error('private details');")
+        let id = try self.install(package)
+        let result = self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }
+        guard case let .failure(error) = result else { return XCTFail("expected startup failure") }
+        XCTAssertEqual(error.code, "runtime_error")
+        XCTAssertEqual(error.message, "plugin startup script error")
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.lastError, error.message)
+        XCTAssertTrue(self.manager.diagnostics(id: id).last?.hasSuffix(error.message) == true)
+    }
+
     func testFailedUpdatedActivationRestoresPreviousCodeAndDataDisabled() throws {
         let pluginId = "dev.example.rollback-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")

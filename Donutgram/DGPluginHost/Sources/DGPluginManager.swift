@@ -1327,9 +1327,18 @@ public final class DGPluginManager {
                             self.coordinator.clearRunning(DGPluginRunningMarker(account: self.accountKey, installation: id))
                         }
                         DispatchQueue.main.async { completion(.success(())) }
-                    case .failure:
-                        self.fail(id: id, message: "plugin activation failed or exceeded its budget")
-                        DispatchQueue.main.async { completion(.failure(DGPluginError(code: "runtime_error", message: "plugin activation failed"))) }
+                    case let .failure(error):
+                        let reason: String
+                        switch error.code {
+                        case "execution_timeout", "native_wait_timeout": reason = "plugin startup timed out"
+                        case "memory_limit": reason = "plugin startup memory limit"
+                        case "cpu_budget_exceeded", "native_work_limit", "microtask_limit": reason = "plugin startup work limit"
+                        case "javascript_error", "promise_rejected": reason = "plugin startup script error"
+                        case "unresolved_promise": reason = "plugin startup incomplete"
+                        default: reason = "plugin activation failed"
+                        }
+                        self.fail(id: id, message: reason)
+                        DispatchQueue.main.async { completion(.failure(DGPluginError(code: "runtime_error", message: reason))) }
                     }
                 }
             }
