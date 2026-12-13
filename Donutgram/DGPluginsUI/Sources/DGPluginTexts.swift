@@ -20,6 +20,8 @@ public func dgPluginNoticeTitle(pluginName: String?, russian: Bool) -> String {
 public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> String {
     let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
     switch error.message {
+    case "plugin activation failed":
+        return tr("Не удалось запустить плагин.", "The plugin failed to start.")
     case "only a newer reviewed version can replace this installation":
         return tr("Заменить установленный плагин можно только более новой версией.", "Only a newer version can replace this plugin.")
     case "finish removing the previous installation first":
@@ -57,7 +59,7 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
     case "feature_unavailable":
         return tr("Эта возможность недоступна в этой сборке или на этом экране.", "This feature is unavailable in this build or on this screen.")
     case "runtime_error":
-        return tr("Плагин остановлен: он превысил лимиты или завершился с ошибкой. Причина — в журнале ошибок в его настройках.", "The plugin was stopped: it exceeded its limits or failed. The reason is in its error history.")
+        return tr("Плагин остановился из-за ошибки.", "The plugin stopped because of an error.")
     case "plugin_disabled":
         return tr("Плагин выключен или ещё запускается.", "The plugin is turned off or still starting.")
     case "quota_exceeded":
@@ -104,7 +106,7 @@ public func dgPluginStoredReason(_ text: String, russian: Bool) -> String {
     let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
     switch text {
     case "plugin activation failed or exceeded its budget":
-        return tr("Плагин не запустился: ошибка или превышен лимит при запуске.", "The plugin did not start: it failed or ran over its limit while starting.")
+        return tr("Не удалось запустить плагин.", "The plugin did not start: it failed or ran over its limit while starting.")
     case "plugin could not start":
         return tr("Плагин не удалось запустить.", "The plugin could not be started.")
     case "plugin event handlers failed five times in a row":
@@ -165,21 +167,6 @@ func dgPluginPermissionTitle(_ capability: String, russian: Bool) -> String {
     case "messages.intercept": return tr("Изменение текста перед отправкой", "Change text before sending")
     case "messages.sendInteractive": return tr("Отправка с вашим подтверждением", "Send with your confirmation")
     default: return capability
-    }
-}
-
-/// What the signature says about a plugin. The installer checks it only against the key in the same package and there is
-/// no list of trusted publishers, so a signature proves that updates come from the same key, not who the author is: a
-/// signed plugin names the last characters of its key (`publisher`, "ed25519:" + 64 hex digits) and its manifest's author
-/// stays unconfirmed. Without a signature the author is only a claim, so the claim is never shown on its own.
-func dgPluginTrustNote(_ trust: String, hasAuthor: Bool, publisher: String?, russian: Bool) -> String {
-    switch trust {
-    case "signatureVerified", "verified":
-        let key: String? = publisher.flatMap { identity in identity.hasPrefix("ed25519:") && identity.count == 72 && identity.dropFirst(8).allSatisfy({ $0.isHexDigit }) ? String(identity.suffix(8)) : nil }
-        let signed = key.map { dgPluginTr(russian, "Подписан ключом …", "Signed with key …") + $0 } ?? dgPluginTr(russian, "Подписан ключом издателя", "Signed with the publisher's key")
-        return hasAuthor ? signed + dgPluginTr(russian, " · автор не подтверждён", " · author not confirmed") : signed
-    case "revoked": return dgPluginTr(russian, "Издатель заблокирован на этом устройстве", "Publisher blocked on this device")
-    default: return hasAuthor ? dgPluginTr(russian, "Автор не подтверждён: файл без подписи", "Author not confirmed: the file is unsigned") : dgPluginTr(russian, "Файл без подписи", "The file is unsigned")
     }
 }
 

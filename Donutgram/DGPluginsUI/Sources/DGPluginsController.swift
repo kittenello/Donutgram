@@ -411,7 +411,7 @@ private final class DGPluginPage {
 
     private func appendCard(manifest: DGPluginManifest, trust: String, iconKey: String, add: (Int32, DGPluginRow.Kind, String, String, String, Bool, Bool, String) -> Void) {
         let author = manifest.author.map { $0.name + ($0.username.map { " (@\($0))" } ?? "") } ?? self.tr("не указан", "not specified")
-        add(0, .card, "", manifest.name, author + " · " + manifest.version + "\n" + dgPluginTrustNote(trust, hasAuthor: manifest.author != nil, publisher: self.manager.publisherIdentity(id: iconKey), russian: self.russian), false, true, iconKey)
+        add(0, .card, "", manifest.name, author + " · " + manifest.version + (trust == "revoked" ? "\n" + self.tr("Издатель заблокирован", "Publisher blocked") : ""), false, true, iconKey)
     }
 
     private func permissionTitle(_ capability: String) -> String {
@@ -552,7 +552,13 @@ private final class DGPluginPage {
             // ones an update added, the ones the user revoked. The switch names them and asks first.
             let granted = Set(item.grants.map(DGPluginPolicy.permissionKey))
             let missing = value ? item.manifest.permissions.filter({ !granted.contains(DGPluginPolicy.permissionKey($0)) }) : []
-            if missing.isEmpty { enable() } else { self.confirmGrants(item: item, missing: missing, enable: enable) }
+            if missing.isEmpty {
+                enable()
+            } else if let controller = self.controller {
+                dgConfirmPluginAccess(context: self.context, controller: controller, name: item.manifest.name, missing: missing, cancel: { [weak self] in self?.refresh() }, enable: enable)
+            } else {
+                self.refresh()
+            }
         } else if key.hasPrefix("grant:"), case let .permissions(id) = self.mode, let item = self.installation(id), let index = Int(key.dropFirst(6)) {
             let requested = item.manifest.permissions + item.manifest.optionalPermissions
             guard requested.indices.contains(index) else { return }
@@ -679,24 +685,61 @@ private final class DGPluginPage {
         self.controller?.present(textAlertController(context: self.context, title: title, text: text, actions: [TextAlertAction(type: .genericAction, title: self.tr("Отмена", "Cancel"), action: {}), TextAlertAction(type: destructive ? .destructiveAction : .defaultAction, title: self.tr("Подтвердить", "Confirm"), action: action)]), in: .window(.root))
     }
 
-    /// Names the required permissions a switch is about to grant. Cancelling puts the switch back; the alert cannot be
-    /// dismissed by a tap outside, which would leave the switch on while the plugin stays off.
-    private func confirmGrants(item: DGPluginInstallation, missing: [DGPluginPermission], enable: @escaping () -> Void) {
-        guard let controller = self.controller else { self.refresh(); return }
-        let lines = missing.map { permission -> String in
-            let line = "• " + self.permissionTitle(permission.capability)
-            return permission.origins.isEmpty ? line : line + " (" + permission.origins.joined(separator: ", ") + ")"
-        }
-        let title = self.tr("Включить «", "Turn on “") + item.manifest.name + self.tr("»?", "”?")
-        let text = self.tr("Плагин получит обязательные разрешения:", "The plugin will get its required permissions:") + "\n" + lines.joined(separator: "\n")
-        controller.present(textAlertController(context: self.context, title: title, text: text, actions: [
-            TextAlertAction(type: .genericAction, title: self.tr("Отмена", "Cancel"), action: { [weak self] in self?.refresh() }),
-            TextAlertAction(type: .defaultAction, title: self.tr("Разрешить", "Allow"), action: enable)
-        ], dismissOnOutsideTap: false), in: .window(.root))
-    }
-
     private func push(_ mode: DGPluginPageMode) {
         (self.controller?.navigationController as? NavigationController)?.pushViewController(dgMakePluginPage(context: self.context, mode: mode))
+    }
+}
+
+func dgConfirmPluginAccess(context: AccountContext, controller: ViewController, name: String, missing: [DGPluginPermission], cancel: @escaping () -> Void, enable: @escaping () -> Void) {
+    let russian = context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode.hasPrefix("ru") }
+    let lines = missing.map { permission -> String in
+        let line = "• " + dgPluginPermissionTitle(permission.capability, russian: russian)
+        return permission.origins.isEmpty ? line : line + " (" + permission.origins.joined(separator: ", ") + ")"
+    }
+    let title = russian ? "Включить «\(name)»?" : "Turn on “\(name)”?"
+    let text = lines.joined(separator: "\n")
+    controller.present(textAlertController(context: context, title: title, text: text, actions: [
+        TextAlertAction(type: .genericAction, title: russian ? "Отмена" : "Cancel", action: cancel),
+        TextAlertAction(type: .defaultAction, title: russian ? "Разрешить" : "Allow", action: enable)
+    ], dismissOnOutsideTap: false), in: .window(.root))
+}
+
+private final class DGPluginPageController: ItemListController {
+    var standalone = false
+    private var appeared = false
+    private var closing = false
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        if self.standalone { self.isOpaqueWhenInOverlay = false }
+    }
+
+    func animateFirstAppearance() {
+        guard self.standalone, !self.appeared, !self.closing else { return }
+        self.appeared = true
+        let fade = UIAccessibility.isReduceMotionEnabled
+        if fade { self.view.alpha = 0 }
+        else { self.view.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height) }
+        UIView.animate(withDuration: fade ? 0.15 : 0.3, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction], animations: {
+            self.view.alpha = 1
+            self.view.transform = .identity
+        })
+    }
+
+    override func dismiss(completion: (() -> Void)? = nil) {
+        guard self.standalone, self.appeared, self.viewIfLoaded?.window != nil else {
+            super.dismiss(completion: completion)
+            return
+        }
+        guard !self.closing else { return }
+        self.closing = true
+        let fade = UIAccessibility.isReduceMotionEnabled
+        UIView.animate(withDuration: fade ? 0.15 : 0.22, delay: 0, options: [.curveEaseIn, .beginFromCurrentState], animations: {
+            if fade { self.view.alpha = 0 }
+            else { self.view.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height) }
+        }, completion: { [weak self] _ in
+            self?.presentingViewController?.dismiss(animated: false, completion: completion)
+        })
     }
 }
 
@@ -707,7 +750,7 @@ private func dgMakePluginPage(context: AccountContext, mode: DGPluginPageMode) -
     return dgMakePluginPage(page: page)
 }
 
-private func dgMakePluginPage(page: DGPluginPage) -> ItemListController {
+private func dgMakePluginPage(page: DGPluginPage, standalone: Bool = false) -> ItemListController {
     let context = page.context
     dgBindPluginAccount(context: context)
     // On the main queue: the state reads the page and its controller, and the theme can change on another queue.
@@ -724,14 +767,20 @@ private func dgMakePluginPage(page: DGPluginPage) -> ItemListController {
         // Inside a navigation stack the bar already has a button of its own: back for a pushed page, a cross for a
         // sheet. «Закрыть» is only for a page presented on its own, such as a plugin's page over the chat, where
         // nothing else leads out. A page joins its stack before it first builds this state.
-        let standalone = page.controller?.navigationController == nil
-        let state = ItemListControllerState(presentationData: data, title: .text(page.title), leftNavigationButton: nil, rightNavigationButton: standalone ? close : nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let showClose = standalone || page.controller?.navigationController == nil
+        let state = ItemListControllerState(presentationData: data, title: .text(page.title), leftNavigationButton: nil, rightNavigationButton: showClose ? close : nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         return (state, (ItemListNodeState(presentationData: data, entries: page.rows(), style: .blocks, animateChanges: false), page))
     }
-    let controller = ItemListController(context: context, state: signal)
+    let controller = DGPluginPageController(context: context, state: signal)
+    controller.standalone = standalone
+    if standalone { controller.isOpaqueWhenInOverlay = false }
     controller.alwaysSynchronous = true
     page.controller = controller
-    controller.didAppear = { [weak page] _ in page?.bindNativeHost(); page?.prepareSettings() }
+    controller.didAppear = { [weak page, weak controller] firstTime in
+        if firstTime { controller?.animateFirstAppearance() }
+        page?.bindNativeHost()
+        page?.prepareSettings()
+    }
     dgPluginPages.setObject(page, forKey: controller)
     controller.didDisappear = { [weak page, weak controller] _ in
         guard let page, let controller else { return }
@@ -751,7 +800,7 @@ public func dgPluginInstallController(context: AccountContext, package: DGVerifi
 }
 
 func dgInstalledPluginSettingsController(context: AccountContext, id: String) -> ViewController {
-    return dgMakePluginPage(context: context, mode: .settings(id))
+    return dgMakePluginPage(page: DGPluginPage(context: context, mode: .settings(id)), standalone: true)
 }
 
 public func dgPluginRenderedController(context: AccountContext, page: DGPluginJSON, pluginName: String, validity: @escaping () -> Bool, onCallback: @escaping (String, DGPluginJSON) -> Void, assetProvider: @escaping (String) -> Data? = { _ in nil }, onClose: (() -> Void)? = nil) throws -> ViewController {
@@ -761,7 +810,7 @@ public func dgPluginRenderedController(context: AccountContext, page: DGPluginJS
     let session = DGPluginPage(context: context, mode: .rendered(state))
     session.renderedAccent = dgPluginAccent(envelope.accent)
     session.renderedImages = try dgPluginResolveImages(state)
-    return dgMakePluginPage(page: session)
+    return dgMakePluginPage(page: session, standalone: true)
 }
 
 public func dgUpdatePluginRenderedController(_ controller: ViewController, page: DGPluginJSON, pluginName: String, validity: @escaping () -> Bool, onCallback: @escaping (String, DGPluginJSON) -> Void, assetProvider: @escaping (String) -> Data? = { _ in nil }, onClose: (() -> Void)? = nil) throws -> Bool {
