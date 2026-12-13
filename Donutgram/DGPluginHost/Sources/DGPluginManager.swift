@@ -447,14 +447,6 @@ public final class DGPluginManager {
         set { snapshotLock.lock(); callbackErrorAdapter = newValue; snapshotLock.unlock() }
     }
 
-    public static var executionAvailable: Bool {
-        #if DG_PLUGINS_SIDELOAD
-        return true
-        #else
-        return false
-        #endif
-    }
-
     #if DG_PLUGIN_TESTS
     public static func setTestIOFailure(_ operation: String?, completion: @escaping () -> Void) {
         let coordinator = DGPluginCoordinator.shared
@@ -910,7 +902,6 @@ public final class DGPluginManager {
     public func install(_ preview: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
-                guard Self.executionAvailable else { throw DGPluginError(code: "feature_unavailable", message: "external plugins are disabled in this distribution") }
                 let package = try DGPluginInstaller.preview(data: preview.originalData, fileName: preview.fileName)
                 guard package.digest == preview.digest else { throw DGPluginError(code: "integrity_error", message: "package changed since preview") }
                 try DGPluginPolicy.validateProfile(package.manifest)
@@ -999,7 +990,6 @@ public final class DGPluginManager {
                     }
                 }
                 if enabled {
-                    guard Self.executionAvailable else { throw DGPluginError(code: "feature_unavailable", message: "external execution is unavailable") }
                     guard self.requiredGranted(record, account) else { throw DGPluginError(code: "permission_denied", message: "grant required permissions before enabling this plugin") }
                     try DGPluginPolicy.validateProfile(record.manifest)
                     if account.failures >= 3 { account.failures = 0 }
@@ -1249,7 +1239,7 @@ public final class DGPluginManager {
     }
 
     private func current(_ id: String, _ generation: UUID) -> Bool {
-        guard Self.executionAvailable, coordinator.startupError == nil, coordinator.foreground, !coordinator.powerSaving, coordinator.activeAccountKey == accountKey, let execution = executions[id], execution.generation == generation, let record = coordinator.state.installations.first(where: { $0.id == id && !$0.removing }), !(coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { return false }
+        guard coordinator.startupError == nil, coordinator.foreground, !coordinator.powerSaving, coordinator.activeAccountKey == accountKey, let execution = executions[id], execution.generation == generation, let record = coordinator.state.installations.first(where: { $0.id == id && !$0.removing }), !(coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { return false }
         return execution.settingsOnly ? !(settingsOwners[id] ?? []).isEmpty : coordinator.state.globallyEnabled && account(record).enabled
     }
 
@@ -1283,7 +1273,7 @@ public final class DGPluginManager {
         do {
             guard let record = coordinator.state.installations.first(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is unavailable") }
             stop(id: id)
-            guard Self.executionAvailable, coordinator.startupError == nil, !(coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { throw DGPluginError(code: "permission_denied", message: "plugin execution is unavailable") }
+            guard coordinator.startupError == nil, !(coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { throw DGPluginError(code: "permission_denied", message: "plugin execution is unavailable") }
             guard coordinator.activeAccountKey == accountKey, coordinator.foreground, !coordinator.powerSaving, settings || coordinator.state.globallyEnabled else {
                 coordinator.publishAll(); DispatchQueue.main.async { completion(.success(())) }; return
             }

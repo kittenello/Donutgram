@@ -820,7 +820,7 @@ private var dgPluginDocumentImports: [String: DGPluginDocumentOperation<DGVerifi
 
 public func dgOpenPluginDocument(context: AccountContext, file: FileMediaReference, present: @escaping (ViewController) -> Void, presentOverlay: @escaping (ViewController) -> Void) -> Bool {
     let fileName = file.media.fileName ?? ""
-    guard DGPluginManager.executionAvailable, dgIsPluginDocument(fileName: fileName) else { return false }
+    guard dgIsPluginDocument(fileName: fileName) else { return false }
     precondition(Thread.isMainThread)
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let russian = presentationData.strings.primaryComponent.languageCode.hasPrefix("ru")
@@ -881,7 +881,7 @@ private let dgPluginDocumentIconQueue = Queue(name: "donutgram.plugin.document-i
 
 public func dgPluginDocumentIcon(context: AccountContext, file: TelegramMediaFile) -> Signal<UIImage?, NoError> {
     let name = file.fileName ?? ""
-    guard DGPluginManager.executionAvailable, dgIsPluginDocument(fileName: name) else { return .single(nil) }
+    guard dgIsPluginDocument(fileName: name) else { return .single(nil) }
     // Keyed by the resource, so a known file is neither read nor parsed again; a hit still arrives asynchronously.
     let key = EngineMediaResource.Id(file.resource.id).stringRepresentation as NSString
     if let image = dgPluginDocumentIconCache.object(forKey: key) { return Signal<UIImage?, NoError>.single(image) |> deliverOn(dgPluginDocumentIconQueue) }

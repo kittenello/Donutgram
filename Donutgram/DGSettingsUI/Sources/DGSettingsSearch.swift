@@ -1,6 +1,5 @@
 import Foundation
 import DGSimpleSettings
-import DGPluginHost
 
 struct DGSettingsSearchItem {
     let index: Int32
@@ -262,9 +261,7 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("hideBirthdayNotifications", "Скрыть уведомления о днях рождения", "ПОДАРКИ"),
         ("disableGiftStarsRedirect", "Не открывать звёзды после продажи", "ПОДАРКИ")
     ])
-    if DGPluginManager.executionAvailable {
-        add("plugins", "Плагины", [])
-    }
+    add("plugins", "Плагины", [])
     add("about", "О Donutgram", [
         ("channel", "Канал", ""),
         ("sourceCode", "Исходный код", ""),

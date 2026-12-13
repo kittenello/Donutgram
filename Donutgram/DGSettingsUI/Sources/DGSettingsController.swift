@@ -450,12 +450,10 @@ public func dgSettingsController(context: AccountContext, focusKey: String? = ni
         entries.append(.header(20, 2, "МЕДИА И СЕТЬ"))
         entries.append(.rootRow(21, 2, "media", "Запись и воспроизведение", "", "Microphone", 0xFF453A))
         entries.append(.rootRow(22, 2, "downloads", "Загрузки и сеть", acceleration, "Download", 0x34C759))
-        if DGPluginManager.executionAvailable {
-            entries.append(.header(25, 3, "РАСШИРЕНИЯ"))
-            let installedPlugins = pluginManager.installations
-            let pluginStatus = installedPlugins.isEmpty ? "" : (pluginManager.globallyEnabled ? "\(installedPlugins.filter { $0.state == .running }.count) из \(installedPlugins.count)" : "Выкл")
-            entries.append(.rootRow(26, 3, "plugins", "Плагины", pluginStatus, "Bot", 0x5E5CE6))
-        }
+        entries.append(.header(25, 3, "РАСШИРЕНИЯ"))
+        let installedPlugins = pluginManager.installations
+        let pluginStatus = installedPlugins.isEmpty ? "" : (pluginManager.globallyEnabled ? "\(installedPlugins.filter { $0.state == .running }.count) из \(installedPlugins.count)" : "Выкл")
+        entries.append(.rootRow(26, 3, "plugins", "Плагины", pluginStatus, "Bot", 0x5E5CE6))
         entries.append(.header(30, 4, "ПРОЧЕЕ"))
         entries.append(.rootRow(31, 4, "adsAndGifts", "Реклама и подарки", "", "Gift", 0xAF52DE))
         entries.append(.rootRow(32, 4, "about", "О Donutgram", dgAppVersion(), "Faq", 0x0A84FF))

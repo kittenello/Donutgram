@@ -3,7 +3,6 @@ import Display
 import AccountContext
 import DGSimpleSettings
 import DGPluginsUI
-import DGPluginHost
 import Postbox
 import SwiftSignalKit
 import TelegramUIPreferences
@@ -1003,7 +1002,7 @@ func dgAboutController(context: AccountContext, focusKey: String? = nil) -> View
 
 /// A link names a page and a row on it, or only a page: an empty key opens the page without a row to show.
 public func dgSettingsControllerForLink(context: AccountContext, page: String, key: String) -> ViewController? {
-    guard let page = DGSettingsPage(rawValue: page), page != .plugins || DGPluginManager.executionAvailable else {
+    guard let page = DGSettingsPage(rawValue: page) else {
         return nil
     }
     let (target, row) = dgCurrentRowLocation(page: page, key: key)

@@ -56,7 +56,7 @@ try {
     $runtimeObjects += Compile-NativeSource (Join-Path $repository 'Donutgram/DGPluginRuntime/CHost/DGPluginCHost.cpp') 'DGPluginCHost' '-std=c++17 -DQUICKJS_NG_BUILD -IDonutgram/DGPluginRuntime/CHost/include -Ithird-party/quickjs-ng/include'
     Compile-SwiftModule 'DGPluginRuntime' $runtimeObjects
     Compile-SwiftModule 'DGPluginNetwork' @() @('-lDGPluginModel')
-    Compile-SwiftModule 'DGPluginHost' @() @('-lDGPluginModel', '-lDGPluginInstaller', '-lDGPluginRuntime', '-lDGPluginNetwork') @('-D', 'DG_PLUGINS_SIDELOAD', '-D', 'DG_PLUGIN_TESTS')
+    Compile-SwiftModule 'DGPluginHost' @() @('-lDGPluginModel', '-lDGPluginInstaller', '-lDGPluginRuntime', '-lDGPluginNetwork') @('-D', 'DG_PLUGIN_TESTS')
     python (Join-Path $PSScriptRoot 'generate_harness.py') $repository $BuildPath
     if ($LASTEXITCODE -ne 0) { throw 'harness generation failed' }
     $fixtures = Join-Path $BuildPath 'fixtures'
