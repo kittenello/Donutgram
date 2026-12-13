@@ -8369,7 +8369,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         super.viewDidDisappear(animated)
         // Not in viewWillDisappear: that runs when a swipe back begins, also one the user then cancels.
         self.dgPluginChatClosing()
-        self.dgPluginChatClosed()
         self.forwardSideListAppearance(.didDisappear, animated: animated)
         self.chatDisplayNode.companionIsVisible = false
         // Covered by another screen or popped: its unread counters are not on screen.

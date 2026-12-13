@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import AccountContext
+import ChatPresentationInterfaceState
 import TelegramCore
 import ContextUI
 import PresentationDataUtils
@@ -27,6 +28,7 @@ final class DGPluginChatState {
     var selectedMessages: [String: EngineMessage] = [:]
     var activeCommands = Set<String>()
     var renderedPages: [String: DGPluginChatRenderedPage] = [:]
+    var announcedOpen = false
     var outgoingSendPending = false
     /// The alert of the last failed page callback. While it is on screen, further failures are not stacked on it.
     weak var callbackErrorAlert: ViewController?
@@ -39,6 +41,20 @@ final class DGPluginChatRenderedPage {
 }
 
 extension ChatControllerImpl {
+    private func dgMatchesOutgoingContext(_ original: ChatPresentationInterfaceState) -> Bool {
+        let current = self.presentationInterfaceState
+        let before = original.interfaceState
+        let after = current.interfaceState
+        return current.currentSendAsPeerId == original.currentSendAsPeerId
+            && current.sendPaidMessageStars == original.sendPaidMessageStars
+            && after.replyMessageSubject == before.replyMessageSubject
+            && after.forwardMessageIds == before.forwardMessageIds
+            && after.forwardOptionsState == before.forwardOptionsState
+            && after.postSuggestionState == before.postSuggestionState
+            && after.sendMessageEffect == before.sendMessageEffect
+            && after.silentPosting == before.silentPosting
+    }
+
     /// Runs the outgoing-text interceptors and calls `resume` only when the draft may be sent, unchanged or
     /// replaced. When a plugin cancels or fails, or the draft changes meanwhile, nothing is sent and the draft
     /// stays. The caller's own completion must not run then: after a scheduled send it clears the composer and
@@ -50,6 +66,7 @@ extension ChatControllerImpl {
         let draft = self.chatDisplayNode.textInputPanelNode?.inputTextState ?? self.presentationInterfaceState.interfaceState.effectiveInputState
         let text = draft.content.plainText
         guard !text.isEmpty, text.utf16.count <= 4096, draft.content.isEntityExpressible(options: []) else { return false }
+        let original = self.presentationInterfaceState
         let threadId = self.chatLocation.threadId
         let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
         self.dgPluginChatState.outgoingSendPending = true
@@ -58,6 +75,7 @@ extension ChatControllerImpl {
             guard let self, chatCurrent() else { return }
             self.dgPluginChatState.outgoingSendPending = false
             guard self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
+                  self.dgMatchesOutgoingContext(original),
                   self.presentationInterfaceState.interfaceState.effectiveInputState == draft,
                   self.chatDisplayNode.textInputPanelNode?.inputTextState == draft else { return }
             switch result {
@@ -87,6 +105,7 @@ extension ChatControllerImpl {
                     guard let self, chatCurrent() else { return }
                     self.dgPluginChatState.outgoingSendPending = false
                     guard self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
+                          self.dgMatchesOutgoingContext(original),
                           self.presentationInterfaceState.interfaceState.effectiveInputState == expected,
                           self.chatDisplayNode.textInputPanelNode?.inputTextState == expected else { return }
                     resume()

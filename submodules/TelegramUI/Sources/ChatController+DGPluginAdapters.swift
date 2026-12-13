@@ -10,8 +10,13 @@ import AccountContext
 import PresentationDataUtils
 import DGPluginModel
 import DGPluginHost
+import DGSimpleSettings
 import DGPluginsUI
 import DGPluginViewAdapters
+
+private func dgPluginRequiresOnlineConfirmation(_ peerId: EnginePeer.Id) -> Bool {
+    return DGSimpleSettings.shared.shouldConfirmGhostOnlineAction && !donutgramAutomaticallySchedulesMessages(to: peerId)
+}
 
 struct DGPluginCommandRecipient {
     let peerId: EnginePeer.Id
@@ -109,12 +114,9 @@ private final class DGPluginTextPicker: NSObject, UIDocumentPickerDelegate {
 
 extension ChatControllerImpl {
     func dgPluginChatOpened() {
-        guard dgPluginSafeComposer() else { return }
+        guard !dgPluginChatState.announcedOpen, dgPluginChatState.lifetime.snapshot()(), dgPluginSafeComposer() else { return }
+        dgPluginChatState.announcedOpen = true
         DGPluginManager.shared(accountKey: String(context.account.id.int64)).emitNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]))
-    }
-
-    func dgPluginChatClosed() {
-        DGPluginManager.shared(accountKey: String(context.account.id.int64)).emitNativeEvent(name: "chat.closed", payload: .object(["hasActiveChat": .bool(false)]))
     }
 
     func dgPluginChatClosing() {
@@ -124,6 +126,10 @@ extension ChatControllerImpl {
         dgPluginChatState.activeCommands.removeAll()
         dgPluginChatState.drafts.removeAll()
         dgAdditionalPluginState.releaseScopes()
+        if dgPluginChatState.announcedOpen {
+            dgPluginChatState.announcedOpen = false
+            DGPluginManager.shared(accountKey: String(context.account.id.int64)).emitNativeEvent(name: "chat.closed", payload: .object(["hasActiveChat": .bool(false)]))
+        }
     }
 
     func dgPluginCommitChatLocation(_ location: ChatLocation) {
@@ -366,6 +372,9 @@ extension ChatControllerImpl {
                 throw DGPluginError(code: "scope_denied", message: "the recipient or send-as identity no longer matches the chat command")
             }
             guard Set(arguments.keys) == ["text"], presentationInterfaceState.sendPaidMessageStars == nil else { throw DGPluginError(code: "permission_denied", message: "only ordinary unpaid text can be sent") }
+            guard !dgPluginRequiresOnlineConfirmation(peerId) else {
+                throw DGPluginError(code: "permission_denied", message: "Ghost Mode requires online confirmation, use messages.sendInteractive")
+            }
             messageId = nil
         } else {
             guard Set(arguments.keys).isSubset(of: method == "messages.edit" ? ["handle", "text"] : ["handle"]) else { throw DGPluginError(code: "invalid_argument", message: "unexpected message action parameter") }
@@ -399,7 +408,8 @@ extension ChatControllerImpl {
         lifetime.own(token) { finish(.failure(DGPluginError(code: "cancelled", message: "chat closed"))) }
         guard sendCurrent() else { finish(.failure(DGPluginError(code: "cancelled", message: "message action is no longer current"))); return }
         if method == "messages.send", let text, let commandRecipient {
-            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: commandRecipient.peerId, threadId: commandRecipient.threadId, threadReply: commandRecipient.threadReply, text: text, sendAsPeerId: commandRecipient.sendAsPeerId, isCurrent: sendCurrent) |> take(1) |> deliverOnMainQueue).start(next: { queued in
+            let canSend = { sendCurrent() && !dgPluginRequiresOnlineConfirmation(commandRecipient.peerId) }
+            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: commandRecipient.peerId, threadId: commandRecipient.threadId, threadReply: commandRecipient.threadReply, text: text, sendAsPeerId: commandRecipient.sendAsPeerId, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
                 finish(queued ? .success(.object(["status": .string("queued")])) : .failure(DGPluginError(code: "send_failed", message: "message was not queued")))
             }))
         } else if let messageId {
@@ -449,7 +459,9 @@ extension ChatControllerImpl {
         let identity = sendAsPeerId.flatMap { id in id == context.account.peerId ? nil : presentationInterfaceState.sendAsPeers?.first(where: { $0.peer.id == id })?.peer.compactDisplayTitle }
         let action = method == "messages.compose" ? dgPluginText("Вставить в поле ввода", "Insert into the input field") : dgPluginText("Отправить сообщение", "Send message")
         let identityText = method == "messages.compose" ? "" : identity.map { dgPluginText(" · от имени ", " · as ") + String($0.prefix(128)) } ?? ""
-        dgPluginConfirm(installationId: installationId, scope: scope, title: pluginName, text: action + " · " + title + identityText + "\n\n" + text, validity: validity, completion: completion) { [weak self] finish, confirmationCurrent, resources in
+        let disclosure = method == "messages.sendInteractive" && dgPluginRequiresOnlineConfirmation(peerId) ? donutgramGhostOnlineDisclosure(languageCode: presentationData.strings.primaryComponent.languageCode) : nil
+        let preview = (disclosure.map { $0 + "\n\n" } ?? "") + action + " · " + title + identityText + "\n\n" + text
+        dgPluginConfirm(installationId: installationId, scope: scope, title: pluginName, text: preview, validity: validity, completion: completion) { [weak self] finish, confirmationCurrent, resources in
             guard let self, confirmationCurrent(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId, self.dgPluginSafeComposer(), self.presentationInterfaceState.sendPaidMessageStars == nil else { store.cancel(handle: handle); finish(.failure(DGPluginError(code: "cancelled", message: "recipient, price or account changed"))); return }
             resources.add((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.SendPaidMessageStars(id: peerId)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self] price in
                 guard let self, confirmationCurrent(), price == nil, self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId, self.presentationInterfaceState.sendPaidMessageStars == nil else { store.cancel(handle: handle); finish(.failure(DGPluginError(code: "permission_denied", message: "paid or stale recipient is not allowed"))); return }
@@ -467,7 +479,8 @@ extension ChatControllerImpl {
                         guard applied else { throw DGPluginError(code: "conflict", message: "draft was not changed because the native confirmation became stale") }
                         finish(.success(.object(["status": .string("draftPrepared")])))
                     } else {
-                        resources.add((self.context.engine.messages.enqueueConfirmedUnpaidPluginText(to: peerId, threadId: threadId, threadReply: threadReply, text: approvedText, sendAsPeerId: sendAsPeerId, isCurrent: confirmationCurrent) |> take(1) |> deliverOnMainQueue).start(next: { queued in
+                        let canSend = { confirmationCurrent() && (disclosure != nil || !dgPluginRequiresOnlineConfirmation(peerId)) }
+                        resources.add((self.context.engine.messages.enqueueConfirmedUnpaidPluginText(to: peerId, threadId: threadId, threadReply: threadReply, text: approvedText, sendAsPeerId: sendAsPeerId, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
                             finish(queued ? .success(.object(["status": .string("queued")])) : .failure(DGPluginError(code: "send_failed", message: "ordinary unpaid message was not queued")))
                         }))
                     }

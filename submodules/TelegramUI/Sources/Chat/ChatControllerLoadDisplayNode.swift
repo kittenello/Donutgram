@@ -184,6 +184,7 @@ extension ChatControllerImpl {
                 self.pendingContentData = nil
                 
                 self.contentDataUpdated(synchronous: true, forceAnimationTransition: forceAnimationTransition, previousState: contentData.state)
+                self.dgPluginChatOpened()
                 
                 self.chatThemePromise.set(contentData.chatThemePromise.get())
                 self.chatWallpaperPromise.set(contentData.chatWallpaperPromise.get())
