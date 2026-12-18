@@ -259,11 +259,6 @@ private enum DGPluginReviewRegressions {
     }
     static func packageCacheProbe() throws {
         let m = manager("packages")
-        func cachedPackages() -> Int {
-            let coordinator = Mirror(reflecting:m).children.first{$0.label == "coordinator"}!.value
-            return (Mirror(reflecting:coordinator).children.first{$0.label == "packages"}!.value as! [String:DGVerifiedPluginPackage]).count
-        }
-        let before = cachedPackages()
         let pluginId = "dev.review.versions-" + UUID().uuidString.lowercased()
         #if canImport(CryptoKit)
         let signingKey = Curve25519.Signing.PrivateKey()
@@ -294,9 +289,17 @@ private enum DGPluginReviewRegressions {
         guard files.filter({ $0.hasSuffix(".package") }).count == expectedArchives else {
             throw DGPluginError(code: "regression", message: "disk version retention")
         }
-        let during = cachedPackages()
-        try result { m.remove(id:installation,completion:$0) }
-        guard during == before, cachedPackages() == before else { throw DGPluginError(code:"regression",message:"package leak") }; log("package cache passed")
+        try result { m.setEnabled(id: installation, enabled: true, completion: $0) }
+        let item = try XCTUnwrap(m.installations.first { $0.id == installation })
+        let archive = root.appendingPathComponent(installation).appendingPathComponent(item.digest + ".package")
+        let bytes = try Data(contentsOf: archive)
+        let exported = try result { m.exportPackage(id: installation, completion: $0) }
+        XCTAssertEqual(exported.data, bytes)
+        try Data("invalid".utf8).write(to: archive, options: .atomic)
+        XCTAssertThrowsError(try result { m.exportPackage(id: installation, completion: $0) })
+        try bytes.write(to: archive, options: .atomic)
+        try result { m.remove(id: installation, completion: $0) }
+        log("package retention and fresh export passed")
     }
     static func quotaProbe() throws {
         let m = manager("quota")

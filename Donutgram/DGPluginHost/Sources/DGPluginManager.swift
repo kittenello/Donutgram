@@ -63,6 +63,7 @@ private final class DGPluginExecution {
     var subscriptions = Set<String>()
     var cleanup: [() -> Void] = []
     var busy = true
+    var assetFiles: [String: Data] = [:]
     var assets: [String: Data] = [:]
     var pageTokens: [String: UUID] = [:]
     var pageCleanup: [String: () -> Void] = [:]
@@ -137,7 +138,6 @@ private final class DGPluginCoordinator {
     let root: URL
     var state = DGPluginDeviceState() { didSet { stateBytes = nil } }
     var stateBytes: Int?
-    var packages: [String: DGVerifiedPluginPackage] = [:]
     private var thumbnails: [String: Data] = [:]
 
     func cacheIcon(_ package: DGVerifiedPluginPackage) {
@@ -337,7 +337,6 @@ private final class DGPluginCoordinator {
     }
 
     func package(_ record: DGPluginStoredRecord) throws -> DGVerifiedPluginPackage {
-        if let package = packages[record.digest] { return package }
         let url = packageURL(record)
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= 8 * 1024 * 1024 else {
@@ -358,17 +357,14 @@ private final class DGPluginCoordinator {
         }
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         thumbnails.removeValue(forKey: record.digest)
-        packages.removeValue(forKey: record.digest)
         if let previous = record.previous {
             thumbnails.removeValue(forKey: previous.digest)
-            packages.removeValue(forKey: previous.digest)
         }
     }
 
     func pruneVersions(_ record: DGPluginStoredRecord) throws {
         let referenced = Set(state.installations.flatMap { [$0.digest, $0.previous?.digest].compactMap { $0 } })
         thumbnails = thumbnails.filter { referenced.contains($0.key) }
-        packages = packages.filter { referenced.contains($0.key) }
         let directory = packageURL(record).deletingLastPathComponent()
         let retained = Set([record.digest, record.previous?.digest].compactMap { $0 }.map { $0 + ".package" })
         for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey]) {
@@ -1247,9 +1243,7 @@ public final class DGPluginManager {
         guard let execution = executions.removeValue(forKey: id) else { return }
         coordinator.clearRunning(DGPluginRunningMarker(account: accountKey, installation: id))
         invalidateViewModels()
-        if let record = coordinator.state.installations.first(where: { $0.id == id }) {
-            coordinator.packages.removeValue(forKey: record.digest)
-        }
+        execution.assetFiles.removeAll()
         execution.state = .stopping
         execution.commands.removeAll(); execution.contributions.removeAll(); execution.subscriptions.removeAll()
         execution.runtime?.stop()
@@ -1323,13 +1317,13 @@ public final class DGPluginManager {
             let execution = DGPluginExecution()
             execution.settingsOnly = settings
             if !execution.settingsOnly { try coordinator.markRunning(DGPluginRunningMarker(account: accountKey, installation: id)) }
-            coordinator.packages[record.digest] = package
+            execution.assetFiles = package.files.filter { $0.key.hasPrefix("assets/") }
             executions[id] = execution
             var runtimeEnvironment = environment
             runtimeEnvironment["lowPowerMode"] = .bool(coordinator.powerSaving)
             runtimeEnvironment["executionMode"] = .string(execution.settingsOnly ? "settings" : "normal")
             let environmentJSON = String(data: try JSONEncoder().encode(DGPluginJSON.object(runtimeEnvironment)), encoding: .utf8) ?? "{}"
-            let runtime = try DGPluginRuntime(files: package.files, entry: package.manifest.entry, environmentJSON: environmentJSON, request: { [weak self, weak execution] request, reply in
+            let runtime = try DGPluginRuntime(files: package.files.filter { $0.key.hasSuffix(".js") }, entry: package.manifest.entry, environmentJSON: environmentJSON, request: { [weak self, weak execution] request, reply in
                 guard let self = self, let execution = execution else { reply("{\"error\":{\"code\":\"plugin_disabled\",\"message\":\"plugin stopped\"}}"); return }
                 self.coordinator.queue.async { self.handle(request, installationId: id, generation: execution.generation, reply: reply) }
             })
@@ -1699,7 +1693,7 @@ public final class DGPluginManager {
             return execution.themeTokens
         case "theme.clear": execution.themeTokens = .object([:]); return .null
         case "assets.image":
-            guard let path = arguments["path"]?.dgString, path.hasPrefix("assets/"), execution.assets.count < 16, let data = try coordinator.package(record).files[path], let raster = DGPluginInstaller.rasterAsset(data), raster.count <= 262144 else { throw DGPluginError(code: "invalid_argument", message: "invalid or excessive installed raster asset") }
+            guard let path = arguments["path"]?.dgString, path.hasPrefix("assets/"), execution.assets.count < 16, let data = execution.assetFiles[path], let raster = DGPluginInstaller.rasterAsset(data), raster.count <= 262144 else { throw DGPluginError(code: "invalid_argument", message: "invalid or excessive installed raster asset") }
             let handle = UUID().uuidString.lowercased()
             execution.assets[handle] = raster
             return .string(handle)
