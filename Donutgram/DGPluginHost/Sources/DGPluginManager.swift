@@ -899,6 +899,27 @@ public final class DGPluginManager {
         return record.manifest.permissions.allSatisfy { keys.contains(DGPluginPolicy.permissionKey($0)) }
     }
 
+    public func updateError(_ package: DGVerifiedPluginPackage) -> DGPluginError? {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        guard let existing = snapshotInstallations.first(where: { $0.manifest.id == package.manifest.id }) else { return nil }
+        if existing.trust == "revoked" && snapshotPublishers[existing.id] == package.publisherIdentity {
+            return DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device")
+        }
+        return updateError(package, manifest: existing.manifest, removing: existing.state == .removing, trust: existing.trust, publisher: snapshotPublishers[existing.id])
+    }
+
+    private func updateError(_ package: DGVerifiedPluginPackage, manifest: DGPluginManifest, removing: Bool, trust: String, publisher: String?) -> DGPluginError? {
+        guard !removing else { return DGPluginError(code: "conflict", message: "finish removing the previous installation first") }
+        guard manifest.profile == package.manifest.profile else { return DGPluginError(code: "permission_denied", message: "changing execution profile requires removing the old installation and its data") }
+        guard self.version(package.manifest.version, isNewerThan: manifest.version) else { return DGPluginError(code: "conflict", message: "only a newer reviewed version can replace this installation") }
+        guard trust == "signatureVerified", package.trust == "signatureVerified" else {
+            return DGPluginError(code: "publisher_unverified", message: "in-place updates require both versions to be signed; remove the old installation first")
+        }
+        guard publisher == package.publisherIdentity else { return DGPluginError(code: "publisher_changed", message: "remove the old installation before changing publisher") }
+        return nil
+    }
+
     public func install(_ preview: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
@@ -909,13 +930,9 @@ public final class DGPluginManager {
                 let previousState = self.coordinator.state
                 var record: DGPluginStoredRecord
                 if let existing = self.coordinator.state.installations.first(where: { $0.manifest.id == package.manifest.id }) {
-                    guard !existing.removing else { throw DGPluginError(code: "conflict", message: "finish removing the previous installation first") }
-                    guard existing.manifest.profile == package.manifest.profile else { throw DGPluginError(code: "permission_denied", message: "changing execution profile requires removing the old installation and its data") }
-                    guard self.version(package.manifest.version, isNewerThan: existing.manifest.version) else { throw DGPluginError(code: "conflict", message: "only a newer reviewed version can replace this installation") }
-                    guard existing.trust == "signatureVerified", package.trust == "signatureVerified" else {
-                        throw DGPluginError(code: "publisher_unverified", message: "in-place updates require both versions to be signed; remove the old installation first")
+                    if let error = self.updateError(package, manifest: existing.manifest, removing: existing.removing, trust: existing.trust, publisher: existing.publisherIdentity) {
+                        throw error
                     }
-                    guard existing.publisherIdentity == package.publisherIdentity else { throw DGPluginError(code: "publisher_changed", message: "remove the old installation before changing publisher") }
                     self.coordinator.stopAll(id: existing.id)
                     record = existing
                     record.previous = DGPluginPreviousVersion(manifest: existing.manifest, digest: existing.digest, publisherIdentity: existing.publisherIdentity, trust: existing.trust, fileName: existing.fileName, accounts: existing.accounts)

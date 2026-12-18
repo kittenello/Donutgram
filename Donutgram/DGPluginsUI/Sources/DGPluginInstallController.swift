@@ -40,6 +40,7 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
     private var leaving = false
     private var installedId: String?
     private var previousVersion: String?
+    private var blockedUpdate: DGPluginError?
 
     init(context: AccountContext, package: DGVerifiedPluginPackage) {
         self.context = context
@@ -119,10 +120,14 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         let existing = self.manager.installations.first { $0.manifest.id == self.package.manifest.id }
         if !self.busy {
             self.previousVersion = existing?.manifest.version
+            self.blockedUpdate = nil
             if let existing {
                 let newerInstalled: Bool
                 if let current = DGPluginSemanticVersion(existing.manifest.version), let offered = DGPluginSemanticVersion(self.package.manifest.version) { newerInstalled = current >= offered } else { newerInstalled = false }
-                self.installedId = existing.digest == self.package.digest || newerInstalled ? existing.id : nil
+                if existing.digest != self.package.digest && !newerInstalled {
+                    self.blockedUpdate = self.manager.updateError(self.package)
+                }
+                self.installedId = existing.digest == self.package.digest || newerInstalled || self.blockedUpdate != nil ? existing.id : nil
             } else { self.installedId = nil }
         }
         let update = self.previousVersion != nil && self.installedId == nil
@@ -150,7 +155,9 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         self.authorLabel.font = .systemFont(ofSize: 13 * scale)
         self.authorLabel.textColor = theme.list.itemSecondaryTextColor
         let changelog = self.package.manifest.changelog ?? ""
-        if let installed, installed.digest != self.package.digest {
+        if let error = self.blockedUpdate {
+            self.descriptionLabel.text = dgPluginErrorDescription(error, russian: self.presentationData.strings.primaryComponent.languageCode.hasPrefix("ru"))
+        } else if let installed, installed.digest != self.package.digest {
             self.descriptionLabel.text = self.tr("Этот файл отличается от установленного плагина. Показана установленная версия.", "This file differs from the installed plugin. The installed version is shown.") + "\n\n" + manifest.description
         } else {
             self.descriptionLabel.text = update && !changelog.isEmpty ? changelog : manifest.description

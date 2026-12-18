@@ -428,6 +428,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let first = try self.package(id: pluginId, body: "")
         let id = try self.install(first)
         let replacement = try self.package(id: pluginId, version: "2.0.0", body: "")
+        XCTAssertEqual(self.manager.updateError(replacement)?.code, "publisher_unverified")
         let result = self.result { self.manager.install(replacement, completion: $0) }
         guard case let .failure(error) = result else { return XCTFail("an unsigned package replaced the installed version") }
         XCTAssertEqual(error.code, "publisher_unverified")
@@ -441,6 +442,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let id = try self.install(first)
         let permission = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "new capability")
         let next = try self.package(id: pluginId, version: "2.0.0", permissions: [permission], signed: true, body: "")
+        XCTAssertNil(self.manager.updateError(next))
         _ = try self.result { self.manager.install(next, completion: $0) }.get()
         let result = self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: first.digest, completion: $0) }
         guard case let .failure(error) = result else { return XCTFail("an old review enabled a new version") }
