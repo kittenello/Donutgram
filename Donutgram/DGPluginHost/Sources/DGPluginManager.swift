@@ -534,18 +534,16 @@ public final class DGPluginManager {
     }
 
     public func emitNativeEvent(name: String, payload: DGPluginJSON, installationId: String? = nil) {
-        let rules: [String: (String?, String?)] = [
-            "plugin.activated": (nil, nil), "app.foreground": (nil, nil),
-            "account.contextChanged": (nil, nil), "theme.changed": ("theme.read", "currentTheme"), "locale.changed": (nil, nil),
-            "chat.opened": ("chats.metadata.read", "selectedChats"), "chat.closed": ("chats.metadata.read", "selectedChats"),
-            "message.observed": ("messages.read", "selectedChats"),
-            "composer.changed": ("composer.read", "activeComposer")
-        ]
-        guard let rule = rules[name], (try? payload.validateLimits(maximumDepth: 8, maximumNodes: 1024)) != nil, let encoded = try? JSONEncoder().encode(payload), encoded.count <= 16384 else { return }
+        guard let rule = Self.eventRules[name] else { return }
         coordinator.queue.async {
+            var validated = false
             for (id, execution) in self.executions where installationId == nil || id == installationId {
-                guard execution.state == .running, self.current(id, execution.generation), execution.subscriptions.contains(name), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
+                guard execution.state == .running, execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
                 if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
+                if !validated {
+                    guard (try? payload.validateLimits(maximumDepth: 8, maximumNodes: 1024)) != nil, let encoded = try? JSONEncoder().encode(payload), encoded.count <= 16384 else { return }
+                    validated = true
+                }
                 let event = DGPluginJSON.object(["id": .string(UUID().uuidString.lowercased()), "timestamp": .number(Date().timeIntervalSince1970), "version": .number(1), "data": payload])
                 execution.events.removeAll { $0.0 == name }
                 if execution.events.count < 16 { execution.events.append((name, event)) }
@@ -553,6 +551,14 @@ public final class DGPluginManager {
             }
         }
     }
+
+    private static let eventRules: [String: (String?, String?)] = [
+        "plugin.activated": (nil, nil), "app.foreground": (nil, nil),
+        "account.contextChanged": (nil, nil), "theme.changed": ("theme.read", "currentTheme"), "locale.changed": (nil, nil),
+        "chat.opened": ("chats.metadata.read", "selectedChats"), "chat.closed": ("chats.metadata.read", "selectedChats"),
+        "message.observed": ("messages.read", "selectedChats"),
+        "composer.changed": ("composer.read", "activeComposer")
+    ]
 
     private func drainEvents(id: String) {
         if let execution = executions[id], !execution.busy, !execution.uiCallbacks.isEmpty {
@@ -1692,7 +1698,7 @@ public final class DGPluginManager {
             pending.result = try pending.slot == "outgoing" ? DGPluginOutgoingMessage.apply(input: pending.input, patch: patch) : DGPluginViewTransform.apply(slot: pending.slot, input: pending.input, patch: patch)
             return .null
         case "events.subscribe":
-            guard let name = arguments["name"]?.dgString, ["plugin.activated", "app.foreground", "account.contextChanged", "theme.changed", "locale.changed", "chat.opened", "chat.closed", "message.observed", "composer.changed"].contains(name), execution.subscriptions.count < 16 else { throw DGPluginError(code: "feature_unavailable", message: "event is not available") }
+            guard let name = arguments["name"]?.dgString, Self.eventRules[name] != nil, execution.subscriptions.count < 16 else { throw DGPluginError(code: "feature_unavailable", message: "event is not available") }
             execution.subscriptions.insert(name); return .null
         case "events.unsubscribe":
             if let name = arguments["name"]?.dgString { execution.subscriptions.remove(name); execution.events.removeAll { $0.0 == name } }; return .null
