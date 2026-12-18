@@ -131,6 +131,8 @@ final class DGPluginPolicyTests: XCTestCase {
         ]
         let chats: DGPluginJSON = .object(["items": .array(items)])
         XCTAssertEqual(try DGPluginViewTransform.apply(slot: "chatList", input: chats, patch: .object(["order": .array([.string("u2")])])), .object(["items": .array([items[0], items[1], items[3], items[2]])]))
+        let overlap: DGPluginJSON = .object(["order": .array([.string("u2"), .string("u1")]), "hidden": .array([.string("u2")])])
+        XCTAssertEqual(try DGPluginViewTransform.apply(slot: "chatList", input: chats, patch: overlap), .object(["items": .array(Array(items.prefix(3)))]))
         let invalidPatches: [DGPluginJSON] = [.object(["hidden": .array([.string("p1")])]), .object(["order": .array([.string("p2")])]), .object(["order": .array([.string("unknown")])]), .object(["hidden": .array([.string("u1"), .string("u1")])])]
         for patch in invalidPatches {
             XCTAssertThrowsError(try DGPluginViewTransform.apply(slot: "chatList", input: chats, patch: patch))

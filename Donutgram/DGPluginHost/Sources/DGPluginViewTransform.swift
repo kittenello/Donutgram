@@ -40,16 +40,27 @@ public enum DGPluginViewTransform {
         if slot == "chatList" {
             guard Set(object.keys).isSubset(of: ["order", "hidden"]), case let .array(order) = object["order"] ?? .array([]), case let .array(hiddenValues) = object["hidden"] ?? .array([]) else { throw invalid() }
             let ordered = try stringSet(order), hidden = try stringSet(hiddenValues)
-            let unpinned = items.filter { $0.objectValue?["pinned"] == .bool(false) }
-            let permitted = Set(unpinned.compactMap { $0.objectValue?["handle"]?.stringValue })
-            guard ordered.isSubset(of: permitted), hidden.isSubset(of: permitted) else { throw DGPluginError(code: "scope_denied", message: "pinned or unknown chats cannot be moved or hidden") }
-            let ranks = Dictionary(uniqueKeysWithValues: order.enumerated().compactMap { index, value in value.stringValue.map { ($0, index) } })
-            let sorted = unpinned.enumerated().filter { !hidden.contains($0.element.objectValue?["handle"]?.stringValue ?? "") }.sorted { lhs, rhs in
-                let left = ranks[lhs.element.objectValue?["handle"]?.stringValue ?? ""] ?? Int.max
-                let right = ranks[rhs.element.objectValue?["handle"]?.stringValue ?? ""] ?? Int.max
-                return left == right ? lhs.offset < rhs.offset : left < right
-            }.map { $0.element }
-            return .object(["items": .array(items.filter { $0.objectValue?["pinned"] == .bool(true) } + sorted)])
+            var result: [DGPluginJSON] = []
+            result.reserveCapacity(items.count)
+            var selected: [String: DGPluginJSON] = [:]
+            var remaining: [DGPluginJSON] = []
+            var hiddenCount = 0
+            for item in items {
+                guard let fields = item.objectValue, let handle = fields["handle"]?.stringValue else { throw invalid() }
+                if fields["pinned"] == .bool(true) {
+                    result.append(item)
+                } else {
+                    if ordered.contains(handle) { selected[handle] = item }
+                    if hidden.contains(handle) { hiddenCount += 1 }
+                    else if !ordered.contains(handle) { remaining.append(item) }
+                }
+            }
+            guard selected.count == ordered.count, hiddenCount == hidden.count else { throw DGPluginError(code: "scope_denied", message: "pinned or unknown chats cannot be moved or hidden") }
+            for value in order {
+                if let handle = value.stringValue, !hidden.contains(handle), let item = selected[handle] { result.append(item) }
+            }
+            result.append(contentsOf: remaining)
+            return .object(["items": .array(result)])
         }
         guard Set(object.keys) == ["labels"], case let .array(labels)? = object["labels"], labels.count <= items.count else { throw invalid() }
         let permitted = Set(items.compactMap { $0.objectValue?["handle"]?.stringValue })
