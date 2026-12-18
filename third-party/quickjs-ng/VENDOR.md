@@ -8,8 +8,8 @@ widget-sandbox `packages/ios/Sources/CQuickJS` at commit 862eec8.
 **Upstream is [TelegramMessenger/quickjs](https://github.com/TelegramMessenger/quickjs)**, itself a quickjs-ng fork:
 `quickjs/` and `include/quickjs.h` are its `master` at `b526a817` (quickjs-ng `9b06171`, v0.17.0 and 21 commits, with
 TelegramMessenger's 43 on top) merged with the changes below. To see them, diff against that commit's files:
-`git -C <clone> show b526a817:quickjs.c | diff - third-party/quickjs-ng/quickjs/quickjs.c` (likewise `quickjs.h`;
-every other engine file is upstream's unchanged). To take a newer upstream, three-way merge each file with the
+`git -C <clone> show b526a817:quickjs.c | diff - third-party/quickjs-ng/quickjs/quickjs.c` (likewise `quickjs.h`,
+`libunicode.c` and `libunicode.h`). To take a newer upstream, three-way merge each file with the
 previous upstream commit as the base (`git merge-file`), then run the suites named below. Since M1d
 the app ships no precompiled bytecode (the widget-sandbox `.qbc` bundles were deleted with the old runtime), so the
 bytecode format is free to change; the `.qbc` notes in the changes below are history.
@@ -47,7 +47,7 @@ css-tree, recursed deeply; a widget's own script can too).
 
 ## Changes
 
-Re-apply these after taking a newer upstream; the diff above shows them (change 13 until upstream takes a fix).
+Re-apply these after taking a newer upstream; the diff above shows them (including change 13 until upstream takes a fix).
 
 1. **The interrupt poll every 100 operations** (2026-10-14, the message-widgets final review's R1). **Reverted
    2026-10-30** (the CPU-clock limits plan, Task 2): the widget's limits are widget-sandbox's, on the thread CPU clock,
@@ -286,3 +286,27 @@ Re-apply these after taking a newer upstream; the diff above shows them (change 
     - Left alone: under the same sweep the parser sometimes reports a wrong error for memory (a `SyntaxError`, or an
       exception with none pending) instead of "out of memory". No memory is corrupted; the runtime reports it as the
       script's error (`Runtime::runScript`) and the widget's next allocation meets the limit.
+
+14. **Bounded native work and no run-time compilation for plugin runtimes** (2026-11-08, the JavaScript plugins,
+    `docs/plugins/runtime-hardening.md`).
+    - What: three host calls, all opt-in per runtime or context.
+      - `JS_SetNativeWorkLimit(rt, limit)` gives a runtime an allowance of native work units for its current
+        operation (the plugin host grants eight million per operation). Zero, the default every widget runtime keeps,
+        leaves every changed site as upstream's. Charged: property and length traversal, string buffer writes, sort
+        comparisons (`js_native_sort`), string search and trim, BigInt multiplication, division and conversion,
+        source and JSON tokenization, unicode normalization and final-sigma scans, and the regexp timeout callback. Sparse huge lengths and quadratic estimates are
+        refused before the native operation starts. Entering a C function polls the interrupt handler, and so does
+        every 1,024th charged unit. Running out stops the runtime through change 10's latch; resetting the allowance
+        never clears it.
+      - `JS_IsStopped(rt)` reads that latch for the host.
+      - `JS_SetDynamicCompilationAllowed(ctx, false)` refuses direct and indirect `eval` and every Function
+        constructor (plain, async, generator, async generator) in that context.
+      - In every runtime, `String.prototype.repeat` now fails on a string buffer error instead of ignoring it.
+    - Why: a plugin's per-operation budget is read in the interrupt handler, which a single native builtin never
+      reaches: a 2^40-element `join`, a quadratic `replaceAll` or a huge sort ran to completion first. The allowance
+      makes such calls stop within bounded work. Plugin code must not compile new code at run time.
+    - Pinned by `Donutgram/DGPluginRuntime/Tests/NativeWorkTests.cpp`, one process per scenario under
+      `run_watchdog.py`: hostile builtins, parser interruption, cancellation during native work, CPU windows. Its
+      `default_policy` scenario runs a join above the allowance and `Function` on a default runtime, so widgets keep
+      unlimited native work and dynamic compilation. `Tests/run_tests.py` and the "Plugin runtime tests" workflow run
+      it with this fork's smoke and host suites.

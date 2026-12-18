@@ -1,0 +1,29 @@
+{
+  "engine": "quickjs-ng",
+  "upstreamVersion": "0.17.0",
+  "sourceOrigin": "TelegramMessenger/quickjs b526a817 with Donutgram patches",
+  "policyVersion": 2,
+  "files": {
+    "third-party/quickjs-ng/include/qjs_shim.h": "5abfb2eadd7e92664e8d5a31617f63723cad63926aeee61806d9484ec5dfa3b6",
+    "third-party/quickjs-ng/include/quickjs.h": "eda0ff59106d68098dabaada688caea2e23c4757b903488243c8054c1a700e1d",
+    "third-party/quickjs-ng/quickjs/builtin-array-fromasync.h": "d313ac1e47eaa08f39b2cb0929a512d88e492906c400f650e141d00b79faa905",
+    "third-party/quickjs-ng/quickjs/builtin-iterator-zip-keyed.h": "5b015a8063088987f0fb19357c9da5ec44a7197493fdbb23740fde8f470049a4",
+    "third-party/quickjs-ng/quickjs/builtin-iterator-zip.h": "54834b615ddc59541515a7aa6d2c66fbfbf3213608f52e463d2469d63d395465",
+    "third-party/quickjs-ng/quickjs/cutils.h": "dffec8bea17f08108da5a91c1178804754698bbbb6202dc100268e78e8c5b770",
+    "third-party/quickjs-ng/quickjs/dtoa.c": "8319768648ed5a962d4396534a1e1fcc4173d2ab3423ca80b3805702893893e0",
+    "third-party/quickjs-ng/quickjs/dtoa.h": "1c4a4540c0038632c8a4c225472fbc21bd476fb35c4da4a857a11965b58231b9",
+    "third-party/quickjs-ng/quickjs/libregexp-opcode.h": "2a98d646089f3a72f25480116297c5fdb5b28fd9f815447273951f4ade4a115e",
+    "third-party/quickjs-ng/quickjs/libregexp.c": "af13e996abb1767fe0cdfda123c45b811d53688d403a2ac47142e97bf79f1fae",
+    "third-party/quickjs-ng/quickjs/libregexp.h": "53ff95a038f7001b752c455d195d998e2955f0ae4ed62a002c13eca798db3ceb",
+    "third-party/quickjs-ng/quickjs/libunicode-table.h": "5840a921ac11664b505ee37b1219f518fff2a04972fe848b4bdf1e85c5a0bd83",
+    "third-party/quickjs-ng/quickjs/libunicode.c": "46ac3a49b6ca33d7ca2d27bd20bac6474f457b358ecaf88b6ac8297f38f08448",
+    "third-party/quickjs-ng/quickjs/libunicode.h": "f35eae6dca47442345135470f332be8ca7805a5456e469f9d9ce6a82a13af4ce",
+    "third-party/quickjs-ng/quickjs/list.h": "cb6e24e8ee54bccdd66234fe54cd702d1160b9841db2b9b9adeb5003afe301d5",
+    "third-party/quickjs-ng/quickjs/quickjs-atom.h": "8045b870825a43ecdb50692aac7ad21b43139b288df466ca5f7b780bde4ac13f",
+    "third-party/quickjs-ng/quickjs/quickjs-c-atomics.h": "29883c742a5c512278fce54d19b1b9af949006e1d7dfc9ffa2e0946b184d8c5c",
+    "third-party/quickjs-ng/quickjs/quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
+    "third-party/quickjs-ng/quickjs/quickjs.c": "4029d48668444ec85cfbce3c0932469826c8b03522b0286a76b3ff758f607a67",
+    "third-party/quickjs-ng/shim/qjs_shim.c": "d739776f544d7030151485a1b04ef16fb5a90dafcecc5fd7356c4899c2322fbb"
+  },
+  "normalization": "crlf-to-lf"
+}

@@ -98,6 +98,7 @@ public enum ChatListNodeEntryPromoInfo: Equatable {
 public enum ChatListNodeEntry: Comparable, Identifiable {
     public struct PeerEntryData: Equatable {
         public internal(set) var index: EngineChatList.Item.Index
+        var pluginLocalRank: Int?
         public internal(set) var presentationData: ChatListPresentationData
         public internal(set) var messages: [EngineMessage]
         public internal(set) var readState: EnginePeerReadCounters?
@@ -507,6 +508,7 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
     }
     
     public static func <(lhs: ChatListNodeEntry, rhs: ChatListNodeEntry) -> Bool {
+        if case let .PeerEntry(left) = lhs, case let .PeerEntry(right) = rhs, let leftRank = left.pluginLocalRank, let rightRank = right.pluginLocalRank { return leftRank < rightRank }
         return lhs.sortIndex < rhs.sortIndex
     }
     

@@ -1,4 +1,5 @@
 import Foundation
+import DGPluginViewAdapters
 import UIKit
 import TelegramCore
 import SwiftSignalKit
@@ -421,7 +422,9 @@ public final class PeerInfoScreenData {
     public let peerNotificationSettings: TelegramPeerNotificationSettings?
     public let threadNotificationSettings: TelegramPeerNotificationSettings?
     public let globalNotificationSettings: EngineGlobalNotificationSettings?
-    public let availablePanes: [PeerInfoPaneKey]
+    let nativeAvailablePanes: [PeerInfoPaneKey]
+    public private(set) var availablePanes: [PeerInfoPaneKey]
+    let pluginKnownEmptyPanes: Set<PeerInfoPaneKey>
     public let groupsInCommon: GroupsInCommonContext?
     public let linkedDiscussionPeer: EnginePeer?
     public let linkedMonoforumPeer: EnginePeer?
@@ -526,7 +529,8 @@ public final class PeerInfoScreenData {
         sharedMediaPeer: EnginePeer? = nil,
         walletBalance: Int64? = nil,
         agentSettingsContext: AgentSettingsContext? = nil,
-        agentState: AgentSettingsContext.State? = nil
+        agentState: AgentSettingsContext.State? = nil,
+        pluginKnownEmptyPanes: Set<PeerInfoPaneKey> = []
     ) {
         self.peer = peer
         self.chatPeer = chatPeer
@@ -539,6 +543,8 @@ public final class PeerInfoScreenData {
         self.globalNotificationSettings = globalNotificationSettings
         self._isContact = isContact
         self.availablePanes = availablePanes
+        self.nativeAvailablePanes = availablePanes
+        self.pluginKnownEmptyPanes = pluginKnownEmptyPanes
         self.groupsInCommon = groupsInCommon
         self.linkedDiscussionPeer = linkedDiscussionPeer
         self.linkedMonoforumPeer = linkedMonoforumPeer
@@ -578,6 +584,19 @@ public final class PeerInfoScreenData {
         self.sharedMediaPeer = sharedMediaPeer
         self.agentSettingsContext = agentSettingsContext
         self.agentState = agentState
+    }
+
+    func applyPluginAvailablePanes(requested: Set<String>?) {
+        guard let requested else {
+            self.availablePanes = self.nativeAvailablePanes
+            return
+        }
+        let keep = Set(DGPluginEmptyPaneProjection.ids(
+            source: self.nativeAvailablePanes.map { String(describing: $0) },
+            knownEmpty: Set(self.pluginKnownEmptyPanes.map { String(describing: $0) }),
+            requested: requested
+        ))
+        self.availablePanes = self.nativeAvailablePanes.filter { keep.contains(String(describing: $0)) }
     }
 }
 
@@ -1879,7 +1898,8 @@ public func peerInfoScreenData(
                         sharedMediaPeer: sharedMediaPeer,
                         walletBalance: walletBalance,
                         agentSettingsContext: agentSettingsContext,
-                        agentState: agentState
+                        agentState: agentState,
+                        pluginKnownEmptyPanes: isMyProfile && hasStories == false ? [.stories] : []
                     )
                 }
             }
