@@ -766,9 +766,8 @@ public final class DGPluginManager {
     }
 
     public func transformedViewModel(slot: String, input: DGPluginJSON, update: @escaping () -> Void) -> DGPluginJSON {
-        guard (try? DGPluginViewTransform.validateInput(slot: slot, input: input)) != nil else { return input }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        guard let encoded = try? encoder.encode(input) else { return input }
+        guard let encoded = try? DGPluginViewTransform.validatedData(slot: slot, input: input, encoder: encoder) else { return input }
         let key = slot + ":" + DGPluginInstaller.digest(encoded)
         snapshotLock.lock(); let cached = viewModelCache[key]; snapshotLock.unlock()
         if let cached { return cached }

@@ -3,8 +3,13 @@ import DGPluginModel
 
 public enum DGPluginViewTransform {
     public static func validateInput(slot: String, input: DGPluginJSON) throws {
+        _ = try validatedData(slot: slot, input: input, encoder: JSONEncoder())
+    }
+
+    static func validatedData(slot: String, input: DGPluginJSON, encoder: JSONEncoder) throws -> Data {
         try input.validateLimits(maximumDepth: 8, maximumNodes: 4096)
-        guard try JSONEncoder().encode(input).count <= 32768, let object = input.objectValue else { throw invalid() }
+        let data = try encoder.encode(input)
+        guard data.count <= 32768, let object = input.objectValue else { throw invalid() }
         if slot == "profile" {
             guard Set(object.keys) == ["panes"], case let .array(panes)? = object["panes"], panes.count <= 32 else { throw invalid() }
             var ids = Set<String>()
@@ -23,6 +28,7 @@ public enum DGPluginViewTransform {
                 }
             }
         } else { throw DGPluginError(code: "feature_unavailable", message: "unknown local view-model slot") }
+        return data
     }
 
     public static func apply(slot: String, input: DGPluginJSON, patch: DGPluginJSON) throws -> DGPluginJSON {
