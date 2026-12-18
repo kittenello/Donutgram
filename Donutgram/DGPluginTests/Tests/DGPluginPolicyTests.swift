@@ -23,6 +23,12 @@ final class DGPluginPolicyTests: XCTestCase {
         XCTAssertThrowsError(try DGPluginPolicy.validateSettings(values, manifest: plugin))
     }
 
+    func testSelectedFileMustFitAfterEscaping() throws {
+        let plain = String(repeating: "a", count: 49152)
+        XCTAssertEqual(try DGPluginPolicy.selectedFileReply(plain).objectValue?["text"], .string(plain))
+        XCTAssertThrowsError(try DGPluginPolicy.selectedFileReply(String(repeating: "\n", count: 40000)))
+    }
+
     func testForbiddenEffectsHaveNoMethodRule() {
         for method in ["account.logout", "account.delete", "sessions.terminate", "auth.getKey", "keychain.read", "payments.transfer", "stars.spend", "gifts.transfer", "rawRequest", "runNative", "objc.invoke", "postbox.get", "permissions.grant", "plugins.install"] {
             XCTAssertNil(DGPluginPolicy.methods[method], method)

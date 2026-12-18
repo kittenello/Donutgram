@@ -80,6 +80,14 @@ public enum DGPluginPolicy {
         return try encoder.encode(envelope)
     }
 
+    public static func selectedFileReply(_ text: String) throws -> DGPluginJSON {
+        let value: DGPluginJSON = .object(["text": .string(text), "encoding": .string("utf8")])
+        guard try replyFits(value) else {
+            throw DGPluginError(code: "quota_exceeded", message: "selected text exceeds the encoded file limit")
+        }
+        return value
+    }
+
     static func replyFits(_ value: DGPluginJSON) throws -> Bool {
         return try encodeReply(.object(["result": value])).count <= brokerReplyLimit
     }

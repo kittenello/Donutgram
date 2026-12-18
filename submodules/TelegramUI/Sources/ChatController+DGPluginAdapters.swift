@@ -100,6 +100,7 @@ private final class DGPluginTextPicker: NSObject, UIDocumentPickerDelegate {
                 defer { try? handle.close() }
                 let data = try handle.read(upToCount: 49153) ?? Data()
                 guard data.count <= 49152, let text = String(data: data, encoding: .utf8) else { throw DGPluginError(code: "invalid_argument", message: "selected file must be bounded utf8 text") }
+                _ = try DGPluginPolicy.selectedFileReply(text)
                 result = .success((String(url.lastPathComponent.prefix(128)), text))
             } catch let error as DGPluginError { result = .failure(error) }
             catch { result = .failure(DGPluginError(code: "invalid_argument", message: "unable to read selected text file")) }
@@ -248,7 +249,7 @@ extension ChatControllerImpl {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak delegate] in delegate?.finish(.failure(DGPluginError(code: "timeout", message: "file selection timed out"))) }
             case "files.read":
                 guard Set(arguments.keys) == ["handle"], let handle = arguments["handle"]?.stringValue, let file = dgAdditionalPluginState.files[handle], file.scope == scope, file.expires >= ProcessInfo.processInfo.systemUptime else { throw DGPluginError(code: "stale_handle", message: "selected file handle expired") }
-                completion(.success(.object(["text": .string(file.text), "encoding": .string("utf8")])))
+                completion(.success(try DGPluginPolicy.selectedFileReply(file.text)))
             case "messages.prepare", "messages.compose", "messages.sendInteractive":
                 try dgPluginMessageAction(installationId: installationId, scope: scope, method: method, arguments: arguments, pluginName: pluginName, validity: validity, completion: completion)
             case "messages.send", "messages.edit", "messages.delete":
