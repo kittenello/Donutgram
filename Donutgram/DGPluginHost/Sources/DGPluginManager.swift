@@ -174,6 +174,8 @@ private final class DGPluginCoordinator {
     var deferredSaveError: String?
     private var savePending = false
     private var saveScheduled = false
+    private var retryToken: UUID?
+    private var retryIndex = 0
     #if DG_PLUGIN_TESTS
     var testIOFailure: String?
     #endif
@@ -237,6 +239,8 @@ private final class DGPluginCoordinator {
     /// foreground saves what is pending.
     func scheduleSave() {
         savePending = true
+        retryToken = nil
+        retryIndex = 0
         guard !saveScheduled else { return }
         saveScheduled = true
         queue.asyncAfter(deadline: .now() + 0.5) {
@@ -254,6 +258,17 @@ private final class DGPluginCoordinator {
         } catch {
             deferredSaveError = "unable to save plugin data; its latest changes may be lost after a restart"
             publishAll()
+            let delays: [TimeInterval] = [1, 2, 4]
+            guard !saveScheduled, retryToken == nil, retryIndex < delays.count else { return }
+            let token = UUID()
+            retryToken = token
+            let delay = delays[retryIndex]
+            retryIndex += 1
+            queue.asyncAfter(deadline: .now() + delay) {
+                guard self.retryToken == token else { return }
+                self.retryToken = nil
+                self.saveIfPending()
+            }
         }
     }
 
@@ -264,6 +279,8 @@ private final class DGPluginCoordinator {
         guard data.count <= 32 * 1024 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "plugin state exceeds its limit") }
         try data.write(to: root.appendingPathComponent("state.json"), options: .atomic)
         savePending = false
+        retryToken = nil
+        retryIndex = 0
         stateBytes = data.count
         deferredSaveError = nil
     }

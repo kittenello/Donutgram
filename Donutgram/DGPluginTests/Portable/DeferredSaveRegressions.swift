@@ -23,7 +23,7 @@ private func installFixture(_ manager: DGPluginManager, _ package: DGVerifiedPlu
 }
 
 func runDeferredSaveRegressions() throws {
-    for mode in ["background", "next-write"] {
+    for mode in ["background", "next-write", "automatic"] {
         let accountKey = "deferred-save-regression-" + mode
         let manager = DGPluginManager.shared(accountKey: accountKey)
         manager.setAccountActive(true)
@@ -43,7 +43,12 @@ func runDeferredSaveRegressions() throws {
         try FileManager.default.removeItem(at: state)
         try FileManager.default.moveItem(at: backup, to: state)
         if mode == "background" { manager.setForegroundActive(false) }
-        else {
+        else if mode == "automatic" {
+            let deadline = ProcessInfo.processInfo.systemUptime + 4
+            while manager.persistenceError != nil && ProcessInfo.processInfo.systemUptime < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        } else {
             try hostResult { manager.runCommand(installationId: id, commandId: "write", completion: $0) }
             Thread.sleep(forTimeInterval: 0.7)
         }
@@ -53,10 +58,10 @@ func runDeferredSaveRegressions() throws {
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: state)) as! [String: Any]
         let records = saved["installations"] as! [[String: Any]]
         let account = (records.first(where: { $0["id"] as? String == id })!["accounts"] as! [String: [String: Any]])[accountKey]!
-        XCTAssertEqual((account["storage"] as? [String: String])?["retry"], mode == "background" ? "durable1" : "durable2")
+        XCTAssertEqual((account["storage"] as? [String: String])?["retry"], mode == "next-write" ? "durable2" : "durable1")
         XCTAssertNil(manager.persistenceError)
         manager.setForegroundActive(true)
         try hostResult { manager.remove(id: id, completion: $0) }
     }
-    print("deferred save retries real atomic write failure on background flush and next plugin write: passed")
+    print("deferred save retries real atomic write failure automatically, on background flush and next plugin write: passed")
 }
