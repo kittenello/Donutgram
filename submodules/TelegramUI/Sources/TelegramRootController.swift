@@ -1,5 +1,6 @@
 import Foundation
 import DGSimpleSettings
+import DGSettingsUI
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -96,15 +97,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private var applicationInFocusDisposable: Disposable?
     private var storyUploadEventsDisposable: Disposable?
     
-    // Telegram's own «Show Calls Tab» and News tab, and «Вкладка Контакты» / «Вкладка Звонки» as the tabs were last
-    // built: the tabs follow these settings at once, without a restart.
-    private var showCallsTab: Bool = true
-    private var showNewsTab: Bool = false
-    private var appliedHideNewsTab: Bool?
-    private var appliedShowContactsTab: Bool?
-    private var appliedShowCallsTab: Bool?
-    // «Скрыть панель вкладок» as the tab bar was last laid out for it.
-    private var appliedHideTabBar: Bool?
+    private var showCallsTab = true
+    private var showNewsTab = false
+    private var appliedTabs: DGTabBarLayout?
+    private var profileController: ViewController?
+    private var profileAvatarDisposable: Disposable?
     private var donutgramTabsObserver: NSObjectProtocol?
 
     override public var minimizedContainer: MinimizedContainer? {
@@ -130,6 +127,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                 
                 let previousTheme = strongSelf.presentationData.theme
                 strongSelf.presentationData = presentationData
+                strongSelf.profileController?.tabBarItem.title = dgLocalized("Профиль", languageCode: presentationData.strings.primaryComponent.languageCode)
                 if previousTheme !== presentationData.theme {
                     (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
                     strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
@@ -160,6 +158,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     deinit {
+        self.profileAvatarDisposable?.dispose()
         self.permissionsDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
@@ -218,6 +217,25 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
+    private func appendProfileTab(to controllers: inout [ViewController]) {
+        guard DGSimpleSettings.shared.showProfileTab else {
+            self.profileAvatarDisposable?.dispose()
+            self.profileAvatarDisposable = nil
+            self.profileController = nil
+            return
+        }
+        if let profileController = self.profileController {
+            controllers.append(profileController)
+            return
+        }
+        let profile = PeerInfoScreenImpl(context: self.context, updatedPresentationData: nil, peerId: self.context.account.peerId, avatarInitiallyExpanded: false, isOpenedFromChat: false, reactionSourceMessageId: nil, callMessages: [], isMyProfile: true)
+        profile.parentController = self
+        profile.tabBarItem.title = dgLocalized("Профиль", languageCode: self.presentationData.strings.primaryComponent.languageCode)
+        self.profileAvatarDisposable = dgBindProfileTab(profile.tabBarItem, context: self.context)
+        self.profileController = profile
+        controllers.append(profile)
+    }
+
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
@@ -250,7 +268,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab && !DGSimpleSettings.shared.hideNewsTab {
+        if showNewsTab && DGSimpleSettings.shared.showNewsTab {
             controllers.append(newsController)
         }
         controllers.append(chatListController)
@@ -273,33 +291,21 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
+        self.appendProfileTab(to: &controllers)
         controllers.append(accountSettingsController)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
-        // «Скрыть панель вкладок» hides the bar on the chat list only: the chat list has a settings button
-        // in its place, and the other tabs keep the bar to get back to the chats.
-        tabBarController.hidesTabBarForController = { controller in
-            return controller is ChatListController && DGSimpleSettings.shared.hideTabBar
-        }
-        self.appliedHideTabBar = DGSimpleSettings.shared.hideTabBar
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
-        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
-        self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
-        self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
+        self.appliedTabs = DGSimpleSettings.shared.tabBarLayout
         if self.donutgramTabsObserver == nil {
             self.donutgramTabsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 guard let self, self.rootTabController != nil else {
                     return
                 }
-                let settings = DGSimpleSettings.shared
-                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab || settings.hideNewsTab != self.appliedHideNewsTab {
+                if DGSimpleSettings.shared.tabBarLayout != self.appliedTabs {
                     self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
-                }
-                if settings.hideTabBar != self.appliedHideTabBar {
-                    self.appliedHideTabBar = settings.hideTabBar
-                    self.rootTabController?.updateLayout(transition: .immediate)
                 }
             }
         }
@@ -319,9 +325,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
-        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
-        self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
-        self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
+        self.appliedTabs = DGSimpleSettings.shared.tabBarLayout
         var controllers: [ViewController] = []
         if DGSimpleSettings.shared.showContactsTab {
             controllers.append(self.contactsController!)
@@ -329,10 +333,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(self.callListController!)
         }
-        if showNewsTab, !DGSimpleSettings.shared.hideNewsTab, let newsController = self.newsController {
+        if showNewsTab, DGSimpleSettings.shared.showNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
+        self.appendProfileTab(to: &controllers)
         controllers.append(self.accountSettingsController!)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.

@@ -228,11 +228,11 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(18, 1, "hideEmptyReplyDrafts", "Скрывать черновик пустого ответа", s.hideEmptyReplyDrafts, true),
             .header(20, 2, "ВКЛАДКИ"),
             .tabBarPreview(21, 2, s.tabBarLayout),
-            .toggle(22, 2, "hideTabBar", "Скрыть панель вкладок", s.hideTabBar, true),
             .toggle(23, 2, "contacts", "Вкладка «Контакты»", s.showContactsTab, true),
             .toggle(24, 2, "calls", "Вкладка «Звонки»", s.showCallsTab, true),
-            .toggle(25, 2, "hideNewsTab", "Скрыть ленту новостей", s.hideNewsTab, true),
-            .toggle(26, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
+            .toggle(25, 2, "showNewsTab", "Вкладка «Лента»", s.showNewsTab, true),
+            .toggle(26, 2, "showProfileTab", "Вкладка «Профиль»", s.showProfileTab, true),
+            .toggle(27, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
         ]
         return result
     }, restartRequiredKeys: ["hideStories"], toggle: { key, value in
@@ -250,8 +250,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         case "disableStoryCameraSwipe": s.disableStoryCameraSwipe = value
         case "onlineIndicator": s.showOnlineIndicator = value
         case "avatarGlow": s.avatarGlow = value
-        case "hideTabBar": s.hideTabBar = value
-        case "hideNewsTab": s.hideNewsTab = value
+        case "showProfileTab": s.showProfileTab = value
+        case "showNewsTab": s.showNewsTab = value
         case "contacts": s.showContactsTab = value
         case "calls": s.showCallsTab = value
         case "wideTabBar": s.wideTabBar = value
@@ -1082,7 +1082,7 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.saving, key)
     case "gifUnlock", "bypassForward", "protectedScreenshots", "saveProtectedStories":
         return (.bypass, key)
-    case "chatListPreview", "titleMode", "centerTitle", "hideEmojiStatus", "hideStatus", "hideSearch", "foldersAtBottom", "hideArchive", "hideStories", "disableStoryCameraSwipe", "tabBarPreview", "hideTabBar", "contacts", "calls", "wideTabBar", "snow", "onlineIndicator":
+    case "chatListPreview", "titleMode", "centerTitle", "hideEmojiStatus", "hideStatus", "hideSearch", "foldersAtBottom", "hideArchive", "hideStories", "disableStoryCameraSwipe", "tabBarPreview", "showNewsTab", "showProfileTab", "contacts", "calls", "wideTabBar", "snow", "onlineIndicator":
         return (.mainScreen, key)
     case "openArchiveOnPull":
         // Links to rows that are gone lead to the switches that replaced them.

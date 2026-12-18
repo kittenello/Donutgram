@@ -31,6 +31,7 @@ swift_library(
         "//submodules/AccountContext:AccountContext",
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+        "//submodules/AvatarNode:AvatarNode",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/SettingsUI:SettingsUI",
         "//submodules/UndoUI:UndoUI",
