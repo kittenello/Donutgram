@@ -72,6 +72,18 @@ public enum DGPluginPolicy {
         }
     }
 
+    static let brokerReplyLimit = 64 * 1024
+
+    static func encodeReply(_ envelope: DGPluginJSON) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return try encoder.encode(envelope)
+    }
+
+    static func replyFits(_ value: DGPluginJSON) throws -> Bool {
+        return try encodeReply(.object(["result": value])).count <= brokerReplyLimit
+    }
+
     public static func validateSettings(_ values: [String: DGPluginJSON], manifest: DGPluginManifest) throws {
         guard case let .object(schema)? = manifest.settingsSchema, case let .object(properties)? = schema["properties"] else {
             guard values.isEmpty else { throw DGPluginError(code: "invalid_argument", message: "plugin has no settings schema") }
@@ -97,7 +109,7 @@ public enum DGPluginPolicy {
             if case let .array(choices)? = specification["enum"] { valid = valid && choices.contains(value) }
             guard valid else { throw DGPluginError(code: "invalid_argument", message: "setting does not match its schema") }
         }
-        guard try JSONEncoder().encode(values).count <= 65536 else {
+        guard try replyFits(.object(values)) else {
             throw DGPluginError(code: "quota_exceeded", message: "settings exceed their quota")
         }
     }

@@ -1615,7 +1615,7 @@ public final class DGPluginManager {
                     throw DGPluginError(code: "quota_exceeded", message: "storage item exceeds its quota")
                 }
                 try value.validateLimits()
-                guard try Self.encodeReply(.object(["result": value])).count <= Self.brokerReplyLimit else {
+                guard try DGPluginPolicy.replyFits(value) else {
                     throw DGPluginError(code: "quota_exceeded", message: "storage item is too large to read back")
                 }
                 bytes += try Self.storageEntryBytes(key: key, value: value)
@@ -1705,21 +1705,13 @@ public final class DGPluginManager {
         return try JSONEncoder().encode(key).count + 2 + JSONEncoder().encode(value).count
     }
 
-    private static let brokerReplyLimit = 64 * 1024
-
-    private static func encodeReply(_ envelope: DGPluginJSON) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        return try encoder.encode(envelope)
-    }
-
     private func respond(_ result: Result<DGPluginJSON, DGPluginError>, _ reply: @escaping (String) -> Void) {
         let envelope: DGPluginJSON
         switch result {
         case let .success(value): envelope = .object(["result": value])
         case let .failure(error): envelope = .object(["error": .object(["code": .string(error.code), "message": .string(error.message)])])
         }
-        guard let data = try? Self.encodeReply(envelope), data.count <= Self.brokerReplyLimit, let value = String(data: data, encoding: .utf8) else { reply("{\"error\":{\"code\":\"quota_exceeded\",\"message\":\"reply exceeds quota\"}}"); return }
+        guard let data = try? DGPluginPolicy.encodeReply(envelope), data.count <= DGPluginPolicy.brokerReplyLimit, let value = String(data: data, encoding: .utf8) else { reply("{\"error\":{\"code\":\"quota_exceeded\",\"message\":\"reply exceeds quota\"}}"); return }
         reply(value)
     }
 

@@ -8,6 +8,21 @@ final class DGPluginPolicyTests: XCTestCase {
         return DGPluginManifest(id: "dev.example.policy", name: "policy", version: "1.0.0", description: "policy test", permissions: permissions, settingsSchema: settings, profile: profile)
     }
 
+    func testSettingsMustFitInsideTheReadReply() throws {
+        let field: DGPluginJSON = .object(["type": .string("string"), "title": .string("text")])
+        var fields: [String: DGPluginJSON] = [:]
+        var values: [String: DGPluginJSON] = [:]
+        for key in "abcdefghijklmnop" {
+            fields[String(key)] = field
+            values[String(key)] = .string(String(repeating: "a", count: 4096))
+        }
+        let plugin = manifest(settings: .object(["type": .string("object"), "properties": .object(fields)]))
+        values["p"] = .string(String(repeating: "a", count: 3972))
+        XCTAssertNoThrow(try DGPluginPolicy.validateSettings(values, manifest: plugin))
+        values["p"] = .string(String(repeating: "a", count: 3973))
+        XCTAssertThrowsError(try DGPluginPolicy.validateSettings(values, manifest: plugin))
+    }
+
     func testForbiddenEffectsHaveNoMethodRule() {
         for method in ["account.logout", "account.delete", "sessions.terminate", "auth.getKey", "keychain.read", "payments.transfer", "stars.spend", "gifts.transfer", "rawRequest", "runNative", "objc.invoke", "postbox.get", "permissions.grant", "plugins.install"] {
             XCTAssertNil(DGPluginPolicy.methods[method], method)
