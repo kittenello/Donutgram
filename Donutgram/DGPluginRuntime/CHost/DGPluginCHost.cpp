@@ -444,6 +444,10 @@ extern "C" int dgjs_reply(DGJSHost *h, int64_t id, const char *json) {
     return 0;
 }
 
+extern "C" void dgjs_collect_garbage(DGJSHost *h) {
+    if (!h->stopped.load() && !h->busy) JS_RunGC(h->runtime);
+}
+
 extern "C" void dgjs_stop(DGJSHost *h) { h->stopped.store(true); }
 extern "C" void dgjs_destroy(DGJSHost *h) {
     if (!h) return;

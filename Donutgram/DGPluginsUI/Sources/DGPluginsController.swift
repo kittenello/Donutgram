@@ -848,11 +848,17 @@ private func dgPluginResolveImages(_ state: DGPluginRenderedState) throws -> [St
     return images
 }
 
+private let dgPluginMemoryObserver = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
+    dgPluginDocumentIconCache.removeAllObjects()
+    DGPluginManager.handleMemoryWarning()
+}
+
 private var dgPluginAccountBindings: [String: Disposable] = [:]
 
 public func dgBindPluginAccount(context: AccountContext) {
     precondition(Thread.isMainThread)
     let key = String(context.account.id.int64)
+    _ = dgPluginMemoryObserver
     guard dgPluginAccountBindings[key] == nil else { return }
     let manager = DGPluginManager.shared(accountKey: key)
     let accountId = context.account.id

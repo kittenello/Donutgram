@@ -151,6 +151,13 @@ public final class DGPluginRuntime {
         }
     }
 
+    public func collectGarbage() {
+        self.thread.async { [weak self] in
+            guard let self, self.started, !self.processing, let host = self.availableHost() else { return }
+            dgjs_collect_garbage(host)
+        }
+    }
+
     public func stop() {
         self.lock.lock()
         self.halted = true

@@ -96,6 +96,16 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.grants, [second])
     }
 
+    func testMemoryWarningPreservesRunningCommands() throws {
+        let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
+        let plugin = try self.package(permissions: [permission], body: "let value=0;await api.commands.register({id:'step',title:'step',placement:'settings',run:n=>{if(++value!==n) throw Error('lost state')}})")
+        let id = try self.install(plugin, permissions: [permission])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        try self.result { self.manager.runCommand(installationId: id, commandId: "step", input: .number(1), completion: $0) }.get()
+        DGPluginManager.handleMemoryWarning()
+        try self.result { self.manager.runCommand(installationId: id, commandId: "step", input: .number(2), completion: $0) }.get()
+    }
+
     func testStartupPublishesCommandsTogether() throws {
         let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
         let plugin = try self.package(permissions: [permission], body: "for(let i=0;i<16;i++)await api.commands.register({id:'c'+i,title:'c',placement:'settings',run:()=>{}})")

@@ -486,6 +486,19 @@ public final class DGPluginManager {
         self.accountKey = accountKey
     }
 
+    public static func handleMemoryWarning() {
+        DGPluginCoordinator.shared.queue.async {
+            for manager in allManagers() {
+                manager.snapshotLock.lock()
+                manager.viewModelCache.removeAll()
+                manager.snapshotLock.unlock()
+                for execution in manager.executions.values {
+                    execution.runtime?.collectGarbage()
+                }
+            }
+        }
+    }
+
     public static func activateAccount(key: String?) {
         let coordinator = DGPluginCoordinator.shared
         let manager = key.map { shared(accountKey: $0) }
