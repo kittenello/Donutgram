@@ -1658,11 +1658,13 @@ public final class DGPluginManager {
             guard grants.contains(where: { $0.capability == "ui.contribute" && ($0.scope == placement || $0.scope == "supportedSlots") }) else { throw DGPluginError(code: "scope_denied", message: "command placement was not granted") }
             execution.commands.removeAll { $0.id == id }
             execution.commands.append(DGPluginCommandDescriptor(installationId: record.id, id: id, title: title, placement: placement))
-            coordinator.publishAll()
+            if execution.state == .running { publish() }
             return .string(id)
         case "ui.command.unregister":
             guard let id = arguments["id"]?.dgString else { throw DGPluginError(code: "invalid_argument", message: "expected command id") }
-            execution.commands.removeAll { $0.id == id }; coordinator.publishAll(); return .null
+            execution.commands.removeAll { $0.id == id }
+            if execution.state == .running { publish() }
+            return .null
         case "ui.transform.register", "messages.interceptor.register":
             let outgoing = method == "messages.interceptor.register"
             let allowedSlots = outgoing ? ["outgoing"] : ["profile", "chatList", "displayLinks"]
@@ -1672,11 +1674,19 @@ public final class DGPluginManager {
             let priority = arguments["priority"]?.dgNumber ?? 0
             guard priority.isFinite, priority.rounded() == priority, abs(priority) <= 100, arguments["priority"] == nil || arguments["priority"]?.dgNumber != nil else { throw DGPluginError(code: "invalid_argument", message: "invalid transform priority") }
             execution.transforms[id] = DGPluginRegisteredTransform(id: id, slot: slot, priority: Int(priority))
-            invalidateViewModels(); coordinator.publishAll(); return .string(id)
+            if execution.state == .running {
+                invalidateViewModels()
+                publish()
+            }
+            return .string(id)
         case "ui.transform.unregister", "messages.interceptor.unregister":
             guard Set(arguments.keys) == ["id"], let id = arguments["id"]?.dgString else { throw DGPluginError(code: "invalid_argument", message: "expected transform id") }
             execution.transforms.removeValue(forKey: id)
-            invalidateViewModels(); coordinator.publishAll(); return .null
+            if execution.state == .running {
+                invalidateViewModels()
+                publish()
+            }
+            return .null
         case "ui.transform.result", "messages.interceptor.result":
             guard Set(arguments.keys) == ["requestId", "value"], let id = arguments["requestId"]?.dgString, let pending = execution.pendingTransforms[id], pending.result == nil, execution.transforms[pending.registrationId] != nil, ((method == "messages.interceptor.result" && pending.slot == "outgoing" && account.grants.contains(where: { $0.capability == "messages.intercept" && $0.scope == "activeComposer" })) || (method == "ui.transform.result" && pending.slot != "outgoing" && account.grants.contains(where: { $0.capability == "ui.transform" && $0.scope == pending.slot }))), let patch = arguments["value"] else { throw DGPluginError(code: "stale_handle", message: "transform request is no longer current") }
             pending.result = try pending.slot == "outgoing" ? DGPluginOutgoingMessage.apply(input: pending.input, patch: patch) : DGPluginViewTransform.apply(slot: pending.slot, input: pending.input, patch: patch)

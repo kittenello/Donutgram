@@ -96,6 +96,18 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.grants, [second])
     }
 
+    func testStartupPublishesCommandsTogether() throws {
+        let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
+        let plugin = try self.package(permissions: [permission], body: "for(let i=0;i<16;i++)await api.commands.register({id:'c'+i,title:'c',placement:'settings',run:()=>{}})")
+        let id = try self.install(plugin, permissions: [permission])
+        var notifications = 0
+        let token = self.manager.observe { notifications += 1 }
+        defer { self.manager.removeObserver(token) }
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        XCTAssertEqual(self.manager.commands.filter { $0.installationId == id }.count, 16)
+        XCTAssertTrue(notifications <= 3)
+    }
+
     func testStoppingActivationAlwaysCompletesItsEnableRequest() throws {
         let package = try self.package(body: "while(true){}")
         let id = try self.install(package)
