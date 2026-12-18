@@ -15,7 +15,10 @@ private final class DGPluginRequestContext: @unchecked Sendable {
     let request: (String, @escaping (String) -> Void) -> Void
     var reply: ((Int64, String) -> Void)?
 
-    init(request: @escaping (String, @escaping (String) -> Void) -> Void) {
+    let log: (String) -> Void
+
+    init(log: @escaping (String) -> Void, request: @escaping (String, @escaping (String) -> Void) -> Void) {
+        self.log = log
         self.request = request
     }
 
@@ -68,11 +71,11 @@ public final class DGPluginRuntime {
     private let entry: String
     private let environmentJSON: String
 
-    public init(files: [String: Data], entry: String, environmentJSON: String, request: @escaping (String, @escaping (String) -> Void) -> Void) throws {
+    public init(files: [String: Data], entry: String, environmentJSON: String, log: @escaping (String) -> Void = { _ in }, request: @escaping (String, @escaping (String) -> Void) -> Void) throws {
         guard files.count <= 128, files[entry] != nil, !entry.utf8.contains(0), environmentJSON.utf8.count <= 65536,
               !environmentJSON.utf8.contains(0), let environment = environmentJSON.data(using: .utf8),
               (try? JSONSerialization.jsonObject(with: environment)) != nil else { throw DGPluginRuntimeError("invalid_package") }
-        self.context = DGPluginRequestContext(request: request)
+        self.context = DGPluginRequestContext(log: log, request: request)
         self.entry = entry
         self.environmentJSON = environmentJSON
         // Created only after validation: from here on a throw runs `deinit`, which ends the thread.
@@ -87,6 +90,12 @@ public final class DGPluginRuntime {
         guard let created else { throw DGPluginRuntimeError("runtime_unavailable") }
         self.host = DGPluginEngineHandle(created)
         let valid = self.thread.sync { () -> Bool in
+            dgjs_set_logger(created, { opaque, text, count in
+                guard let opaque, let text else { return }
+                let bytes = UnsafeRawBufferPointer(start: text, count: count)
+                let line = String(decoding: bytes, as: UTF8.self)
+                Unmanaged<DGPluginRequestContext>.fromOpaque(opaque).takeUnretainedValue().log(line)
+            })
             for (path, data) in files {
                 if path.utf8.contains(0) { return false }
                 let result = data.withUnsafeBytes { bytes in

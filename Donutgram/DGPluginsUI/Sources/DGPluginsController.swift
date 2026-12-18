@@ -94,6 +94,7 @@ private enum DGPluginPageMode {
     case permissions(String)
     case settings(String)
     case advanced(String)
+    case logs(String)
     case rendered(DGPluginRenderedState)
 }
 
@@ -112,6 +113,7 @@ private final class DGPluginPage {
     var query = ""
     var busy = false
     var observer: UUID?
+    var logObserver: UUID?
     private var sequence = 0
     var renderedImages: [String: UIImage] = [:]
     var renderedAccent: UIColor?
@@ -137,6 +139,9 @@ private final class DGPluginPage {
         self.mode = mode
         if case .settings = mode { self.settingsLoading = true }
         self.observer = self.manager.observe { [weak self] in self?.refresh() }
+        if case let .logs(id) = mode {
+            self.logObserver = self.manager.observeLogs(id: id) { [weak self] in self?.refresh() }
+        }
     }
 
     deinit {
@@ -152,6 +157,7 @@ private final class DGPluginPage {
         if case let .settings(id) = self.mode { self.manager.closeSettings(id: id, owner: self.settingsOwner) }
         if case let .rendered(state) = self.mode { state.close() }
         if let observer = self.observer { self.manager.removeObserver(observer) }
+        if let logObserver = self.logObserver { self.manager.removeObserver(logObserver) }
     }
 
     var russian: Bool {
@@ -259,6 +265,7 @@ private final class DGPluginPage {
         case .list: return self.tr("Плагины", "Plugins")
         case .permissions: return self.tr("Возможности плагина", "Plugin capabilities")
         case .settings: return self.tr("Настройки плагина", "Plugin settings")
+        case .logs: return self.tr("Логи плагина", "Plugin logs")
         case .advanced: return self.tr("Дополнительно", "Advanced")
         case let .details(id): return self.installation(id)?.manifest.name ?? self.tr("Плагин удалён", "Plugin removed")
         case let .rendered(state): return state.title
@@ -316,10 +323,20 @@ private final class DGPluginPage {
             if let publisher = self.manager.publisherIdentity(id: id), publisher.hasPrefix("ed25519:") {
                 add(7, .action, "publisher:" + id, item.trust == "revoked" ? self.tr("Разблокировать издателя", "Unblock publisher") : self.tr("Заблокировать издателя", "Block publisher"))
             }
+            add(8, .disclosure, "logs:" + id, self.tr("Логи плагина", "Plugin logs"))
             let diagnostics = self.manager.diagnostics(id: id)
             if !diagnostics.isEmpty {
                 add(8, .header, "", self.tr("ЖУРНАЛ ОШИБОК", "ERROR HISTORY"))
                 for entry in diagnostics.prefix(20) { add(8, .text, "", String(dgPluginStoredReason(entry, russian: self.russian).prefix(512))) }
+            }
+        case let .logs(id):
+            guard let item = self.installation(id) else { break }
+            add(0, .header, "", item.manifest.name)
+            let lines = self.manager.logs(id: id)
+            if lines.isEmpty {
+                add(0, .text, "", self.tr("Плагин пока ничего не записал в консоль.", "The plugin hasn't written to the console yet."))
+            } else {
+                for line in lines.reversed() { add(0, .text, "", line) }
             }
         case let .permissions(id):
             guard let item = self.installation(id) else { break }
@@ -466,6 +483,7 @@ private final class DGPluginPage {
         if key.hasPrefix("details:") { self.push(.details(String(key.dropFirst(8)))); return }
         if key.hasPrefix("permissions:") { self.push(.permissions(String(key.dropFirst(12)))); return }
         if key.hasPrefix("settings:") { self.push(.settings(String(key.dropFirst(9)))); return }
+        if key.hasPrefix("logs:") { self.push(.logs(String(key.dropFirst(5)))); return }
         if key.hasPrefix("advanced:") { self.push(.advanced(String(key.dropFirst(9)))); return }
         if key.hasPrefix("share:") { self.share(String(key.dropFirst(6))); return }
         if key.hasPrefix("remove:") {

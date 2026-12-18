@@ -430,6 +430,10 @@ public final class DGPluginManager {
     private var snapshotViewRevision: UInt64 = 0
     private var snapshotIntercepts = false
     private var snapshotPublishers: [String: String] = [:]
+    private var consoleLines: [String: [String]] = [:]
+    private var consoleObservers: [UUID: (String, () -> Void)] = [:]
+    private var pendingConsoleUpdates = Set<String>()
+    private static let logTime = ISO8601DateFormatter()
     private var snapshotDiagnostics: [String: [String]] = [:]
     private var viewModelCache: [String: DGPluginJSON] = [:]
     private var viewModelRevision: UInt64 = 0
@@ -626,6 +630,37 @@ public final class DGPluginManager {
     // Snapshot reads for the main thread: waiting for the plugin queue could block on a state write or a
     // package verification.
     public func publisherIdentity(id: String) -> String? { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotPublishers[id] }
+
+    public func logs(id: String) -> [String] {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return consoleLines[id] ?? []
+    }
+
+    public func observeLogs(id: String, callback: @escaping () -> Void) -> UUID {
+        let token = UUID()
+        snapshotLock.lock()
+        consoleObservers[token] = (id, callback)
+        snapshotLock.unlock()
+        return token
+    }
+
+    private func appendLog(id: String, line: String) {
+        let entry = Self.logTime.string(from: Date()) + " " + line.components(separatedBy: .newlines).joined(separator: " ")
+        snapshotLock.lock()
+        consoleLines[id, default: []].append(entry)
+        if (consoleLines[id]?.count ?? 0) > 50 { consoleLines[id]?.removeFirst() }
+        let watched = consoleObservers.values.contains { $0.0 == id }
+        snapshotLock.unlock()
+        guard watched, pendingConsoleUpdates.insert(id).inserted else { return }
+        coordinator.queue.asyncAfter(deadline: .now() + 0.25) {
+            self.pendingConsoleUpdates.remove(id)
+            self.snapshotLock.lock()
+            let callbacks = self.consoleObservers.values.filter { $0.0 == id }.map { $0.1 }
+            self.snapshotLock.unlock()
+            DispatchQueue.main.async { callbacks.forEach { $0() } }
+        }
+    }
 
     public func diagnostics(id: String) -> [String] { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotDiagnostics[id] ?? [] }
 
@@ -881,7 +916,12 @@ public final class DGPluginManager {
         return id
     }
 
-    public func removeObserver(_ id: UUID) { snapshotLock.lock(); observers.removeValue(forKey: id); snapshotLock.unlock() }
+    public func removeObserver(_ id: UUID) {
+        snapshotLock.lock()
+        observers.removeValue(forKey: id)
+        consoleObservers.removeValue(forKey: id)
+        snapshotLock.unlock()
+    }
 
     private func account(_ record: DGPluginStoredRecord) -> DGPluginAccountRecord {
         return record.accounts[accountKey] ?? DGPluginAccountRecord(settings: DGPluginPolicy.settingsDefaults(record.manifest))
@@ -915,6 +955,13 @@ public final class DGPluginManager {
         let publishers = Dictionary(coordinator.state.installations.map { ($0.id, $0.publisherIdentity) }, uniquingKeysWith: { first, _ in first })
         let diagnostics = Dictionary(coordinator.state.installations.map { ($0.id, self.account($0).diagnostics ?? []) }, uniquingKeysWith: { first, _ in first })
         snapshotLock.lock()
+        if coordinator.activeAccountKey != accountKey {
+            consoleLines.removeAll()
+        } else {
+            for id in consoleLines.keys where publishers[id] == nil {
+                consoleLines.removeValue(forKey: id)
+            }
+        }
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision
         snapshotIntercepts = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
@@ -1229,7 +1276,12 @@ public final class DGPluginManager {
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "unable to save plugin state; changes may not survive restart")
                 }
-                if clearPrevious { try? self.coordinator.pruneVersions(self.coordinator.state.installations[index]) }
+                if clearPrevious {
+                    self.snapshotLock.lock()
+                    self.consoleLines.removeValue(forKey: id)
+                    self.snapshotLock.unlock()
+                    try? self.coordinator.pruneVersions(self.coordinator.state.installations[index])
+                }
                 if !stop { self.invalidateViewModels() }
                 self.coordinator.publishAll()
                 DispatchQueue.main.async { completion(.success(())) }
@@ -1341,7 +1393,13 @@ public final class DGPluginManager {
             runtimeEnvironment["lowPowerMode"] = .bool(coordinator.powerSaving)
             runtimeEnvironment["executionMode"] = .string(execution.settingsOnly ? "settings" : "normal")
             let environmentJSON = String(data: try JSONEncoder().encode(DGPluginJSON.object(runtimeEnvironment)), encoding: .utf8) ?? "{}"
-            let runtime = try DGPluginRuntime(files: package.files.filter { $0.key.hasSuffix(".js") }, entry: package.manifest.entry, environmentJSON: environmentJSON, request: { [weak self, weak execution] request, reply in
+            let runtime = try DGPluginRuntime(files: package.files.filter { $0.key.hasSuffix(".js") }, entry: package.manifest.entry, environmentJSON: environmentJSON, log: { [weak self, weak execution] line in
+                guard let self, let execution else { return }
+                self.coordinator.queue.async {
+                    guard self.executions[id] === execution else { return }
+                    self.appendLog(id: id, line: line)
+                }
+            }, request: { [weak self, weak execution] request, reply in
                 guard let self = self, let execution = execution else { reply("{\"error\":{\"code\":\"plugin_disabled\",\"message\":\"plugin stopped\"}}"); return }
                 self.coordinator.queue.async { self.handle(request, installationId: id, generation: execution.generation, reply: reply) }
             })

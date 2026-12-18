@@ -96,6 +96,19 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.grants, [second])
     }
 
+    func testConsoleIsBoundedAndIsolated() throws {
+        let plugin = try self.package(body: "console.log({toString(){throw Error('unexpected coercion')}});for(let i=0;i<60;i++)console.warn('line',i)")
+        let id = try self.install(plugin)
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let lines = self.manager.logs(id: id)
+        XCTAssertEqual(lines.count, 50)
+        XCTAssertTrue(lines.first?.hasSuffix("log [object]") == true)
+        XCTAssertTrue(lines.last?.hasSuffix("warn line 48") == true)
+        XCTAssertTrue(DGPluginManager.shared(accountKey: UUID().uuidString).logs(id: id).isEmpty)
+        try self.result { self.manager.resetData(id: id, completion: $0) }.get()
+        XCTAssertTrue(self.manager.logs(id: id).isEmpty)
+    }
+
     func testMemoryWarningPreservesRunningCommands() throws {
         let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
         let plugin = try self.package(permissions: [permission], body: "let value=0;await api.commands.register({id:'step',title:'step',placement:'settings',run:n=>{if(++value!==n) throw Error('lost state')}})")

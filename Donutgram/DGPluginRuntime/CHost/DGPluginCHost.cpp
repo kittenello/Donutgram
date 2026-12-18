@@ -25,6 +25,9 @@ struct DGJSHost {
     std::atomic<bool> stopped{false};
     std::chrono::steady_clock::time_point deadline;
     DGJSRequest request;
+    DGJSLog logger = nullptr;
+    unsigned logCount = 0;
+    std::chrono::steady_clock::time_point logWindow;
     void *opaque;
     std::map<std::string, std::string> files;
     size_t total = 0;
@@ -298,6 +301,52 @@ static JSValue call(DGJSHost *h, const char *name, int count, JSValue *args) {
     JS_FreeValue(h->context, fn);
     JS_FreeValue(h->context, global);
     return result;
+}
+
+static JSValue consoleWrite(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv, int level) {
+    auto *h = static_cast<DGJSHost *>(JS_GetContextOpaque(ctx));
+    if (!h->logger || h->stopped.load()) return JS_UNDEFINED;
+    auto now = std::chrono::steady_clock::now();
+    if (now - h->logWindow >= std::chrono::seconds(1)) {
+        h->logWindow = now;
+        h->logCount = 0;
+    }
+    if (h->logCount >= 50) return JS_UNDEFINED;
+    ++h->logCount;
+    static const char *levels[] = {"log", "info", "warn", "error", "debug"};
+    std::string line = levels[level];
+    for (int i = 0; i < argc && i < 16 && line.size() < 512; ++i) {
+        line += ' ';
+        auto value = argv[i];
+        if (JS_IsString(value) && JS_GetStringLength(value) > 2048) {
+            line += "[long string]";
+        } else if (JS_IsString(value) || JS_IsBool(value) || JS_IsNumber(value) || JS_IsNull(value) || JS_IsUndefined(value)) {
+            size_t length = 0;
+            const char *text = JS_ToCStringLen(ctx, &length, value);
+            if (!text) return JS_EXCEPTION;
+            size_t count = (std::min)(length, 512 - line.size());
+            while (count && count < length && (text[count] & 0xc0) == 0x80) --count;
+            line.append(text, count);
+            JS_FreeCString(ctx, text);
+        } else {
+            line += "[object]";
+        }
+    }
+    h->logger(h->opaque, line.data(), line.size());
+    return JS_UNDEFINED;
+}
+
+extern "C" void dgjs_set_logger(DGJSHost *h, DGJSLog logger) {
+    h->logger = logger;
+    auto *ctx = h->context;
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue console = JS_NewObject(ctx);
+    const char *levels[] = {"log", "info", "warn", "error", "debug"};
+    for (int i = 0; i < 5; ++i) {
+        JS_SetPropertyStr(ctx, console, levels[i], JS_NewCFunctionMagic(ctx, consoleWrite, levels[i], 0, JS_CFUNC_generic_magic, i));
+    }
+    JS_SetPropertyStr(ctx, global, "console", console);
+    JS_FreeValue(ctx, global);
 }
 
 extern "C" DGJSHost *dgjs_create(DGJSRequest request, void *opaque) {
