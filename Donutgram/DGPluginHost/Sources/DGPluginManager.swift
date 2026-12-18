@@ -1168,6 +1168,9 @@ public final class DGPluginManager {
                 try action(record, &account)
                 if stop { self.stop(id: id) }
                 self.coordinator.state.installations[index].accounts[self.accountKey] = account
+                if !stop && account.settings != self.account(record).settings {
+                    self.coordinator.state.installations[index].updateUnconfirmed = nil
+                }
                 if clearPrevious, var previous = record.previous {
                     previous.accounts.removeValue(forKey: self.accountKey)
                     self.coordinator.state.installations[index].previous = previous.accounts.isEmpty ? nil : previous
@@ -1683,6 +1686,12 @@ public final class DGPluginManager {
         } else { totalBytes += stateDelta }
         guard totalBytes <= 31 * 1024 * 1024 || totalBytes <= originalBytes else { throw DGPluginError(code: "quota_exceeded", message: "device plugin storage quota exceeded") }
         coordinator.state.installations[index].accounts[accountKey] = account
+        if execution.settingsOnly && record.updateUnconfirmed == true {
+            let previous = self.account(record)
+            if account.settings != previous.settings || account.storage != previous.storage {
+                coordinator.state.installations[index].updateUnconfirmed = nil
+            }
+        }
         coordinator.stateBytes = totalBytes
         if let bytes = updatedStorageBytes { execution.storageBytes = bytes }
         coordinator.scheduleSave()

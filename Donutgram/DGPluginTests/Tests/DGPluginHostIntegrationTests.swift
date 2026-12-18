@@ -1007,6 +1007,24 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testFailedActivationPreservesOtherAccountEditsUntilManualRollback() throws {
+        let pluginId = "dev.example.preserve-" + UUID().uuidString.lowercased()
+        let field: DGPluginJSON = .object(["type": .string("boolean"), "title": .string("flag"), "default": .bool(false)])
+        let schema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["flag": field])])
+        let first = try self.package(id: pluginId, schema: schema, signed: true, body: "")
+        let id = try self.install(first)
+        let next = try self.package(id: pluginId, version: "2.0.0", schema: schema, signed: true, body: "throw Error('failed')")
+        _ = try self.result { self.manager.install(next, completion: $0) }.get()
+        let other = DGPluginManager.shared(accountKey: UUID().uuidString)
+        try self.result { other.updateSetting(id: id, key: "flag", value: .bool(true), reviewedDigest: next.digest, completion: $0) }.get()
+        XCTAssertThrowsError(try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get())
+        XCTAssertEqual(other.installations.first { $0.id == id }?.settings["flag"], .bool(true))
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.digest, next.digest)
+        XCTAssertTrue(self.manager.canRollback(id: id))
+        try self.result { self.manager.rollback(id: id, completion: $0) }.get()
+        XCTAssertEqual(other.installations.first { $0.id == id }?.digest, first.digest)
+    }
+
     func testLaterActivationFailureKeepsUpdatedVersion() throws {
         let pluginId = "dev.example.confirmed-" + UUID().uuidString.lowercased()
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "persistent state")
