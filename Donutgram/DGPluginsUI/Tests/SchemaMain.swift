@@ -46,6 +46,15 @@ struct DGPluginPageSchemaTests {
             func render(_ value: String, callback: String = "change") throws -> DGPluginRenderedState {
                 return try state(page([node(type, fields: ["value": .string(value), "callbackId": .string(callback)])]))
             }
+            let fields = ["first", "second"].map { node(type, id: $0, fields: ["value": .string(""), "callbackId": .string($0)]) }
+            let before = try state(page(fields))
+            let first = before.inputToken(for: "first")
+            let second = before.inputToken(for: "second")
+            let after = try state(page([fields[1], fields[0]]))
+            after.inheritInputs(from: before, acknowledgedThrough: 0)
+            guard first != second, after.inputToken(for: "first") == first, after.inputToken(for: "second") == second else {
+                throw DGPluginError(code: "test_failure", message: "reordering inputs changed their identity")
+            }
             let original = try render("")
             let token = original.inputToken(for: "node")
             original.invoke(original.nodes[0], value: .string("a"))

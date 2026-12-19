@@ -26,7 +26,17 @@ private extension String {
 private struct DGPluginRow: ItemListNodeEntry {
     enum Kind: Int32 { case header, text, disclosure, toggle, input, multiline, markdown, card, slider, stepper, image, action, destructive, plugin }
     let index: Int32
-    var stableId: Int32 { return self.index * 16 + self.kind.rawValue }
+    enum RowId: Hashable {
+        case input(UUID)
+        case keyed(String, Kind)
+        case position(Int32, Kind)
+    }
+
+    var stableId: RowId {
+        if let inputToken { return .input(inputToken) }
+        if self.key.hasPrefix("render:") || self.key.hasPrefix("setting:") { return .keyed(self.key, self.kind) }
+        return .position(self.index, self.kind)
+    }
     let section: ItemListSectionId
     let kind: Kind
     let key: String
@@ -45,7 +55,7 @@ private struct DGPluginRow: ItemListNodeEntry {
     var toggleEnabled: Bool = true
     var inputToken: UUID?
 
-    static func < (lhs: DGPluginRow, rhs: DGPluginRow) -> Bool { return lhs.stableId < rhs.stableId }
+    static func < (lhs: DGPluginRow, rhs: DGPluginRow) -> Bool { return lhs.index < rhs.index }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let page = arguments as! DGPluginPage
