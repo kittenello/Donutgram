@@ -189,6 +189,18 @@ func runRestartChild(mode: String) throws {
         let records = persisted["installations"] as! [[String: Any]]
         XCTAssertEqual(records.first?["removing"] as? Bool, true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(id).path))
+    } else if mode == "retry" {
+        manager.setAccountActive(true)
+        let id = try String(contentsOf: marker, encoding: .utf8)
+        XCTAssertEqual(manager.installations.first?.state, .removing)
+        XCTAssertNil(manager.persistenceError)
+        let other = try portablePackage(id: "dev.example.other")
+        let otherId = try portableResult { manager.install(other, completion: $0) }.get()
+        try portableResult { manager.setEnabled(id: otherId, enabled: true, completion: $0) }.get()
+        XCTAssertTrue(manager.nativeScope(installationId: otherId) != nil)
+        try portableResult { manager.remove(id: id, completion: $0) }.get()
+        try portableResult { manager.remove(id: otherId, completion: $0) }.get()
+        XCTAssertTrue(manager.installations.isEmpty)
     } else if mode == "verify" {
         let id = try String(contentsOf: marker, encoding: .utf8)
         XCTAssertTrue(manager.installations.isEmpty)
@@ -206,13 +218,14 @@ func runDurableRemovalRestartTests() throws {
     let base = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let childRoot = base.appendingPathComponent("restart-child-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: childRoot, withIntermediateDirectories: true)
-    for mode in ["create", "verify", "rollback", "revoked"] {
+    for mode in ["create", "verify", "create", "retry", "rollback", "revoked"] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = [CommandLine.arguments[1]]
         var environment = ProcessInfo.processInfo.environment
         environment["DG_PLUGIN_TEST_ROOT"] = childRoot.path
         environment["DG_PLUGIN_RESTART_MODE"] = mode
+        if mode == "retry" { environment["DG_PLUGIN_TEST_IO_FAILURE"] = "cleanup" }
         process.environment = environment
         try process.run()
         DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if process.isRunning { process.terminate() } }

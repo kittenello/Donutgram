@@ -313,13 +313,13 @@ private final class DGPluginPage {
             }
             for (index, item) in matches.enumerated() {
                 let section = Int32(index + 2)
-                let status = self.manager.globallyEnabled && [.failed, .quarantined, .permissionRequired].contains(item.state) ? " · " + self.stateText(item) : ""
-                rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .plugin, key: "details:" + item.id, title: item.manifest.name, detail: (item.manifest.author?.name ?? self.tr("Автор не указан", "Author not specified")) + " · " + item.manifest.version + status, value: item.enabled, enabled: !self.busy, iconKey: item.id, summary: item.manifest.description, toggleEnabled: self.manager.globallyEnabled && item.trust != "revoked"))
+                let status = self.manager.globallyEnabled && [.failed, .quarantined, .permissionRequired, .removing].contains(item.state) ? " · " + self.stateText(item) : ""
+                rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .plugin, key: "details:" + item.id, title: item.manifest.name, detail: (item.manifest.author?.name ?? self.tr("Автор не указан", "Author not specified")) + " · " + item.manifest.version + status, value: item.enabled, enabled: !self.busy, iconKey: item.id, summary: item.manifest.description, toggleEnabled: self.manager.globallyEnabled && item.state != .removing && item.trust != "revoked"))
             }
         case let .details(id):
             guard let item = self.installation(id) ?? (self.pendingRemoval?.id == id ? self.pendingRemoval : nil) else { add(0, .text, "", self.tr("Этот плагин удалён.", "This plugin has been removed.")); break }
             self.appendCard(manifest: item.manifest, trust: item.trust, iconKey: id, add: add)
-            add(4, .toggle, "enabled:" + id, self.tr("Включён", "Enabled"), value: item.enabled, enabled: self.manager.globallyEnabled && item.trust != "revoked")
+            add(4, .toggle, "enabled:" + id, self.tr("Включён", "Enabled"), value: item.enabled, enabled: self.manager.globallyEnabled && item.state != .removing && item.trust != "revoked")
             if self.manager.globallyEnabled { add(4, .text, "", self.stateText(item).dgSentenceStart) }
             if let error = item.lastError { add(4, .text, "", dgPluginStoredReason(error, russian: self.russian)) }
             add(5, .disclosure, "settings:" + id, self.tr("Настройки плагина", "Plugin settings"))
@@ -466,7 +466,8 @@ private final class DGPluginPage {
         case .permissionRequired: return self.tr("нужны разрешения", "permissions required")
         case .incompatible: return self.tr("несовместим", "incompatible")
         case .updating: return self.tr("обновляется", "updating")
-        case .removing, .removed: return self.tr("удаляется", "removing")
+        case .removing: return self.tr("удаление не завершено, повторите удаление", "removal incomplete, retry deletion")
+        case .removed: return self.tr("удалён", "removed")
         default: return self.tr("выключен", "disabled")
         }
     }

@@ -183,7 +183,7 @@ private final class DGPluginCoordinator {
     private var retryToken: UUID?
     private var retryIndex = 0
     #if DG_PLUGIN_TESTS
-    var testIOFailure: String?
+    var testIOFailure: String? = ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_IO_FAILURE"]
     #endif
 
     private init() {
@@ -226,11 +226,15 @@ private final class DGPluginCoordinator {
                     }
                 }
                 var changed = false
-                for record in state.installations where record.removing {
-                    try cleanupFiles(record)
-                    changed = true
+                for index in state.installations.indices.reversed() where state.installations[index].removing {
+                    do {
+                        try cleanupFiles(state.installations[index])
+                        state.installations.remove(at: index)
+                        changed = true
+                    } catch {
+                        continue
+                    }
                 }
-                state.installations.removeAll(where: { $0.removing })
                 if recoverInterruptedRuns() { changed = true }
                 if changed { try persist(recovering: true) }
                 try? FileManager.default.removeItem(at: runningMarkersURL)
@@ -1045,7 +1049,7 @@ public final class DGPluginManager {
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
         snapshotRollbackIds = Set(coordinator.state.installations.filter { $0.previous != nil && !$0.removing }.map { $0.id })
-        snapshotPersistenceError = coordinator.persistenceError ?? coordinator.deferredSaveError
+        snapshotPersistenceError = coordinator.startupError?.message ?? coordinator.persistenceError ?? coordinator.deferredSaveError
         let callbacks = Array(observers.values)
         snapshotLock.unlock()
         DispatchQueue.main.async { for callback in callbacks { callback() } }
