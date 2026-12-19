@@ -84,6 +84,8 @@ func pluginListSearchAndPauseTransitions() {
     page.manager.installations = []
     let empty = page.rows()
     check(empty.map { $0.kind } == [.toggle, .header], "empty list must show only the global switch and installed header")
+    page.manager.blockedPublishers = ["ed25519:" + String(repeating: "1", count: 64)]
+    check(page.rows().contains { $0.key == "blocked" }, "publisher controls disappeared after last uninstall")
     print("plugin list thresholds, empty results, removal, pause/resume and switch-only diffs passed")
 }
 

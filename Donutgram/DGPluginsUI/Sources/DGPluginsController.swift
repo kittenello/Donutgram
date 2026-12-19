@@ -90,6 +90,7 @@ private struct DGPluginRow: ItemListNodeEntry {
 
 private enum DGPluginPageMode {
     case list
+    case blockedPublishers
     case details(String)
     case permissions(String)
     case settings(String)
@@ -263,6 +264,7 @@ private final class DGPluginPage {
     var title: String {
         switch self.mode {
         case .list: return self.tr("Плагины", "Plugins")
+        case .blockedPublishers: return self.tr("Заблокированные издатели", "Blocked publishers")
         case .permissions: return self.tr("Возможности плагина", "Plugin capabilities")
         case .settings: return self.tr("Настройки плагина", "Plugin settings")
         case .logs: return self.tr("Логи плагина", "Plugin logs")
@@ -282,6 +284,9 @@ private final class DGPluginPage {
             if self.manager.pausedByPowerSaving { add(0, .text, "", self.tr("Плагины приостановлены: включено энергосбережение. Они запустятся, когда оно выключится.", "Plugins are paused while power saving is on. They start again when it turns off.")) }
             if let error = self.manager.persistenceError { add(0, .text, "", dgPluginStoredReason(error, russian: self.russian)) }
             add(0, .toggle, "global", self.tr("Плагины", "Plugins"), value: self.manager.globallyEnabled, icon: "__plugins")
+            if !self.manager.blockedPublishers.isEmpty {
+                add(0, .disclosure, "blocked", self.tr("Заблокированные издатели", "Blocked publishers"))
+            }
             let installations = self.manager.installations
             if installations.count >= 5 {
                 add(1, .input, "search", self.tr("Поиск", "Search"), detail: self.query)
@@ -328,6 +333,13 @@ private final class DGPluginPage {
             if !diagnostics.isEmpty {
                 add(8, .header, "", self.tr("ЖУРНАЛ ОШИБОК", "ERROR HISTORY"))
                 for entry in diagnostics.prefix(20) { add(8, .text, "", String(dgPluginStoredReason(entry, russian: self.russian).prefix(512))) }
+            }
+        case .blockedPublishers:
+            let publishers = self.manager.blockedPublishers
+            if publishers.isEmpty { add(0, .text, "", self.tr("Нет заблокированных издателей.", "No blocked publishers.")) }
+            for (index, key) in publishers.enumerated() {
+                add(Int32(index), .text, "", key)
+                add(Int32(index), .action, "unblock:" + key, self.tr("Разблокировать издателя", "Unblock publisher"))
             }
         case let .logs(id):
             guard let item = self.installation(id) else { break }
@@ -478,6 +490,15 @@ private final class DGPluginPage {
                     self.refresh()
                 }
             } else { state.invoke(node, value: .null) }
+            return
+        }
+        if key == "blocked" { self.push(.blockedPublishers); return }
+        if key.hasPrefix("unblock:"), case .blockedPublishers = self.mode {
+            let identity = String(key.dropFirst(8))
+            guard self.manager.blockedPublishers.contains(identity) else { return }
+            self.confirm(title: self.tr("Разблокировать издателя?", "Unblock publisher?"), text: identity, destructive: false) { [weak self] in
+                self?.manager.setPublisherRevoked(identity, revoked: false) { [weak self] result in self?.complete(result) }
+            }
             return
         }
         if key.hasPrefix("details:") { self.push(.details(String(key.dropFirst(8)))); return }

@@ -434,6 +434,7 @@ public final class DGPluginManager {
     private var snapshotViewRevision: UInt64 = 0
     private var snapshotInterceptors: [UUID] = []
     private var snapshotPublishers: [String: String] = [:]
+    private var snapshotBlockedPublishers: [String] = []
     private var consoleLines: [String: [String]] = [:]
     private var consoleObservers: [UUID: (String, () -> Void)] = [:]
     private var pendingConsoleUpdates = Set<String>()
@@ -674,6 +675,12 @@ public final class DGPluginManager {
 
     // Snapshot reads for the main thread: waiting for the plugin queue could block on a state write or a
     // package verification.
+    public var blockedPublishers: [String] {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return snapshotBlockedPublishers
+    }
+
     public func publisherIdentity(id: String) -> String? { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotPublishers[id] }
 
     public func logs(id: String) -> [String] {
@@ -1027,6 +1034,7 @@ public final class DGPluginManager {
             }
         }
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision
+        snapshotBlockedPublishers = coordinator.state.revokedPublishers ?? []
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
         snapshotRollbackIds = Set(coordinator.state.installations.filter { $0.previous != nil && !$0.removing }.map { $0.id })
@@ -1044,6 +1052,9 @@ public final class DGPluginManager {
     public func updateError(_ package: DGVerifiedPluginPackage) -> DGPluginError? {
         snapshotLock.lock()
         defer { snapshotLock.unlock() }
+        if snapshotBlockedPublishers.contains(package.publisherIdentity) {
+            return DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device")
+        }
         guard let existing = snapshotInstallations.first(where: { $0.manifest.id == package.manifest.id }) else { return nil }
         if existing.trust == "revoked" && snapshotPublishers[existing.id] == package.publisherIdentity {
             return DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device")
@@ -1302,7 +1313,8 @@ public final class DGPluginManager {
             do {
                 try self.requireAccount()
                 guard identity.hasPrefix("ed25519:"), identity.count == 72, identity.dropFirst(8).allSatisfy({ $0.isHexDigit }) else { throw DGPluginError(code: "invalid_argument", message: "invalid publisher fingerprint") }
-                var identities = Set(self.coordinator.state.revokedPublishers ?? [])
+                let previous = self.coordinator.state.revokedPublishers
+                var identities = Set(previous ?? [])
                 if revoked { identities.insert(identity) } else { identities.remove(identity) }
                 guard identities.count <= 256 else { throw DGPluginError(code: "quota_exceeded", message: "publisher revocation limit reached") }
                 self.coordinator.state.revokedPublishers = identities.sorted()
@@ -1316,7 +1328,11 @@ public final class DGPluginManager {
                         }
                     }
                 }
-                do { try self.coordinator.persist() } catch { self.coordinator.publishAll(); throw DGPluginError(code: "storage_error", message: "publisher execution stopped but revocation could not be saved") }
+                do { try self.coordinator.persist() } catch {
+                    if !revoked { self.coordinator.state.revokedPublishers = previous }
+                    self.coordinator.publishAll()
+                    throw DGPluginError(code: "storage_error", message: "publisher trust could not be saved")
+                }
                 self.coordinator.publishAll()
                 DispatchQueue.main.async { completion(.success(())) }
             } catch { self.complete(completion, error: error) }

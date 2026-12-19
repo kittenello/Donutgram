@@ -101,7 +101,7 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
     case "incompatible":
         return tr("Плагин не подходит для этой версии Donutgram.", "The plugin does not fit this version of Donutgram.")
     case "source_revoked":
-        return tr("Издатель этого плагина заблокирован на устройстве.", "This plugin's publisher is blocked on this device.")
+        return tr("Откройте «Плагины» → «Заблокированные издатели», чтобы разблокировать издателя.", "Open Plugins → Blocked publishers to unblock this publisher.")
     case "publisher_unverified":
         return tr("Для обновления нужны подписи обеих версий. Для переустановки удалите старую версию. Её настройки и данные во всех аккаунтах будут потеряны.", "Both versions must be signed to update. To reinstall, remove the old version. Its settings and data will be lost on all accounts.")
     case "publisher_changed":

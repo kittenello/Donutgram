@@ -72,6 +72,7 @@ private final class DGPluginInputFixture {
     contents.append("""
 private final class DGPluginListFixtureManager {
     var installations: [DGPluginInstallation] = []
+    var blockedPublishers: [String] = []
     var globallyEnabled = true
     var pausedByPowerSaving = false
     var persistenceError: String?

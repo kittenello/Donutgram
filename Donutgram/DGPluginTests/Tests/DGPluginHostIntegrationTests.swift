@@ -511,6 +511,14 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertFalse(item.grants.contains(optional))
     }
 
+    func testPublisherCanBeUnblockedWithoutInstallations() throws {
+        let key = "ed25519:" + String(repeating: "1", count: 64)
+        try self.result { self.manager.setPublisherRevoked(key, revoked: true, completion: $0) }.get()
+        XCTAssertTrue(self.manager.blockedPublishers.contains(key))
+        try self.result { self.manager.setPublisherRevoked(key, revoked: false, completion: $0) }.get()
+        XCTAssertFalse(self.manager.blockedPublishers.contains(key))
+    }
+
     func testUnsignedPackageCannotReplaceExistingInstallation() throws {
         let pluginId = "dev.example.unsigned-update-" + UUID().uuidString.lowercased()
         let first = try self.package(id: pluginId, body: "")
