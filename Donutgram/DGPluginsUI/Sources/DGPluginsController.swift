@@ -139,6 +139,8 @@ private final class DGPluginPage {
     private var settingDraftRevisions: [String: UUID] = [:]
     private var settingDraftCommittedValues: [String: DGPluginJSON] = [:]
     private var invalidNumericDrafts = Set<String>()
+    private var pendingSettingsCommand: String?
+    private var savingDrafts: [String: UUID] = [:]
     private var settingDraftSaves: [String: DispatchWorkItem] = [:]
 
     init(context: AccountContext, mode: DGPluginPageMode) {
@@ -215,6 +217,7 @@ private final class DGPluginPage {
     func closeSettings() {
         guard case let .settings(id) = self.mode else { return }
         for (setting, save) in self.settingDraftSaves { save.cancel(); self.saveSettingDraft(setting) }
+        self.pendingSettingsCommand = nil
         self.settingsPrepared = false
         self.manager.closeSettings(id: id, owner: self.settingsOwner)
     }
@@ -546,9 +549,14 @@ private final class DGPluginPage {
             self.confirm(title: revoked ? self.tr("Заблокировать издателя?", "Block publisher?") : self.tr("Разблокировать издателя?", "Unblock publisher?"), text: self.tr("Это изменит доверие ко всем плагинам этого ключа на устройстве. Блокировка немедленно остановит их.", "This changes trust for every plugin signed by this key on this device. Blocking stops them immediately."), destructive: revoked) { [weak self] in
                 self?.manager.setPublisherRevoked(identity, revoked: revoked) { [weak self] result in self?.complete(result) }
             }
-        } else if key.hasPrefix("command:"), let id = self.settingsInstallationId {
-            self.bindNativeHost()
-            self.manager.runCommand(installationId: id, commandId: String(key.dropFirst(8)), input: .null) { [weak self] result in self?.complete(result) }
+        } else if key.hasPrefix("command:"), case .settings = self.mode {
+            guard self.pendingSettingsCommand == nil else { return }
+            self.pendingSettingsCommand = String(key.dropFirst(8))
+            for setting in Array(self.settingDraftRevisions.keys) {
+                self.settingDraftSaves[setting]?.cancel()
+                self.saveSettingDraft(setting)
+            }
+            self.runPendingSettingsCommand()
         } else if key.hasPrefix("enum:"), case let .settings(id) = self.mode, let item = self.installation(id) {
             let setting = String(key.dropFirst(5))
             guard case let .array(choices)? = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue?["enum"], choices.count <= 32 else { return }
@@ -619,6 +627,7 @@ private final class DGPluginPage {
         if key == "search" { self.query = String(value.prefix(128)); self.refresh(); return }
         guard key.hasPrefix("setting:"), case .settings = self.mode else { return }
         let setting = String(key.dropFirst(8))
+        self.pendingSettingsCommand = nil
         self.settingDraftCommittedValues.removeValue(forKey: setting)
         self.settingDraftRevisions[setting] = UUID()
         self.settingDrafts[setting] = String(String.UnicodeScalarView(value.unicodeScalars.prefix(4096)))
@@ -631,19 +640,25 @@ private final class DGPluginPage {
     private func saveSettingDraft(_ setting: String) {
         self.settingDraftSaves.removeValue(forKey: setting)
         guard case let .settings(id) = self.mode, let item = self.installation(id), let text = self.settingDrafts[setting] else { return }
-        let revision = self.settingDraftRevisions[setting]
+        guard let revision = self.settingDraftRevisions[setting], self.savingDrafts[setting] != revision else { return }
         let schema = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]
         let value: DGPluginJSON
         do { value = try dgPluginSettingDraftValue(text, schema: schema) }
         catch {
+            self.pendingSettingsCommand = nil
             if self.invalidNumericDrafts.insert(setting).inserted { self.refresh() }
             return
         }
         if self.invalidNumericDrafts.remove(setting) != nil { self.refresh() }
+        self.savingDrafts[setting] = revision
         self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: item.digest) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.savingDrafts[setting] == revision else { return }
+            self.savingDrafts.removeValue(forKey: setting)
+            guard self.settingDraftRevisions[setting] == revision else { return }
+            if case .failure = result { self.pendingSettingsCommand = nil }
             // A newer draft typed while this one was saving stays shown.
-            if case .success = result, self.settingDrafts[setting] == text, self.settingDraftRevisions[setting] == revision {
+            if case .success = result {
+                self.settingDraftRevisions.removeValue(forKey: setting)
                 if schema?.objectValue?["type"]?.stringValue == "string" {
                     self.settingDrafts.removeValue(forKey: setting)
                 } else {
@@ -651,6 +666,7 @@ private final class DGPluginPage {
                 }
             }
             self.complete(result)
+            self.runPendingSettingsCommand()
         }
     }
 
@@ -676,11 +692,11 @@ private final class DGPluginPage {
         self.refresh()
     }
 
-    private var settingsInstallationId: String? {
-        switch self.mode {
-        case let .settings(id), let .details(id): return id
-        default: return nil
-        }
+    private func runPendingSettingsCommand() {
+        guard self.settingDraftRevisions.isEmpty, let command = self.pendingSettingsCommand, case let .settings(id) = self.mode else { return }
+        self.pendingSettingsCommand = nil
+        self.bindNativeHost()
+        self.manager.runCommand(installationId: id, commandId: command, input: .null) { [weak self] result in self?.complete(result) }
     }
 
     private func share(_ id: String) {
