@@ -228,7 +228,9 @@ private final class DGPluginPage {
             let name = dgPluginNoticeTitle(pluginName: self.installation(installationId)?.manifest.name, russian: self.russian)
             guard validity() else { completion(.failure(DGPluginError(code: "cancelled", message: "plugin stopped"))); return }
             // A toast, not a modal alert: notices never block the screen.
-            controller.present(UndoOverlayController(presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, content: .info(title: String(name.prefix(64)), text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
+            let page = self.presentedPages.first(where: { $0.key.hasPrefix(installationId + ":") })?.value.controller
+            let presenter = page.flatMap { $0.isNodeLoaded && $0.view.window != nil ? $0 : nil } ?? controller
+            presenter.present(UndoOverlayController(presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, content: .info(title: String(name.prefix(64)), text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
             completion(.success(.null))
         }
         self.manager.nativeRender = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in

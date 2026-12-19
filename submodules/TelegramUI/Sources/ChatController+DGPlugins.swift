@@ -184,14 +184,18 @@ extension ChatControllerImpl {
     }
 
     /// A plugin notice is a toast, never a modal alert: it does not block the chat, and a newer one replaces it.
-    func dgPresentPluginNotice(title: String, text: String) {
-        self.forEachController { controller in
+    func dgPresentPluginNotice(title: String, text: String, installationId: String? = nil) {
+        let page = installationId.flatMap { id in
+            self.dgPluginChatState.renderedPages.first(where: { $0.key.hasPrefix(id + ":") })?.value.controller
+        }
+        let presenter: ViewController = page.flatMap { $0.isNodeLoaded && $0.view.window != nil ? $0 : nil } ?? self
+        presenter.forEachController { controller in
             if let controller = controller as? UndoOverlayController, controller.tag as? String == dgPluginNoticeTag { controller.dismiss() }
             return true
         }
         let controller = UndoOverlayController(presentationData: self.presentationData, content: .info(title: String(title.prefix(64)), text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false })
         controller.tag = dgPluginNoticeTag
-        self.present(controller, in: .current)
+        presenter.present(controller, in: .current)
     }
 
     func dgPluginSafeComposer() -> Bool {
@@ -284,7 +288,7 @@ extension ChatControllerImpl {
             case "ui.toast":
                 guard Set(arguments.keys) == ["text"], let text = arguments["text"]?.stringValue, !text.isEmpty, text.utf16.count <= 512, validity() else { throw DGPluginError(code: "invalid_argument", message: "invalid plugin notice") }
                 let name = DGPluginManager.shared(accountKey: String(self.context.account.id.int64)).installations.first(where: { $0.id == installationId })?.manifest.name
-                self.dgPresentPluginNotice(title: dgPluginNoticeTitle(pluginName: name, russian: self.dgPluginRussian), text: text)
+                self.dgPresentPluginNotice(title: dgPluginNoticeTitle(pluginName: name, russian: self.dgPluginRussian), text: text, installationId: installationId)
                 completion(.success(.null))
             default:
                 if self.dgHandleAdditionalPluginRequest(installationId: installationId, method: method, params: params, commandRecipient: commandRecipient, validity: validity, completion: completion) { return }
