@@ -49,6 +49,7 @@ def prepare():
     contents.append(block((SIGNALS / "Promise.swift").read_text(encoding="utf-8"), "public final class ValuePromise<"))
     contents.append((ROOT / "Donutgram/DGPluginModel/Sources/DGPluginModel.swift").read_text(encoding="utf-8"))
     contents.append((UI / "DGPluginDocumentValidation.swift").read_text(encoding="utf-8").replace("import SwiftSignalKit\n", "").replace("import DGPluginModel\n", ""))
+    contents.append((UI / "DGPluginPageSchema.swift").read_text(encoding="utf-8").replace("import DGPluginModel\n", ""))
     row = controller[controller.index("private struct DGPluginRow:"):controller.index("    func item(presentationData:")]
     contents.append("typealias ItemListSectionId = Int32\n" + row.replace(": ItemListNodeEntry", ": Comparable") + "}\n")
     input_callback = next(line.strip() for line in controller.splitlines() if "let input: (String) -> Void =" in line)
@@ -57,7 +58,7 @@ def prepare():
     input_methods += "\n" + block(controller, "func acceptsInput(")
     contents.append("""
 private final class DGPluginInputFixture {
-    enum Mode { case list, settings, other }
+    enum Mode { case list, settings, other, rendered(DGPluginRenderedState) }
     var mode = Mode.list
     var query = ""
     var busy = false

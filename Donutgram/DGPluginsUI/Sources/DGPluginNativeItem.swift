@@ -20,15 +20,17 @@ final class DGPluginNativeItem: ListViewItem, ItemListItem {
     let scale: CGFloat
     let accentColor: UIColor?
     let numberUpdated: (Double) -> Void
+    let liveText: () -> String?
     let textUpdated: (String) -> Void
 
-    init(theme: PresentationTheme, sectionId: ItemListSectionId, content: Content, scale: CGFloat = 1, accentColor: UIColor? = nil, numberUpdated: @escaping (Double) -> Void = { _ in }, textUpdated: @escaping (String) -> Void = { _ in }) {
+    init(theme: PresentationTheme, sectionId: ItemListSectionId, content: Content, scale: CGFloat = 1, accentColor: UIColor? = nil, numberUpdated: @escaping (Double) -> Void = { _ in }, liveText: @escaping () -> String? = { nil }, textUpdated: @escaping (String) -> Void = { _ in }) {
         self.theme = theme
         self.sectionId = sectionId
         self.content = content
         self.scale = min(2, max(0.8, scale))
         self.accentColor = accentColor
         self.numberUpdated = numberUpdated
+        self.liveText = liveText
         self.textUpdated = textUpdated
     }
 
@@ -214,7 +216,8 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
             self.textView.accessibilityLabel = title
             self.textView.font = .systemFont(ofSize: 16 * item.scale)
             self.textView.frame = CGRect(x: 12, y: titleEnd + 8, width: max(1, width - 24), height: max(44, height - titleEnd - 20))
-            if self.textView.text != text { self.textView.text = text }
+            let current = item.liveText() ?? text
+            if self.textView.text != current { self.textView.text = current }
         case let .image(image, title):
             self.imageView.isHidden = false
             self.imageView.image = image

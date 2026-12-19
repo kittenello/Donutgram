@@ -31,6 +31,11 @@ func pluginSearchKeepsInputBeforeTheNextListUpdate() {
     page.busy = false
     page.mode = .other
     check(!page.acceptsInput(page.sequence, "setting:replacement"), "native setting input escaped its settings page")
+    let rendered = try! DGPluginRenderedState(page: .object(["id": .string("page"), "title": .string("test"), "nodes": .array([.object(["id": .string("field"), "type": .string("input"), "callbackId": .string("edit"), "value": .string("")])])]), pluginName: "test", validity: { true }, callback: { _, _ in })
+    page.mode = .rendered(rendered)
+    let token = rendered.inputToken(for: "field")
+    check(page.acceptsInput(row.epoch, "render:field", token), "matching input lost during a render")
+    check(!page.acceptsInput(row.epoch, "render:field", UUID()), "unrelated field accepted input")
     print("plugin rapid text input, page ownership, busy state and rendered revision guards passed")
 }
 

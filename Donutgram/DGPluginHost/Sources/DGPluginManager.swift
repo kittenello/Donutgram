@@ -79,6 +79,7 @@ private final class DGPluginExecution {
     var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, DGPluginJSON)] = []
     var uiCallbacks: [DGPluginPendingUICallback] = []
+    var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
     /// Outgoing-message handler failures in a row (a rejection or no result); three stop the plugin.
     var outgoingFailures = 0
@@ -1679,6 +1680,7 @@ public final class DGPluginManager {
                 let pluginName = record.manifest.name
                 var renderedPage = page
                 renderedPage["__dgThemeTokens"] = execution.themeTokens
+                renderedPage["__dgInputTime"] = .number(execution.lastUIEvent.flatMap { $0.page == pageToken ? $0.time : nil } ?? 0)
                 let nativePage = DGPluginJSON.object(renderedPage)
                 let reportCallbackError = self.nativeCallbackError
                 let assetProvider = { [weak self] (handle: String) -> Data? in
@@ -1989,6 +1991,7 @@ public final class DGPluginManager {
         execution.gestureUntil = callback.tappedAt + 5
         let payload = DGPluginJSON.object(["id": .string(callback.callbackId), "value": callback.value])
         guard let data = try? JSONEncoder().encode(payload), data.count <= 65536, let json = String(data: data, encoding: .utf8) else { execution.busy = false; execution.gestureUntil = 0; drainEvents(id: installationId); return }
+        execution.lastUIEvent = (callback.pageToken, callback.tappedAt)
         execution.runtime?.dispatch(kind: "ui", payloadJSON: json) { result in
             self.coordinator.queue.async {
                 guard self.current(installationId, generation) else { return }

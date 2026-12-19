@@ -43,6 +43,7 @@ private struct DGPluginRow: ItemListNodeEntry {
     var maxText: Int = 4096
     var summary: String = ""
     var toggleEnabled: Bool = true
+    var inputToken: UUID?
 
     static func < (lhs: DGPluginRow, rhs: DGPluginRow) -> Bool { return lhs.stableId < rhs.stableId }
 
@@ -50,7 +51,13 @@ private struct DGPluginRow: ItemListNodeEntry {
         let page = arguments as! DGPluginPage
         let action = { if page.accepts(self.epoch) { page.action(self.key) } }
         let toggle: (Bool) -> Void = { if page.accepts(self.epoch) { page.toggle(self.key, $0) } }
-        let input: (String) -> Void = { if page.acceptsInput(self.epoch, self.key) { page.input(self.key, $0) } }
+        let input: (String) -> Void = { if page.acceptsInput(self.epoch, self.key, self.inputToken) { page.input(self.key, $0) } }
+        let liveText: () -> String? = {
+            guard let token = self.inputToken, case let .rendered(state) = page.mode else { return nil }
+            let id = String(self.key.dropFirst(7))
+            guard state.inputTokens[id] == token else { return nil }
+            return state.values[id]?.stringValue ?? state.node(id)?.value.stringValue
+        }
         let number: (Double) -> Void = { if page.accepts(self.epoch) { page.number(self.key, $0) } }
         switch self.kind {
         case .header:
@@ -62,9 +69,9 @@ private struct DGPluginRow: ItemListNodeEntry {
         case .toggle:
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: self.iconKey.isEmpty ? nil : page.icon(self.iconKey, size: 32), title: self.title, text: self.detail.isEmpty ? nil : self.detail, value: self.value, enableInteractiveChanges: self.enabled, enabled: self.enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: toggle)
         case .input:
-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: self.key == "search" ? "" : self.title), text: self.detail, placeholder: self.title, type: .regular(capitalization: false, autocorrection: false), clearType: .always, sectionId: self.section, textUpdated: input, shouldUpdateText: { $0.utf16.count <= self.maxText }, action: {})
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: self.key == "search" ? "" : self.title), text: self.detail, placeholder: self.title, type: .regular(capitalization: false, autocorrection: false), clearType: .always, sectionId: self.section, liveText: liveText, textUpdated: input, shouldUpdateText: { $0.utf16.count <= self.maxText }, action: {})
         case .multiline:
-            return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .multiline(self.title, self.detail, self.maxText, self.key.hasPrefix("setting:")), scale: presentationData.fontSize.itemListBaseFontSize / 17, accentColor: page.renderedAccent, textUpdated: input)
+            return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .multiline(self.title, self.detail, self.maxText, self.key.hasPrefix("setting:")), scale: presentationData.fontSize.itemListBaseFontSize / 17, accentColor: page.renderedAccent, liveText: liveText, textUpdated: input)
         case .markdown:
             return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .markdown(self.title), scale: presentationData.fontSize.itemListBaseFontSize / 17)
         case .card:
@@ -176,8 +183,12 @@ private final class DGPluginPage {
 
     func accepts(_ epoch: Int) -> Bool { return epoch == self.sequence && !self.busy }
 
-    func acceptsInput(_ epoch: Int, _ key: String) -> Bool {
+    func acceptsInput(_ epoch: Int, _ key: String, _ token: UUID? = nil) -> Bool {
         guard !self.busy else { return false }
+        if let token {
+            guard key.hasPrefix("render:"), case let .rendered(state) = self.mode else { return false }
+            return state.inputTokens[String(key.dropFirst(7))] == token
+        }
         if key == "search" {
             if case .list = self.mode { return true }
             return false
@@ -420,8 +431,8 @@ private final class DGPluginPage {
                     case "markdown": add(section, .markdown, "", node.text)
                     case "button": add(section, .action, key, node.title)
                     case "toggle": add(section, .toggle, key, node.title, value: value == .bool(true))
-                    case "input": add(section, .input, key, node.title, detail: self.settingText(value))
-                    case "multiline": add(section, .multiline, key, node.title, detail: self.settingText(value))
+                    case "input", "multiline":
+                        rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: node.type == "input" ? .input : .multiline, key: key, title: node.title, detail: self.settingText(value), inputToken: state.inputToken(for: node.id)))
                     case "slider", "stepper":
                         rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: node.type == "slider" ? .slider : .stepper, key: key, title: node.title, number: value.uiNumberValue ?? node.minimum, minimum: node.minimum, maximum: node.maximum, step: node.step))
                     case "image": add(section, .image, "", node.title, icon: node.asset ?? "")
@@ -849,6 +860,7 @@ public func dgUpdatePluginRenderedController(_ controller: ViewController, page:
     let state = try DGPluginRenderedState(page: envelope.page, pluginName: pluginName, validity: validity, assetProvider: assetProvider, onClose: onClose, callback: onCallback)
     let images = try dgPluginResolveImages(state)
     guard validity() else { return false }
+    state.inheritInputs(from: oldState, acknowledgedThrough: envelope.inputTime)
     oldState.supersede()
     session.mode = .rendered(state)
     session.renderedImages = images

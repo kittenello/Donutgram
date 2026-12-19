@@ -42,6 +42,27 @@ struct DGPluginPageSchemaTests {
             throw DGPluginError(code: "test_failure", message: "numeric draft hides an external update or interrupts typing")
         }
 
+        for type in ["input", "multiline"] {
+            func render(_ value: String, callback: String = "change") throws -> DGPluginRenderedState {
+                return try state(page([node(type, fields: ["value": .string(value), "callbackId": .string(callback)])]))
+            }
+            let original = try render("")
+            let token = original.inputToken(for: "node")
+            original.invoke(original.nodes[0], value: .string("a"))
+            original.invoke(original.nodes[0], value: .string("ab"))
+            let delayed = try render("a")
+            delayed.inheritInputs(from: original, acknowledgedThrough: 0)
+            let current = try render("AB")
+            current.inheritInputs(from: delayed, acknowledgedThrough: ProcessInfo.processInfo.systemUptime)
+            let replaced = try render("", callback: "other")
+            replaced.inheritInputs(from: delayed, acknowledgedThrough: 0)
+            guard delayed.values["node"] == .string("ab"), delayed.inputTokens["node"] == token,
+                  current.values["node"] == nil, current.inputTokens["node"] == token,
+                  replaced.values["node"] == nil, replaced.inputToken(for: "node") != token else {
+                throw DGPluginError(code: "test_failure", message: "stale render overwrote input or transferred it to another field")
+            }
+        }
+
         let astral = String(repeating: "\u{1f600}", count: 4096)
         guard dgPluginTextWithinLimit(astral, limit: 4096, unicodeScalars: true),
               !dgPluginTextWithinLimit(astral, limit: 4096, unicodeScalars: false),

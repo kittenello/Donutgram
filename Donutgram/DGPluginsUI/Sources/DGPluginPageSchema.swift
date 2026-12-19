@@ -21,11 +21,13 @@ func dgPluginNumericControlValue(_ raw: Double, minimum: Double, maximum: Double
     return min(maximum, max(minimum, minimum + index * step))
 }
 
-func dgPluginNativePageEnvelope(_ value: DGPluginJSON) -> (page: DGPluginJSON, accent: String?) {
-    guard var object = value.objectValue else { return (value, nil) }
+func dgPluginNativePageEnvelope(_ value: DGPluginJSON) -> (page: DGPluginJSON, accent: String?, inputTime: TimeInterval) {
+    guard var object = value.objectValue else { return (value, nil, 0) }
+    let inputTime: TimeInterval
+    if case let .number(time)? = object.removeValue(forKey: "__dgInputTime") { inputTime = time } else { inputTime = 0 }
     let tokens = object.removeValue(forKey: "__dgThemeTokens")?.objectValue
     let accent = tokens?["accent"]?.stringValue
-    return (.object(object), accent.flatMap { ["blue", "green", "purple", "orange"].contains($0) ? $0 : nil })
+    return (.object(object), accent.flatMap { ["blue", "green", "purple", "orange"].contains($0) ? $0 : nil }, inputTime)
 }
 
 enum DGPluginMarkdownStyle { case body, bold, italic, code, heading }
@@ -114,6 +116,8 @@ final class DGPluginRenderedState {
     var onClose: (() -> Void)?
     private var active = true
     var values: [String: DGPluginJSON] = [:]
+    private var inputTimes: [String: TimeInterval] = [:]
+    private(set) var inputTokens: [String: UUID] = [:]
 
     init(page: DGPluginJSON, pluginName: String, validity: @escaping () -> Bool, assetProvider: @escaping (String) -> Data? = { _ in nil }, onClose: (() -> Void)? = nil, callback: @escaping (String, DGPluginJSON) -> Void) throws {
         guard try JSONEncoder().encode(page).count <= 65536, let object = page.objectValue, Set(object.keys).isSubset(of: ["id", "title", "nodes"]), let id = object["id"]?.stringValue, Self.validId(id), let title = object["title"]?.stringValue, !title.isEmpty, Self.validText(title, multiline: false), title.utf16.count <= 200, case let .array(nodes)? = object["nodes"] else { throw DGPluginError(code: "invalid_argument", message: "invalid declarative page") }
@@ -202,8 +206,29 @@ final class DGPluginRenderedState {
         return find(self.nodes)
     }
 
+    func inputToken(for id: String) -> UUID {
+        if let token = self.inputTokens[id] { return token }
+        let token = UUID()
+        self.inputTokens[id] = token
+        return token
+    }
+
+    func inheritInputs(from previous: DGPluginRenderedState, acknowledgedThrough time: TimeInterval) {
+        for (id, token) in previous.inputTokens {
+            guard let old = previous.node(id), let current = self.node(id), old.type == current.type, old.callbackId == current.callbackId else { continue }
+            self.inputTokens[id] = token
+            if let edited = previous.inputTimes[id], edited > time {
+                self.inputTimes[id] = edited
+                self.values[id] = previous.values[id]
+            }
+        }
+    }
+
     func invoke(_ node: DGPluginRenderNode, value: DGPluginJSON) {
         guard self.active, self.validity(), let callbackId = node.callbackId else { return }
+        if node.type == "input" || node.type == "multiline" {
+            self.inputTimes[node.id] = ProcessInfo.processInfo.systemUptime
+        }
         self.values[node.id] = value
         self.callback(callbackId, value)
     }

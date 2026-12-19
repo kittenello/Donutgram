@@ -320,6 +320,43 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testRenderAcknowledgesTheInputEventBeingProcessed() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "input")
+        let package = try self.package(permissions: [ui], body: """
+            const cb = api.ui.callback(value => show(value));
+            async function show(value) {
+                await api.ui.render({id:'page',title:'page',nodes:[{type:'input',id:'field',title:'field',value,callbackId:cb.id}]});
+            }
+            await show('');
+            """)
+        let id = try self.install(package, permissions: [ui])
+        let updated = self.expectation(description: "input acknowledged")
+        var invoke: ((String, DGPluginJSON) -> Void)?
+        var field = ""
+        var start: TimeInterval = 0
+        self.manager.nativeRender = { _, page, _, _, _, callback, _ in
+            guard case let .array(nodes)? = page.objectValue?["nodes"], let node = nodes.first?.objectValue,
+                  case let .number(time)? = page.objectValue?["__dgInputTime"] else {
+                return .failure(DGPluginError(code: "invalid_argument", message: "missing input metadata"))
+            }
+            if node["value"] == .string("") {
+                XCTAssertEqual(time, 0)
+                invoke = callback
+                field = node["callbackId"]?.stringValue ?? ""
+            } else {
+                XCTAssertTrue(time >= start)
+                updated.fulfill()
+            }
+            return .success({})
+        }
+        defer { self.manager.nativeRender = nil }
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        start = ProcessInfo.processInfo.systemUptime
+        let input = try XCTUnwrap(invoke)
+        input(field, .string("a"))
+        self.wait(for: [updated], timeout: 5)
+    }
+
     func testSettingsModeRejectsAccountActionsEvenWithExistingGrants() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "local settings")
         let send = DGPluginPermission(capability: "messages.send", scope: "chosenRecipient", reason: "normal execution only")
