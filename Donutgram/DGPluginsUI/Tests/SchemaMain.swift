@@ -52,6 +52,13 @@ struct DGPluginPageSchemaTests {
 
         let number: DGPluginJSON = .object(["type": .string("number")])
         let integer: DGPluginJSON = .object(["type": .string("integer")])
+        guard dgPluginIntegerStepper(["type": .string("integer")], current: 0) == nil,
+              dgPluginIntegerStepper(["type": .string("integer"), "minimum": .number(0), "maximum": .number(2000000)], current: 0) == nil,
+              dgPluginIntegerStepper(["type": .string("integer"), "minimum": .number(1234567), "maximum": .number(1234569)], current: 1234568)?.value == 1234568,
+              try dgPluginSettingDraftValue("1000001", schema: integer) == .number(1000001),
+              dgPluginNumericText(1234567) == "1234567", dgPluginNumericText(1234568) == "1234568" else {
+            throw DGPluginError(code: "test_failure", message: "integer controls restrict valid values or lose precision")
+        }
         guard try dgPluginSettingDraftValue("0.05", schema: number) == .number(0.05),
               try dgPluginSettingDraftValue("0.", schema: number) == .number(0),
               try dgPluginSettingDraftValue("-2", schema: integer) == .number(-2),

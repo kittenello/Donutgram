@@ -386,17 +386,12 @@ private final class DGPluginPage {
                     let limit = Int(min(4096, max(0, schema["maxLength"]?.uiNumberValue ?? 4096)))
                     rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .multiline, key: "setting:" + key, title: title, detail: self.settingDrafts[key] ?? self.settingText(value), maxText: limit))
                 case "number", "integer":
-                    let integer = schema["type"]?.stringValue == "integer"
-                    let minimum = integer ? ceil(schema["minimum"]?.uiNumberValue ?? -1000000) : (schema["minimum"]?.uiNumberValue ?? -1000000)
-                    let maximum = integer ? floor(schema["maximum"]?.uiNumberValue ?? 1000000) : (schema["maximum"]?.uiNumberValue ?? 1000000)
-                    let number = value.uiNumberValue ?? max(minimum, min(maximum, 0))
                     if dgPluginSettingDisplayedDraft(self.settingDrafts[key], savedValue: self.settingDraftCommittedValues[key], currentValue: value) == nil {
                         self.settingDrafts.removeValue(forKey: key)
                         self.settingDraftCommittedValues.removeValue(forKey: key)
                     }
-                    let step = integer ? 1.0 : 0.1
-                    if integer, minimum.isFinite, maximum.isFinite, abs(minimum) <= 1e9, abs(maximum) <= 1e9, minimum < maximum, maximum - minimum >= step, number >= minimum, number <= maximum {
-                        rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .stepper, key: "setting:" + key, title: title, number: number, minimum: minimum, maximum: maximum, step: step))
+                    if let bounds = dgPluginIntegerStepper(schema, current: value.uiNumberValue) {
+                        rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .stepper, key: "setting:" + key, title: title, number: bounds.value, minimum: bounds.minimum, maximum: bounds.maximum, step: 1))
                     } else { add(section, .input, "setting:" + key, title, detail: self.settingDrafts[key] ?? self.settingText(value)) }
                     if self.invalidNumericDrafts.contains(key) {
                         add(section, .text, "", self.tr("Значение не сохранено. Проверьте формат и диапазон числа.", "Value not saved. Check the number format and range."))
@@ -446,7 +441,7 @@ private final class DGPluginPage {
     }
 
     private func settingText(_ value: DGPluginJSON) -> String {
-        switch value { case let .string(text): return text; case let .number(number): return String(number); case let .bool(value): return value ? self.tr("Да", "Yes") : self.tr("Нет", "No"); default: return "" }
+        switch value { case let .string(text): return text; case let .number(number): return dgPluginNumericText(number); case let .bool(value): return value ? self.tr("Да", "Yes") : self.tr("Нет", "No"); default: return "" }
     }
 
     private func stateText(_ item: DGPluginInstallation) -> String {

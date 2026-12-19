@@ -1,6 +1,20 @@
 import Foundation
 import DGPluginModel
 
+func dgPluginNumericText(_ value: Double) -> String {
+    if let integer = Int64(exactly: value) { return String(integer) }
+    return String(value)
+}
+
+func dgPluginIntegerStepper(_ schema: [String: DGPluginJSON], current: Double?) -> (minimum: Double, maximum: Double, value: Double)? {
+    guard schema["type"]?.stringValue == "integer", case let .number(lower)? = schema["minimum"], case let .number(upper)? = schema["maximum"] else { return nil }
+    let minimum = ceil(lower)
+    let maximum = floor(upper)
+    let value = current ?? max(minimum, min(maximum, 0))
+    guard abs(minimum) <= 1e9, abs(maximum) <= 1e9, minimum < maximum, maximum - minimum <= 100, value >= minimum, value <= maximum else { return nil }
+    return (minimum, maximum, value)
+}
+
 func dgPluginNumericControlValue(_ raw: Double, minimum: Double, maximum: Double, step: Double) -> Double {
     let lastStep = floor((maximum - minimum) / step + 1e-7)
     let index = min(lastStep, max(0, ((raw - minimum) / step).rounded()))

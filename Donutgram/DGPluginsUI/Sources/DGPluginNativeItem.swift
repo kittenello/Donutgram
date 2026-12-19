@@ -69,7 +69,7 @@ final class DGPluginNativeItem: ListViewItem, ItemListItem {
             return 136 + Self.textHeight(NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 22 * self.scale, weight: .semibold)]), width: inner) + Self.textHeight(NSAttributedString(string: subtitle, attributes: [.font: UIFont.systemFont(ofSize: 15 * self.scale)]), width: inner) + Self.textHeight(NSAttributedString(string: description, attributes: [.font: UIFont.systemFont(ofSize: 16 * self.scale)]), width: inner)
         case let .number(title, value, _, _, _, slider):
             let titleHeight = Self.textHeight(NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 16 * self.scale)]), width: max(1, inner - (slider ? 0 : 112)))
-            let valueHeight = Self.textHeight(NSAttributedString(string: String(format: "%g", value), attributes: [.font: UIFont.systemFont(ofSize: 15 * self.scale)]), width: inner)
+            let valueHeight = Self.textHeight(NSAttributedString(string: dgPluginNumericText(value), attributes: [.font: UIFont.systemFont(ofSize: 15 * self.scale)]), width: inner)
             return max(72, titleHeight + valueHeight + (slider ? 72 : 30))
         case let .multiline(title, _, _, _): return 156 + Self.textHeight(NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 16 * self.scale)]), width: inner)
         case let .image(image, title):
@@ -183,7 +183,7 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
             let titleWidth = max(1, inner - (useSlider ? 0 : 112))
             let titleHeight = self.titleLabel.sizeThatFits(CGSize(width: titleWidth, height: 100000)).height
             self.titleLabel.frame = CGRect(x: 16, y: 12, width: titleWidth, height: ceil(titleHeight))
-            let valueEnd = label(self.subtitleLabel, String(format: "%g", value), y: self.titleLabel.frame.maxY + 6)
+            let valueEnd = label(self.subtitleLabel, dgPluginNumericText(value), y: self.titleLabel.frame.maxY + 6)
             if useSlider {
                 self.slider.isHidden = false
                 self.slider.minimumValue = 0
@@ -193,7 +193,7 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
                 self.slider.minimumTrackTintColor = item.accentColor ?? item.theme.list.itemAccentColor
                 self.slider.frame = CGRect(x: 16, y: valueEnd + 8, width: inner, height: 34)
                 self.slider.accessibilityLabel = title
-                self.slider.accessibilityValue = String(format: "%g", value)
+                self.slider.accessibilityValue = dgPluginNumericText(value)
             } else {
                 self.stepper.isHidden = false
                 self.stepper.minimumValue = minimum
@@ -203,7 +203,7 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
                 self.stepper.tintColor = item.accentColor ?? item.theme.list.itemAccentColor
                 self.stepper.frame = CGRect(x: width - 110, y: 16, width: 94, height: 32)
                 self.stepper.accessibilityLabel = title
-                self.stepper.accessibilityValue = String(format: "%g", value)
+                self.stepper.accessibilityValue = dgPluginNumericText(value)
             }
         case let .multiline(title, text, _, _):
             let titleEnd = label(self.titleLabel, title, y: 12)
@@ -237,7 +237,7 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
         let value = dgPluginNumericControlValue(raw, minimum: minimum, maximum: maximum, step: step)
         self.slider.value = Float((value - minimum) / (maximum - minimum))
         self.stepper.value = value
-        self.subtitleLabel.text = String(format: "%g", value)
+        self.subtitleLabel.text = dgPluginNumericText(value)
         item.numberUpdated(value)
     }
 
