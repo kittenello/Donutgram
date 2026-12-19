@@ -20,6 +20,16 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
 class SDKTests(unittest.TestCase):
+    def test_mock_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary) / "plugin"
+            fixture = Path(temporary) / "fixture.json"
+            tool.create(plugin, "dev.example.env")
+            for mode in ("normal", "settings"):
+                fixture.write_text(json.dumps({} if mode == "normal" else {"environment": {"executionMode": mode}}))
+                (plugin / "main.js").write_text('const _plugin = "donutgram";\ndefinePlugin({async activate(api){if((await api.environment.get()).executionMode!=="' + mode + '")throw Error("wrong mode")}});')
+                self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
+
     def test_default_reply_boundary(self):
         manifest = json.loads((SDK / "examples/templates/manifest.json").read_text(encoding="utf-8"))
         fields = {f"a{i}": {"title": "a", "type": "string", "default": "a" * 4096} for i in range(16)}
