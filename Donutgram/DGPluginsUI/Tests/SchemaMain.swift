@@ -82,7 +82,10 @@ struct DGPluginPageSchemaTests {
 
         let number: DGPluginJSON = .object(["type": .string("number")])
         let integer: DGPluginJSON = .object(["type": .string("integer")])
-        guard dgPluginIntegerStepper(["type": .string("integer")], current: 0) == nil,
+        let boundedInteger: [String: DGPluginJSON] = ["type": .string("integer"), "minimum": .number(5), "maximum": .number(10)]
+        guard dgPluginIntegerStepper(boundedInteger, current: nil) == nil,
+              dgPluginIntegerStepper(boundedInteger, current: 5)?.value == 5,
+              dgPluginIntegerStepper(["type": .string("integer")], current: 0) == nil,
               dgPluginIntegerStepper(["type": .string("integer"), "minimum": .number(0), "maximum": .number(2000000)], current: 0) == nil,
               dgPluginIntegerStepper(["type": .string("integer"), "minimum": .number(1234567), "maximum": .number(1234569)], current: 1234568)?.value == 1234568,
               try dgPluginSettingDraftValue("1000001", schema: integer) == .number(1000001),

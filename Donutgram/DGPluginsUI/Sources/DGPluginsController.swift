@@ -405,7 +405,11 @@ private final class DGPluginPage {
                 }
                 switch schema["type"]?.stringValue {
                 case "boolean":
-                    add(section, .toggle, "setting:" + key, title, value: value == .bool(true))
+                    if case let .bool(flag) = value {
+                        add(section, .toggle, "setting:" + key, title, value: flag)
+                    } else {
+                        add(section, .disclosure, "enum:" + key, title, detail: self.tr("Не задано", "Not set"))
+                    }
                 case "string":
                     let limit = Int(min(4096, max(0, schema["maxLength"]?.uiNumberValue ?? 4096)))
                     rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .multiline, key: "setting:" + key, title: title, detail: self.settingDrafts[key] ?? self.settingText(value), maxText: limit))
@@ -414,7 +418,7 @@ private final class DGPluginPage {
                         self.settingDrafts.removeValue(forKey: key)
                         self.settingDraftCommittedValues.removeValue(forKey: key)
                     }
-                    if let bounds = dgPluginIntegerStepper(schema, current: value.uiNumberValue) {
+                    if self.settingDrafts[key] == nil, let bounds = dgPluginIntegerStepper(schema, current: value.uiNumberValue) {
                         rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: .stepper, key: "setting:" + key, title: title, number: bounds.value, minimum: bounds.minimum, maximum: bounds.maximum, step: 1))
                     } else { add(section, .input, "setting:" + key, title, detail: self.settingDrafts[key] ?? self.settingText(value)) }
                     if self.invalidNumericDrafts.contains(key) {
@@ -569,8 +573,14 @@ private final class DGPluginPage {
             self.runPendingSettingsCommand()
         } else if key.hasPrefix("enum:"), case let .settings(id) = self.mode, let item = self.installation(id) {
             let setting = String(key.dropFirst(5))
-            guard case let .array(choices)? = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue?["enum"], choices.count <= 32 else { return }
-            let title = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue?["title"]?.stringValue ?? setting
+            guard let schema = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]?.objectValue else { return }
+            let choices: [DGPluginJSON]
+            if case let .array(values)? = schema["enum"], values.count <= 32 {
+                choices = values
+            } else if schema["type"] == .string("boolean") {
+                choices = [.bool(true), .bool(false)]
+            } else { return }
+            let title = schema["title"]?.stringValue ?? setting
             self.presentChoices(title: title, titles: choices.map { self.settingText($0) }) { [weak self] index in
                 self?.manager.updateSetting(id: id, key: setting, value: choices[index], reviewedDigest: item.digest) { [weak self] result in self?.complete(result) }
             }

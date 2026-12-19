@@ -10,7 +10,7 @@ func dgPluginIntegerStepper(_ schema: [String: DGPluginJSON], current: Double?) 
     guard schema["type"]?.stringValue == "integer", case let .number(lower)? = schema["minimum"], case let .number(upper)? = schema["maximum"] else { return nil }
     let minimum = ceil(lower)
     let maximum = floor(upper)
-    let value = current ?? max(minimum, min(maximum, 0))
+    guard let value = current else { return nil }
     guard abs(minimum) <= 1e9, abs(maximum) <= 1e9, minimum < maximum, maximum - minimum <= 100, value >= minimum, value <= maximum else { return nil }
     return (minimum, maximum, value)
 }
