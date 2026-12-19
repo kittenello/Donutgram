@@ -76,7 +76,7 @@ extension ChatControllerImpl {
         manager.interceptOutgoingText(text, namingPlugin: { [weak self] result, pluginName in
             guard let self, chatCurrent() else { return }
             self.dgPluginChatState.outgoingSendPending = false
-            guard manager.outgoingTokens == tokens, self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
+            guard self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
                   self.dgMatchesOutgoingContext(original),
                   self.presentationInterfaceState.interfaceState.effectiveInputState == draft,
                   self.chatDisplayNode.textInputPanelNode?.inputTextState == draft else { return }
@@ -87,6 +87,7 @@ extension ChatControllerImpl {
             case .success(nil):
                 break
             case let .success(replacement?):
+                guard manager.outgoingTokens == tokens else { return }
                 let edit = DGPluginOutgoingMessage.replacementEdit(original: text, replacement: replacement)
                 let expected = replacement == text ? draft : draft.replacingFlatRange(edit.range, with: edit.text)
                 guard expected.content.plainText == replacement, replacement == text || DGPluginOutgoingMessage.replacementPreservesAttributes(draft.inputText, range: edit.range) else {
