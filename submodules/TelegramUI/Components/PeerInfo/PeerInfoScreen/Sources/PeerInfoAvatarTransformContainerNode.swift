@@ -51,7 +51,11 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     var item: PeerInfoAvatarListItem?
     /// The avatar's corner radius over its side, as last laid out: 0.5 round, 0.25 a forum's rounded square.
     private(set) var cornerFraction: CGFloat = 0.5
-    private var profileShape: DGAvatarShape = .circle
+    private var profileShape: DGAvatarShape?
+
+    private func activeShape(for peer: EnginePeer) -> DGAvatarShape? {
+        DGSimpleSettings.shared.avatarShapesEnabled ? DGAvatarShape.selected(for: peer) : nil
+    }
     private var shapeObserver: NSObjectProtocol?
     private var photoMask: CAShapeLayer?
     
@@ -78,7 +82,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.containerNode.frame = CGRect(origin: CGPoint(x: -50.0, y: -50.0), size: CGSize(width: 100.0, height: 100.0))
         self.avatarNode.frame = self.containerNode.bounds
         self.shapeObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, let peer = self.params?.peer, self.profileShape != DGAvatarShape.selected(for: peer) else { return }
+            guard let self, let peer = self.params?.peer, self.profileShape != self.activeShape(for: peer) else { return }
             self.updateFromParams()
         }
         
@@ -343,7 +347,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.params = Params(peer: peer, threadId: threadId, threadInfo: threadInfo, item: item, theme: theme, avatarSize: avatarSize, isExpanded: isExpanded, isSettings: isSettings)
 
         if let peer = peer {
-            self.profileShape = DGAvatarShape.selected(for: peer)
+            self.profileShape = self.activeShape(for: peer)
             let previousItem = self.item
             var item = item
             self.item = item
@@ -414,8 +418,12 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 }
             }
             
-            let avatarCornerRadius: CGFloat = self.profileShape == .circle ? avatarSize / 2 : 0
-            self.cornerFraction = self.profileShape == .circle ? 0.5 : 0
+            if self.profileShape == nil, case let .channel(channel) = peer, channel.isForumOrMonoForum {
+                self.cornerFraction = 0.25
+            } else {
+                self.cornerFraction = (self.profileShape ?? .circle) == .circle ? 0.5 : 0
+            }
+            let avatarCornerRadius = floor(avatarSize * self.cornerFraction)
             if self.avatarNode.layer.cornerRadius != 0.0 {
                 ContainedViewLayoutTransition.animated(duration: 0.3, curve: .easeInOut).updateCornerRadius(layer: self.avatarNode.contentNode.layer, cornerRadius: avatarCornerRadius)
             } else {
@@ -427,13 +435,13 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             
             self.containerNode.frame = CGRect(origin: CGPoint(x: -avatarSize / 2.0, y: -avatarSize / 2.0), size: CGSize(width: avatarSize, height: avatarSize))
             self.avatarNode.frame = self.containerNode.bounds
-            if self.profileShape != .circle {
+            if let profileShape = self.profileShape, profileShape != .circle {
                 let bounds = self.avatarNode.contentNode.bounds
-                if self.photoMask?.frame != bounds || self.photoMask?.name != String(self.profileShape.rawValue) {
+                if self.photoMask?.frame != bounds || self.photoMask?.name != String(profileShape.rawValue) {
                     let mask = CAShapeLayer()
                     mask.frame = bounds
-                    mask.name = String(self.profileShape.rawValue)
-                    mask.path = self.profileShape.path(in: mask.bounds)
+                    mask.name = String(profileShape.rawValue)
+                    mask.path = profileShape.path(in: mask.bounds)
                     self.avatarNode.contentNode.layer.mask = mask
                     self.photoMask = mask
                 }

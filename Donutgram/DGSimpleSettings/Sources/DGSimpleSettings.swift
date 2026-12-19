@@ -177,6 +177,7 @@ public final class DGSimpleSettings {
     }
 
     private enum Key {
+        static let avatarShapesEnabled = "donutgram.appearance.avatarShapesEnabled"
         static let wideChannelPosts = "donutgram.channels.widePosts"
         static let channelBottomButton = "donutgram.channels.bottomButton"
         static let channelJoinAction = "donutgram.channels.joinAction"
@@ -332,6 +333,13 @@ public final class DGSimpleSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
+        if defaults.object(forKey: Key.avatarShapesEnabled) == nil {
+            let configured = defaults.object(forKey: "donutgram.appearance.avatarShape") != nil
+                || AvatarCategory.allCases.contains { defaults.object(forKey: $0.key) != nil }
+                || defaults.bool(forKey: "donutgram.appearance.showAvatarInShapePicker")
+            defaults.set(configured, forKey: Key.avatarShapesEnabled)
+        }
+
         if defaults.bool(forKey: Key.approximateLastSeen) && defaults.object(forKey: Key.approximateLastSeenStartedAt) == nil {
             defaults.set(Int32(Date().timeIntervalSince1970), forKey: Key.approximateLastSeenStartedAt)
         }
@@ -456,12 +464,18 @@ public final class DGSimpleSettings {
         self.setInteger(value, category.key)
     }
 
+    public var avatarShapesEnabled: Bool {
+        get { bool(Key.avatarShapesEnabled) }
+        set { setBool(newValue, Key.avatarShapesEnabled) }
+    }
+
     public var showAvatarInShapePicker: Bool {
         get { bool("donutgram.appearance.showAvatarInShapePicker") }
         set { setBool(newValue, "donutgram.appearance.showAvatarInShapePicker") }
     }
 
     public func resetAvatarShapes() {
+        self.defaults.set(false, forKey: Key.avatarShapesEnabled)
         for category in AvatarCategory.allCases {
             self.defaults.removeObject(forKey: category.key)
         }

@@ -7,6 +7,7 @@ import TelegramPresentationData
 import AccountContext
 import AvatarComponent
 import AvatarNode
+import DGSimpleSettings
 import EmojiStatusComponent
 import ChatTitleView
 import PeerInfoRatingComponent
@@ -458,8 +459,15 @@ final class ProfileHeaderView: UIView {
         self.rest.bandMidX = bandMinX + bandWidth / 2.0
 
         let avatarOverride = ProfileHeaderView.avatarOverride(snapshot)
-        let avatarShape: DGAvatarShape = avatarOverride == nil ? .selected(for: peer) : .circle
-        let cornerFraction: CGFloat = avatarShape == .circle ? 0.5 : 0.25
+        let customShape = DGSimpleSettings.shared.avatarShapesEnabled && avatarOverride == nil
+        let avatarShape: DGAvatarShape = customShape ? .selected(for: peer) : .circle
+        let nativeForum: Bool
+        if !customShape, case let .channel(channel) = peer {
+            nativeForum = channel.isForumOrMonoForum
+        } else {
+            nativeForum = false
+        }
+        let cornerFraction: CGFloat = nativeForum || avatarShape != .circle ? 0.25 : 0.5
         if cornerFraction != self.avatarCornerFraction || avatarShape != self.avatarShape {
             self.avatarShape = avatarShape
             // The soft copy is clipped to the avatar's shape.
@@ -469,7 +477,7 @@ final class ProfileHeaderView: UIView {
         let avatarSize = self.avatar.update(
             transition: transition,
             // A deleted account has no letters: today's ghost icon, as `PeerInfoAvatarTransformContainerNode`.
-            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
+            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: nativeForum ? .roundedRect : .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
             environment: {},
             containerSize: layout.avatarFrame.size
         )

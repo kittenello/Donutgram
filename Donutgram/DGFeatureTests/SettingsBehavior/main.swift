@@ -37,8 +37,11 @@ if mode == "write" {
     check(settings.avatarShape == 0, "avatars must start with the original shape")
     check(settings.avatarShape(for: .forums) == 2, "forums start with a rounded square")
     check(!settings.showAvatarInShapePicker, "photo previews are opt-in")
-    settings.showAvatarInShapePicker = true
+    check(!settings.avatarShapesEnabled, "new installs use native avatars")
     settings.avatarShape = 13
+    let migrated = DGSimpleSettings(defaults: defaults)
+    check(migrated.avatarShapesEnabled, "existing custom shapes stay enabled on upgrade")
+    settings.showAvatarInShapePicker = true
     for category in DGSimpleSettings.AvatarCategory.allCases {
         check(settings.avatarShape(for: category) == 13, "existing shape carries over to every category")
     }
@@ -201,9 +204,16 @@ if mode == "write" {
     settings.disableMediaAutoplay = true
     check(settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "re-enabling the stop switch restores its selection")
     check(settings.showAvatarInShapePicker, "preview choice survives restart")
+    check(settings.avatarShapesEnabled, "master switch persists")
+    settings.avatarShapesEnabled = false
+    let disabled = DGSimpleSettings(defaults: defaults)
+    check(!disabled.avatarShapesEnabled && disabled.avatarShape(for: .bots) == 23 && disabled.showAvatarInShapePicker, "switching off preserves choices across launches")
+    disabled.avatarShapesEnabled = true
+    check(settings.avatarShapesEnabled && settings.avatarShape(for: .groups) == 4, "switching on restores category choices")
     settings.avatarGlow = true
     settings.setAvatarShape(9, for: .people)
     settings.resetAvatarShapes()
+    check(!settings.avatarShapesEnabled, "reset turns off custom shapes")
     check(!settings.showAvatarInShapePicker && settings.avatarShape == 0, "reset clears preview and legacy shape")
     for category in DGSimpleSettings.AvatarCategory.allCases {
         check(settings.avatarShape(for: category) == (category == .forums ? 2 : 0), "reset restores each default")

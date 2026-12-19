@@ -15,6 +15,9 @@ final class DGAvatarShapeController: ViewController {
     private let scroll = UIScrollView()
     private let preview = UIView()
     private let avatar = UIImageView()
+    private let masterRow = UIView()
+    private let masterLabel = UILabel()
+    private let masterSwitch = UISwitch()
     private let options = UIView()
     private let photoLabel = UILabel()
     private let photoSwitch = UISwitch()
@@ -76,6 +79,13 @@ final class DGAvatarShapeController: ViewController {
         self.preview.layer.cornerRadius = 20
         self.displayNode.view.addSubview(self.preview)
         self.preview.addSubview(self.avatar)
+        self.masterRow.layer.cornerRadius = 16
+        self.displayNode.view.addSubview(self.masterRow)
+        self.masterLabel.font = .systemFont(ofSize: 17)
+        self.masterLabel.adjustsFontSizeToFitWidth = true
+        self.masterRow.addSubview(self.masterLabel)
+        self.masterSwitch.addTarget(self, action: #selector(self.toggleShapes), for: .valueChanged)
+        self.masterRow.addSubview(self.masterSwitch)
         self.options.layer.cornerRadius = 16
         self.scroll.addSubview(self.options)
         self.photoLabel.font = .systemFont(ofSize: 17)
@@ -147,6 +157,11 @@ final class DGAvatarShapeController: ViewController {
         super.displayNodeDidLoad()
     }
 
+    @objc private func toggleShapes() {
+        DGSimpleSettings.shared.avatarShapesEnabled = self.masterSwitch.isOn
+        self.refresh()
+    }
+
     @objc private func togglePhotos() {
         DGSimpleSettings.shared.showAvatarInShapePicker = self.photoSwitch.isOn
         self.refresh()
@@ -174,7 +189,19 @@ final class DGAvatarShapeController: ViewController {
         let lang = self.data.strings.primaryComponent.languageCode
         let russian = dgLocalized("Фигура", languageCode: lang) == "Фигура"
         self.title = dgLocalized("Форма фото профиля", languageCode: lang)
-        let shape = self.shape
+        let enabled = DGSimpleSettings.shared.avatarShapesEnabled
+        let shape: DGAvatarShape = enabled ? self.shape : .circle
+        self.masterRow.backgroundColor = theme.list.itemBlocksBackgroundColor
+        self.masterLabel.text = russian ? "Своя форма" : "Custom shapes"
+        self.masterLabel.textColor = theme.list.itemPrimaryTextColor
+        self.masterSwitch.accessibilityLabel = self.masterLabel.text
+        if self.masterSwitch.isOn != enabled {
+            self.masterSwitch.setOn(enabled, animated: false)
+        }
+        self.scroll.isHidden = !enabled
+        if !enabled {
+            self.scroll.setContentOffset(.zero, animated: false)
+        }
         self.options.backgroundColor = theme.list.itemBlocksBackgroundColor
         self.photoLabel.text = russian ? "Форма аватарки" : "Avatar shape"
         self.photoLabel.textColor = theme.list.itemPrimaryTextColor
@@ -188,6 +215,7 @@ final class DGAvatarShapeController: ViewController {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for button in self.categoryButtons {
+            button.isHidden = !enabled
             let category = Category.allCases[button.tag]
             let selected = category == self.category
             let current = DGAvatarShape.selected(for: category)
@@ -221,7 +249,7 @@ final class DGAvatarShapeController: ViewController {
             button.layer.borderColor = theme.list.itemAccentColor.cgColor
             button.layer.borderWidth = selected ? 2 : 0
             self.updateIcon(button, shape: DGAvatarShape.allCases[button.tag])
-            if selected { self.caption.text = button.accessibilityLabel }
+            if selected { self.caption.text = enabled ? button.accessibilityLabel : (russian ? "По умолчанию" : "Default") }
         }
         CATransaction.commit()
     }
@@ -253,7 +281,11 @@ final class DGAvatarShapeController: ViewController {
         self.caption.frame = self.name.frame.offsetBy(dx: 0, dy: 23)
         let count = CGFloat(self.categoryButtons.count)
         let buttonWidth = floor((width - 5 * (count - 1)) / count)
-        let rowTop = self.preview.frame.maxY + 10
+        self.masterRow.frame = CGRect(x: left, y: self.preview.frame.maxY + 10, width: width, height: 50)
+        self.masterSwitch.sizeToFit()
+        self.masterSwitch.center = CGPoint(x: width - 16 - self.masterSwitch.bounds.width / 2, y: 25)
+        self.masterLabel.frame = CGRect(x: 16, y: 0, width: self.masterSwitch.frame.minX - 24, height: 50)
+        let rowTop = self.masterRow.frame.maxY + 10
         let rowHeight: CGFloat = compact ? 48 : 64
         let iconSide: CGFloat = compact ? 20 : 30
         for button in self.categoryButtons {

@@ -1080,7 +1080,8 @@ public final class AvatarNode: ASDisplayNode {
                 self.imageNode.clipsToBounds = true
                 self.imageNode.cornerRadius = displayDimensions.height * 0.25
             case .bubble:
-                break
+                self.imageNode.clipsToBounds = false
+                self.imageNode.cornerRadius = 0.0
             }
             
             if case .bubble = clipStyle {
@@ -1421,6 +1422,8 @@ public final class AvatarNode: ASDisplayNode {
     }
 
     private var shapeReload: ((AvatarNodeClipStyle) -> Void)?
+    private var nativeClipStyle: AvatarNodeClipStyle = .round
+    private var appliedClipStyle: AvatarNodeClipStyle = .round
     private var avatarCategory: DGSimpleSettings.AvatarCategory?
     private var currentShape: DGAvatarShape = .circle
     private var avatarMask: CAShapeLayer?
@@ -1430,8 +1433,8 @@ public final class AvatarNode: ASDisplayNode {
             let category = DGAvatarShape.category(for: peer)
             self.avatarCategory = category
             self.shapeReload = load
-            self.currentShape = DGAvatarShape.selected(for: category)
-            load(self.currentShape == .circle ? .round : .none)
+            self.nativeClipStyle = style
+            self.applyAvatarShape(category: category, load: load, forceLoad: true)
         } else {
             self.avatarCategory = nil
             self.shapeReload = nil
@@ -1443,16 +1446,22 @@ public final class AvatarNode: ASDisplayNode {
 
     private func refreshAvatarShape() {
         guard let load = self.shapeReload, let category = self.avatarCategory else { return }
-        let shape = DGAvatarShape.selected(for: category)
-        if shape != self.currentShape {
-            let previous = self.currentShape
-            self.currentShape = shape
-            if previous == .circle || shape == .circle {
-                load(shape == .circle ? .round : .none)
-                self.onVideoShapeChanged?(self.bounds.size, self.videoCornerRadius)
-            }
-        }
+        self.applyAvatarShape(category: category, load: load, forceLoad: false)
         self.updateAvatarMask()
+    }
+
+    private func applyAvatarShape(category: DGSimpleSettings.AvatarCategory, load: (AvatarNodeClipStyle) -> Void, forceLoad: Bool) {
+        let enabled = DGSimpleSettings.shared.avatarShapesEnabled
+        self.currentShape = enabled ? DGAvatarShape.selected(for: category) : .circle
+        let style: AvatarNodeClipStyle = enabled ? (self.currentShape == .circle ? .round : .none) : self.nativeClipStyle
+        let changed = style != self.appliedClipStyle
+        self.appliedClipStyle = style
+        if forceLoad || changed {
+            load(style)
+        }
+        if changed {
+            self.onVideoShapeChanged?(self.bounds.size, self.videoCornerRadius)
+        }
     }
 
     private func updateAvatarMask() {
