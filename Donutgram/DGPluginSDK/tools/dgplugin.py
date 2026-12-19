@@ -294,6 +294,7 @@ def manifest(value):
     return value
 
 def validate_files(files, metadata):
+    require(len(files.get("manifest.json", b"")) <= 131072, "manifest limit")
     require(0 < len(files) <= 128 and sum(map(len, files.values())) <= 4 * 1024 * 1024, "runtime package limits")
     names = set()
     for name, data in files.items():
@@ -374,7 +375,6 @@ def pack(source, destination):
     metadata, files = read_package(source)
     if "manifest.json" not in files:
         manifest_data = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        require(len(manifest_data) <= 131072, "manifest limit")
         files = {**files, "manifest.json": manifest_data}
         validate_files(files, metadata)
     output = Path(destination)

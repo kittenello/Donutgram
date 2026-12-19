@@ -30,6 +30,24 @@ class SDKTests(unittest.TestCase):
                 (plugin / "main.js").write_text('const _plugin = "donutgram";\ndefinePlugin({async activate(api){if((await api.environment.get()).executionMode!=="' + mode + '")throw Error("wrong mode")}});')
                 self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_manifest_size_before_and_after_pack(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary) / "plugin"
+            output = Path(temporary) / "plugin.dgplugin"
+            tool.create(plugin, "dev.example.limit")
+            path = plugin / "manifest.json"
+            path.write_bytes(path.read_bytes().ljust(131072))
+            tool.pack(plugin, output)
+            tool.read_package(output)
+            path.write_bytes(path.read_bytes() + b" ")
+            with self.assertRaises(tool.ValidationError):
+                tool.pack(plugin, output)
+            with zipfile.ZipFile(output, "w") as archive:
+                for file in plugin.iterdir():
+                    archive.write(file, file.name)
+            with self.assertRaisesRegex(tool.ValidationError, "manifest limit"):
+                tool.read_package(output)
+
     def test_default_reply_boundary(self):
         manifest = json.loads((SDK / "examples/templates/manifest.json").read_text(encoding="utf-8"))
         fields = {f"a{i}": {"title": "a", "type": "string", "default": "a" * 4096} for i in range(16)}
