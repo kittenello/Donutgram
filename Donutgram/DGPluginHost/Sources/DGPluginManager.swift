@@ -140,6 +140,9 @@ private final class DGPluginCoordinator {
     let root: URL
     var state = DGPluginDeviceState() { didSet { stateBytes = nil } }
     var stateBytes: Int?
+    private static let stateLimit = 32 * 1024 * 1024
+    private static let recoveryLimit = stateLimit + 64 * 1024
+    private var persistedSize = 0
     private var thumbnails: [String: Data] = [:]
 
     func cacheIcon(_ package: DGVerifiedPluginPackage) {
@@ -205,7 +208,8 @@ private final class DGPluginCoordinator {
             let path = root.appendingPathComponent("state.json")
             if FileManager.default.fileExists(atPath: path.path) {
                 let attributes = try FileManager.default.attributesOfItem(atPath: path.path)
-                guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= 32 * 1024 * 1024 else {
+                persistedSize = (attributes[.size] as? NSNumber)?.intValue ?? Int.max
+                guard persistedSize <= Self.recoveryLimit else {
                     throw DGPluginError(code: "quota_exceeded", message: "plugin state exceeds its limit")
                 }
                 state = try JSONDecoder().decode(DGPluginDeviceState.self, from: Data(contentsOf: path))
@@ -227,7 +231,7 @@ private final class DGPluginCoordinator {
                 }
                 state.installations.removeAll(where: { $0.removing })
                 if recoverInterruptedRuns() { changed = true }
-                if changed { try persist() }
+                if changed { try persist(recovering: true) }
                 try? FileManager.default.removeItem(at: runningMarkersURL)
             }
         } catch {
@@ -274,15 +278,17 @@ private final class DGPluginCoordinator {
         }
     }
 
-    func persist() throws {
+    func persist(recovering: Bool = false) throws {
         guard startupError == nil else { throw startupError! }
         try testFailure("persist")
         let data = try JSONEncoder().encode(state)
-        guard data.count <= 32 * 1024 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "plugin state exceeds its limit") }
+        let limit = recovering ? Self.recoveryLimit : max(Self.stateLimit, persistedSize)
+        guard data.count <= limit else { throw DGPluginError(code: "quota_exceeded", message: "plugin state exceeds its limit") }
         try data.write(to: root.appendingPathComponent("state.json"), options: .atomic)
         savePending = false
         retryToken = nil
         retryIndex = 0
+        persistedSize = data.count
         stateBytes = data.count
         deferredSaveError = nil
     }

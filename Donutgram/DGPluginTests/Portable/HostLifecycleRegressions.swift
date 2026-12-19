@@ -26,20 +26,13 @@ func runInterruptedRecoveryChild(mode: String) throws {
     let records = persisted["installations"] as! [[String: Any]]
     let accounts = records[0]["accounts"] as! [String: [String: Any]]
     let account = accounts["recovery-account"]!
-    if mode == "fail" {
-        XCTAssertFalse(manager.globallyEnabled)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
-        XCTAssertEqual(account["enabled"] as? Bool, true)
-        XCTAssertEqual(account["failures"] as? Int, 0)
-    } else {
-        XCTAssertTrue(manager.globallyEnabled)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
-        XCTAssertEqual(account["enabled"] as? Bool, false)
-        XCTAssertEqual(account["failures"] as? Int, 1)
-        XCTAssertTrue((account["lastError"] as? String)?.contains("closed unexpectedly") == true)
-        XCTAssertEqual((account["diagnostics"] as? [String])?.count, 1)
-        XCTAssertEqual(manager.installations.first?.enabled, false)
-    }
+    XCTAssertTrue(manager.globallyEnabled)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    XCTAssertEqual(account["enabled"] as? Bool, false)
+    XCTAssertEqual(account["failures"] as? Int, 1)
+    XCTAssertTrue((account["lastError"] as? String)?.contains("closed unexpectedly") == true)
+    XCTAssertEqual((account["diagnostics"] as? [String])?.count, 1)
+    XCTAssertEqual(manager.installations.first?.enabled, false)
     print("interrupted recovery child " + mode + ": passed")
 }
 
@@ -59,7 +52,7 @@ func runInterruptedRecoveryTests() throws {
     let padding = 32 * 1024 * 1024 - (try state(padding: 0)).count - 8
     try state(padding: padding).write(to: stateURL)
     try JSONSerialization.data(withJSONObject: [["account": "recovery-account", "installation": id]]).write(to: root.appendingPathComponent("running.json"))
-    for mode in ["fail", "retry", "verify", "activate"] {
+    for mode in ["recover", "verify", "activate"] {
         if mode == "activate" {
             let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
             let data = Data(("const _plugin = \"donutgram\";\nconst manifest = " + json + ";\nexport default definePlugin(manifest,{async activate(api){}});").utf8)
@@ -75,7 +68,6 @@ func runInterruptedRecoveryTests() throws {
             device["installations"] = records
             try JSONSerialization.data(withJSONObject: device).write(to: stateURL)
         }
-        if mode == "retry" { try state(padding: 0).write(to: stateURL) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = [CommandLine.arguments[1]]
@@ -88,7 +80,7 @@ func runInterruptedRecoveryTests() throws {
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0, "recovery child " + mode)
     }
-    print("interrupted recovery preserves markers through failed persistence and retries once: passed")
+    print("interrupted recovery at the state limit survives restart without external cleanup: passed")
 }
 
 func runMarkerWriteFailureTests(child: Bool = false) throws {
