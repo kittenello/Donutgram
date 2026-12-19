@@ -119,6 +119,18 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.runCommand(installationId: id, commandId: "step", input: .number(2), completion: $0) }.get()
     }
 
+    func testCommandLimitMatchesRuntime() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
+        let plugin = try self.package(permissions: [ui], body: """
+            for (let i=0;i<64;i++) await api.commands.register({id:'c'+i,title:'test',placement:'settings',run(){}});
+            try { await api.commands.register({id:'extra',title:'test',placement:'settings',run(){}}); throw Error('overflow'); }
+            catch (e) { if (e.code !== 'invalid_command') throw e; }
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        XCTAssertEqual(self.manager.commands.filter { $0.installationId == id }.count, 64)
+    }
+
     func testStartupPublishesCommandsTogether() throws {
         let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
         let plugin = try self.package(permissions: [permission], body: "for(let i=0;i<16;i++)await api.commands.register({id:'c'+i,title:'c',placement:'settings',run:()=>{}})")
