@@ -382,10 +382,16 @@ private final class DGPluginPage {
             // A grant matches by capability, scope and origins, as in the host: an update may reword the reason of a
             // permission the user already granted.
             let granted = Set(item.grants.map(DGPluginPolicy.permissionKey))
+            let settingsGrants = Set((item.settingsGrants ?? []).map(DGPluginPolicy.permissionKey))
             for (index, permission) in (item.manifest.permissions + item.manifest.optionalPermissions).enumerated() {
                 let section = Int32(index + 1)
-                add(section, .toggle, "grant:\(index)", dgPluginPermissionTitle(permission, russian: self.russian), value: granted.contains(DGPluginPolicy.permissionKey(permission)), enabled: item.trust != "revoked")
-                let detail = dgPluginPermissionDetail(permission, required: index < item.manifest.permissions.count, russian: self.russian)
+                let key = DGPluginPolicy.permissionKey(permission)
+                let settingsOnly = !granted.contains(key) && settingsGrants.contains(key)
+                add(section, .toggle, "grant:\(index)", dgPluginPermissionTitle(permission, russian: self.russian), value: granted.contains(key) || settingsOnly, enabled: item.trust != "revoked")
+                var detail = dgPluginPermissionDetail(permission, required: index < item.manifest.permissions.count, russian: self.russian)
+                if settingsOnly {
+                    detail += "\n" + self.tr("Разрешено только в настройках плагина.", "Allowed only in plugin settings.")
+                }
                 add(section, .text, "", permission.reason.isEmpty ? detail : detail + "\n" + permission.reason)
             }
         case let .settings(id):
@@ -393,7 +399,11 @@ private final class DGPluginPage {
             let properties = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue ?? [:]
             let commands = self.manager.commands.filter { $0.installationId == id && $0.placement == "settings" }
             for command in commands { add(0, .action, "command:" + command.id, command.title) }
-            if properties.isEmpty && commands.isEmpty { add(0, .text, "", self.settingsLoading ? self.tr("Загрузка настроек…", "Loading settings…") : self.tr("У плагина нет настроек.", "This plugin has no settings.")) }
+            if commands.isEmpty && self.manager.pausedByPowerSaving && item.settingsGrants?.contains(where: { $0.capability == "ui.contribute" }) == true {
+                add(0, .text, "", self.tr("Команды плагина недоступны в режиме энергосбережения.", "Plugin commands are unavailable in Low Power Mode."))
+            } else if properties.isEmpty && commands.isEmpty {
+                add(0, .text, "", self.settingsLoading ? self.tr("Загрузка настроек…", "Loading settings…") : self.tr("У плагина нет настроек.", "This plugin has no settings."))
+            }
             for (index, key) in properties.keys.sorted().enumerated() {
                 guard let schema = properties[key]?.objectValue else { continue }
                 let title = schema["title"]?.stringValue ?? key

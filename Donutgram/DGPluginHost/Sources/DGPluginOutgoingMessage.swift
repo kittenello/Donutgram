@@ -18,6 +18,10 @@ public enum DGPluginOutgoingMessage {
         return safe
     }
 
+    public static func textChanged(original: String, replacement: String) -> Bool {
+        return !original.utf16.elementsEqual(replacement.utf16)
+    }
+
     public static func replacementEdit(original: String, replacement: String) -> (range: NSRange, text: String) {
         let old = Array(original.unicodeScalars)
         let new = Array(replacement.unicodeScalars)
@@ -42,7 +46,8 @@ public enum DGPluginOutgoingMessage {
               values["cancel"] == nil || values["cancel"] == .bool(false) || values["cancel"] == .bool(true) else { throw DGPluginError(code: "invalid_argument", message: "invalid outgoing message replacement") }
         let replacement = values["text"]?.stringValue ?? text
         guard values["text"] == nil || values["text"]?.stringValue != nil,
-              !replacement.isEmpty, replacement.utf16.count <= 4096 else { throw DGPluginError(code: "invalid_argument", message: "invalid outgoing message text") }
+              replacement.utf16.count <= 4096,
+              replacement.unicodeScalars.contains(where: { $0 != " " && $0 != "\t" && $0 != "\n" && $0 != "\u{200C}" }) else { throw DGPluginError(code: "invalid_argument", message: "invalid outgoing message text") }
         return .object(["text": .string(replacement), "cancelled": .bool(original["cancelled"] == .bool(true) || values["cancel"] == .bool(true))])
     }
 }

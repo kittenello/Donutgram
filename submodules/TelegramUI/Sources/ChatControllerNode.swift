@@ -5617,7 +5617,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
 
             self.historyNode.justSentTextMessage = true
-            let sendUrlPreview = pluginInput == nil || pluginInput == textInputPanelNode.inputTextState ? self.chatPresentationInterfaceState.urlPreview : nil
+            let pluginChangedText = pluginInput.map { !$0.content.plainText.utf16.elementsEqual(textInputPanelNode.inputTextState.content.plainText.utf16) } ?? false
+            let sendUrlPreview = pluginChangedText ? nil : self.chatPresentationInterfaceState.urlPreview
+            let disabledUrls = self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews
+            let disableLinkPreviews: Bool
+            if pluginChangedText, let pluginInput, !disabledUrls.isEmpty {
+                disableLinkPreviews = detectUrls(pluginInput.inputText).contains(where: { disabledUrls.contains($0) })
+            } else {
+                disableLinkPreviews = sendUrlPreview.map { disabledUrls.contains($0.url) } ?? false
+            }
             var messages: [EnqueueMessage] = []
             
             let effectiveInputText: NSAttributedString
@@ -5813,13 +5821,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             } else {
                 
                 var mediaReference: AnyMediaReference?
-                var webpage: TelegramMediaWebpage?
-                if let urlPreview = sendUrlPreview {
-                    if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
-                    } else {
-                        webpage = urlPreview.webPage
-                    }
-                }
+                let webpage = disableLinkPreviews ? nil : sendUrlPreview?.webPage
                 mediaReference = webpage.flatMap(AnyMediaReference.standalone)
                 
                 if let postSuggestionState = effectivePresentationInterfaceState.interfaceState.postSuggestionState, let editingOriginalMessageId = postSuggestionState.editingOriginalMessageId {
@@ -5840,12 +5842,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: composeContent), fullInstantPage: nil)]
 
                     // url-preview attribute parity (duplicated, not shared, to keep the text loop byte-identical)
-                    if let urlPreview = sendUrlPreview {
-                        if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
-                            attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
-                        } else {
-                            attributes.append(WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false))
-                        }
+                    if disableLinkPreviews {
+                        attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                    } else if let urlPreview = sendUrlPreview {
+                        attributes.append(WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false))
                     }
 
                     // bubble-up parity: same harvested source + dedupe + ">1 → clear" rule as the text loop,
@@ -5877,12 +5877,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
                             }
                             
-                            if let urlPreview = sendUrlPreview {
-                                if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
-                                    attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
-                                } else {
-                                    attributes.append(WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false))
-                                }
+                            if disableLinkPreviews {
+                                attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
+                            } else if let urlPreview = sendUrlPreview {
+                                attributes.append(WebpagePreviewMessageAttribute(leadingPreview: !urlPreview.positionBelowText, forceLargeMedia: urlPreview.largeMedia, isManuallyAdded: true, isSafe: false))
                             }
                             
                             var bubbleUpEmojiOrStickersets: [ItemCollectionId] = []

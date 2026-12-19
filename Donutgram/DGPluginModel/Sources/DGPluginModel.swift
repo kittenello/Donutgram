@@ -165,11 +165,12 @@ public struct DGPluginInstallation: Codable, Equatable {
     public var enabled: Bool
     public var state: DGPluginState
     public var grants: [DGPluginPermission]
+    public var settingsGrants: [DGPluginPermission]?
     public var settings: [String: DGPluginJSON]
     public var lastError: String?
-    public init(id: String, manifest: DGPluginManifest, digest: String, trust: String, enabled: Bool = false, state: DGPluginState = .installedDisabled, grants: [DGPluginPermission] = [], settings: [String: DGPluginJSON] = [:], lastError: String? = nil) {
+    public init(id: String, manifest: DGPluginManifest, digest: String, trust: String, enabled: Bool = false, state: DGPluginState = .installedDisabled, grants: [DGPluginPermission] = [], settingsGrants: [DGPluginPermission]? = nil, settings: [String: DGPluginJSON] = [:], lastError: String? = nil) {
         self.id = id; self.manifest = manifest; self.digest = digest; self.trust = trust; self.enabled = enabled
-        self.state = state; self.grants = grants; self.settings = settings; self.lastError = lastError
+        self.state = state; self.grants = grants; self.settingsGrants = settingsGrants; self.settings = settings; self.lastError = lastError
     }
 }
 

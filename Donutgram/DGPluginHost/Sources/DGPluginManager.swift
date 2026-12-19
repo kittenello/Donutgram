@@ -850,25 +850,25 @@ public final class DGPluginManager {
             self.coordinator.queue.async {
                 execution.busy = false
                 execution.pendingTransforms.removeValue(forKey: requestId)
-                if operation.finished {
-                    guard self.current(id, generation) else { return }
-                    if case let .failure(error) = outcome, error.code != "plugin_rejected" && error.code != "runtime_busy" {
-                        self.fail(id: id, message: "outgoing message handler exceeded its budget or stopped")
-                    } else {
-                        self.refreshDeferredViewModels()
-                        self.drainEvents(id: id)
-                    }
+                guard self.current(id, generation) else {
+                    if !operation.finished { completion(.failure(DGPluginError(code: "cancelled", message: "outgoing plugin permission changed"))) }
                     return
                 }
-                guard self.current(id, execution.generation), execution.transforms[registration.id]?.slot == "outgoing" else { completion(.failure(DGPluginError(code: "cancelled", message: "outgoing plugin permission changed"))); return }
+                if case let .failure(error) = outcome, error.code != "plugin_rejected" && error.code != "runtime_busy" {
+                    self.fail(id: id, message: "outgoing message handler exceeded its budget or stopped")
+                    if !operation.finished { completion(.failure(DGPluginError(code: "runtime_error", message: "outgoing plugin stopped; the draft was kept"))) }
+                    return
+                }
+                guard !operation.finished, execution.transforms[registration.id]?.token == registration.token else {
+                    self.refreshDeferredViewModels()
+                    self.drainEvents(id: id)
+                    if !operation.finished { completion(.failure(DGPluginError(code: "cancelled", message: "outgoing plugin permission changed"))) }
+                    return
+                }
                 switch outcome {
                 case .success where pending.result != nil:
                     execution.outgoingFailures = 0
                     self.applyOutgoingInterceptors(registrations, index: index + 1, input: pending.result!, operation: operation, completion: completion)
-                case let .failure(error) where error.code != "plugin_rejected" && error.code != "runtime_busy":
-                    self.fail(id: id, message: "outgoing message handler exceeded its budget or stopped")
-                    completion(.failure(DGPluginError(code: "runtime_error", message: "outgoing plugin stopped; the draft was kept")))
-                    return
                 default:
                     // The handler's own error (or a busy runtime): keep the plugin running and the draft unsent. A handler
                     // that fails three times in a row would block every send, so it stops the plugin.
@@ -954,7 +954,13 @@ public final class DGPluginManager {
             self.coordinator.queue.async {
                 execution.busy = false
                 execution.pendingTransforms.removeValue(forKey: requestId)
-                guard revision == self.viewModelRevision, self.current(id, execution.generation), execution.transforms[registration.id] != nil else {
+                guard self.current(id, execution.generation) else { completion(input, false); return }
+                if case let .failure(error) = outcome, error.code != "plugin_rejected" && error.code != "runtime_busy" {
+                    self.fail(id: id, message: "plugin view-model transform exceeded its budget or stopped")
+                    completion(input, false)
+                    return
+                }
+                guard revision == self.viewModelRevision, execution.transforms[registration.id]?.token == registration.token else {
                     completion(input, false)
                     if self.current(id, execution.generation) { self.refreshDeferredViewModels(); self.drainEvents(id: id) }
                     return
@@ -962,10 +968,8 @@ public final class DGPluginManager {
                 let output: DGPluginJSON
                 if case .success = outcome, let result = pending.result {
                     execution.transformFailures = 0; output = result
-                } else if case let .failure(error) = outcome, error.code != "plugin_rejected" {
-                    if error.code == "runtime_busy" { completion(input, true); return }
-                    self.fail(id: id, message: "plugin view-model transform exceeded its budget or stopped")
-                    completion(input, false)
+                } else if case let .failure(error) = outcome, error.code == "runtime_busy" {
+                    completion(input, true)
                     return
                 } else {
                     // A rejected handler or a missing result keeps the native order; three in a row stop the plugin.
@@ -1022,7 +1026,8 @@ public final class DGPluginManager {
             else { state = .installedDisabled }
             icons[record.id] = coordinator.icon(record)
             let trust = (coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) ? "revoked" : record.trust
-            return DGPluginInstallation(id: record.id, manifest: record.manifest, digest: record.digest, trust: trust, enabled: account.enabled, state: state, grants: account.grants, settings: account.settings, lastError: account.lastError ?? coordinator.startupError?.message)
+            let local = trust == "revoked" ? [] : self.settingsPermissions(record)
+            return DGPluginInstallation(id: record.id, manifest: record.manifest, digest: record.digest, trust: trust, enabled: account.enabled, state: state, grants: account.grants, settingsGrants: local, settings: account.settings, lastError: account.lastError ?? coordinator.startupError?.message)
         }
         let commands = executions.values.filter { $0.state == .running }.flatMap { $0.commands }.sorted { ($0.installationId, $0.id) < ($1.installationId, $1.id) }
         var transformSlots = Set<String>()
@@ -1229,7 +1234,7 @@ public final class DGPluginManager {
     }
 
     public func setGrant(id: String, permission: DGPluginPermission, granted: Bool, reviewedDigest: String, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
-        updateGrants(id: id, completion: completion) { record, current in
+        updateGrants(id: id, revoking: granted ? nil : permission, completion: completion) { record, current in
             guard record.digest == reviewedDigest else { throw DGPluginError(code: "revision_conflict", message: "plugin package changed; review permissions again") }
             let identity = DGPluginPolicy.permissionKey(permission)
             var updated = current.filter { DGPluginPolicy.permissionKey($0) != identity }
@@ -1238,7 +1243,7 @@ public final class DGPluginManager {
         }
     }
 
-    private func updateGrants(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void, update: @escaping (DGPluginStoredRecord, [DGPluginPermission]) throws -> [DGPluginPermission]) {
+    private func updateGrants(id: String, revoking: DGPluginPermission? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void, update: @escaping (DGPluginStoredRecord, [DGPluginPermission]) throws -> [DGPluginPermission]) {
         coordinator.queue.async {
             do {
                 try self.requireAccount()
@@ -1251,7 +1256,10 @@ public final class DGPluginManager {
                 guard permissions.allSatisfy({ declared.contains(DGPluginPolicy.permissionKey($0)) }) else { throw DGPluginError(code: "permission_denied", message: "permission was not declared by this package") }
                 let previous = Set(account.grants.map(DGPluginPolicy.permissionKey))
                 let local = Set(self.settingsPermissions(record).map(DGPluginPolicy.permissionKey))
-                let denied = (account.deniedSettingsPermissions ?? []).union(previous.intersection(local)).subtracting(permissions.map(DGPluginPolicy.permissionKey))
+                let requested = Set(permissions.map(DGPluginPolicy.permissionKey))
+                var revoked = previous.subtracting(requested)
+                if let revoking { revoked.insert(DGPluginPolicy.permissionKey(revoking)) }
+                let denied = (account.deniedSettingsPermissions ?? []).union(revoked.intersection(local)).subtracting(requested)
                 account.deniedSettingsPermissions = denied.isEmpty ? nil : denied
                 account.grants = permissions
                 account.lastError = nil
@@ -1260,12 +1268,23 @@ public final class DGPluginManager {
                 // starts again; one that lost a required permission cannot run and turns off.
                 let restart = account.enabled && self.requiredGranted(record, account)
                 if !restart { account.enabled = false }
-                self.stop(id: id)
                 self.coordinator.state.installations[index].accounts[self.accountKey] = account
                 do { try self.coordinator.persist() } catch {
+                    self.coordinator.state.installations[index] = record
+                    if !revoked.isEmpty {
+                        self.stop(id: id)
+                        var safe = self.account(record)
+                        safe.enabled = false
+                        safe.grants.removeAll { revoked.contains(DGPluginPolicy.permissionKey($0)) }
+                        safe.deniedSettingsPermissions = (safe.deniedSettingsPermissions ?? []).union(revoked.intersection(local))
+                        self.coordinator.state.installations[index].accounts[self.accountKey] = safe
+                        self.coordinator.stateBytes = nil
+                        self.coordinator.scheduleSave()
+                    }
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "unable to save plugin state; changes may not survive restart")
                 }
+                self.stop(id: id)
                 if restart { self.start(id: id, completion: completion) }
                 else { self.coordinator.publishAll(); DispatchQueue.main.async { completion(.success(())) } }
             } catch { self.complete(completion, error: error) }

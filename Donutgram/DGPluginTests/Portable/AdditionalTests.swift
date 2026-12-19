@@ -66,8 +66,8 @@ private func portableFault(_ operation: String?) {
     test.wait(for: [configured], timeout: 3)
 }
 
-private func portablePackage(id: String, version: String = "1.0.0", body: String = "") throws -> DGVerifiedPluginPackage {
-    let manifest = DGPluginManifest(id: id, name: "portable persistence fixture", version: version, description: "isolated production lifecycle fixture")
+private func portablePackage(id: String, version: String = "1.0.0", optionalPermissions: [DGPluginPermission] = [], body: String = "") throws -> DGVerifiedPluginPackage {
+    let manifest = DGPluginManifest(id: id, name: "portable persistence fixture", version: version, description: "isolated production lifecycle fixture", optionalPermissions: optionalPermissions)
     let json = String(data: try JSONEncoder().encode(manifest), encoding: .utf8)!
     let source = "const _plugin = \"donutgram\";\nconst manifest = " + json + ";\nexport default definePlugin(manifest,{activate(){" + body + "}});"
     return try DGPluginInstaller.preview(data: Data(source.utf8), fileName: "fixture.donut.js")
@@ -77,9 +77,22 @@ func runPersistenceFaultTests() throws {
     let manager = DGPluginManager.shared(accountKey: "fault-tests-" + UUID().uuidString)
     manager.setAccountActive(true)
     manager.setGloballyEnabled(true)
-    let first = try portablePackage(id: "dev.example.fault-" + UUID().uuidString.lowercased())
+    let permission = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "test")
+    let first = try portablePackage(id: "dev.example.fault-" + UUID().uuidString.lowercased(), optionalPermissions: [permission])
     let id = try portableResult { manager.install(first, completion: $0) }.get()
     defer { portableFault(nil); _ = portableResult { manager.remove(id: id, completion: $0) }; manager.setAccountActive(false) }
+    try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+    let originalScope = try XCTUnwrap(manager.nativeScope(installationId: id))
+    portableFault("persist")
+    XCTAssertThrowsError(try portableResult { manager.setGrant(id: id, permission: permission, granted: true, reviewedDigest: first.digest, completion: $0) }.get())
+    XCTAssertEqual(manager.nativeScope(installationId: id), originalScope)
+    XCTAssertEqual(manager.installations.first { $0.id == id }?.grants, [])
+    try portableResult { manager.setGrant(id: id, permission: permission, granted: true, reviewedDigest: first.digest, completion: $0) }.get()
+    portableFault("persist")
+    XCTAssertThrowsError(try portableResult { manager.setGrant(id: id, permission: permission, granted: false, reviewedDigest: first.digest, completion: $0) }.get())
+    XCTAssertEqual(manager.installations.first { $0.id == id }?.enabled, false)
+    XCTAssertEqual(manager.installations.first { $0.id == id }?.grants, [])
+    XCTAssertNil(manager.nativeScope(installationId: id))
     try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
     let initialScope = try XCTUnwrap(manager.nativeScope(installationId: id))
     let test = XCTestCase()

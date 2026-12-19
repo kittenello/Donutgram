@@ -685,6 +685,62 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(error.code, "stale_handle")
     }
 
+    func testOutgoingReplacementPreservesExactUnicodeAndRejectsBlankText() throws {
+        let original = "e\u{301}"
+        XCTAssertTrue(DGPluginOutgoingMessage.textChanged(original: original, replacement: "é"))
+        let edit = DGPluginOutgoingMessage.replacementEdit(original: original, replacement: "é")
+        XCTAssertEqual(edit.range, NSRange(location: 0, length: 2))
+        XCTAssertEqual(Array(edit.text.utf16), [0xe9])
+        let input = try DGPluginOutgoingMessage.input(original)
+        for value in [" ", "\t\n", " \u{200C}"] {
+            XCTAssertThrowsError(try DGPluginOutgoingMessage.apply(input: input, patch: .object(["text": .string(value)])))
+        }
+    }
+
+    func testDisposedInterceptorCannotHideRuntimeFailure() throws {
+        let grant = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "test")
+        let plugin = try self.package(permissions: [grant], body: "const r=await api.messages.beforeSend({id:'x'},async()=>{await r.dispose();return new Promise(()=>{});});")
+        let id = try self.install(plugin, permissions: [grant])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let outcome = self.result { self.manager.interceptOutgoingText("draft", completion: $0) }
+        guard case let .failure(error) = outcome else { return XCTFail("expected runtime failure") }
+        XCTAssertEqual(error.code, "runtime_error")
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.state, .failed)
+    }
+
+    func testDisposedViewTransformCannotHideRuntimeFailure() throws {
+        let grant = DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "test")
+        let plugin = try self.package(permissions: [grant], body: "const r=await api.transforms.register({id:'x',slot:'profile'},async()=>{await r.dispose();return new Promise(()=>{});});")
+        let id = try self.install(plugin, permissions: [grant])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let stopped = self.expectation(description: "failed transform stopped")
+        var finished = false
+        let observer = self.manager.observe {
+            if !finished, self.manager.installations.first(where: { $0.id == id })?.state == .failed {
+                finished = true
+                stopped.fulfill()
+            }
+        }
+        defer { self.manager.removeObserver(observer) }
+        let input = DGPluginJSON.object(["panes": .array([.object(["id": .string("stories"), "empty": .bool(true)])])])
+        _ = self.manager.transformedViewModel(slot: "profile", input: input, update: {})
+        self.wait(for: [stopped], timeout: 3)
+    }
+
+    func testSettingsOnlyPermissionCanBeRevokedBeforeEnabling() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings")
+        let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "storage")
+        let plugin = try self.package(permissions: [ui, storage], body: "if(await api.capabilities.has('storage.local'))throw Error('unexpected storage');")
+        let id = try self.install(plugin)
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settingsGrants, [ui, storage])
+        try self.result { self.manager.setGrant(id: id, permission: storage, granted: false, reviewedDigest: plugin.digest, completion: $0) }.get()
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settingsGrants, [ui])
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.grants, [])
+        let owner = UUID()
+        defer { self.manager.closeSettings(id: id, owner: owner) }
+        try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
+    }
+
     func testOutgoingTextRunsBeforeSendAndCanCancel() throws {
         let permission = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "replace a typed command")
         let package = try self.package(permissions: [permission], body: "await api.messages.beforeSend({id:'text-command'},input=>input.text==='.testdonut'?{text:'replacement'}:input.text==='.cancel'?{cancel:true}:{});")

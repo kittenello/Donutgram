@@ -89,8 +89,9 @@ extension ChatControllerImpl {
             case let .success(replacement?):
                 guard manager.outgoingTokens == tokens else { return }
                 let edit = DGPluginOutgoingMessage.replacementEdit(original: text, replacement: replacement)
-                let expected = replacement == text ? draft : draft.replacingFlatRange(edit.range, with: edit.text)
-                guard expected.content.plainText == replacement, replacement == text || DGPluginOutgoingMessage.replacementPreservesAttributes(draft.inputText, range: edit.range) else {
+                let changed = DGPluginOutgoingMessage.textChanged(original: text, replacement: replacement)
+                let expected = changed ? draft.replacingFlatRange(edit.range, with: edit.text) : draft
+                guard expected.content.plainText.utf16.elementsEqual(replacement.utf16), !changed || DGPluginOutgoingMessage.replacementPreservesAttributes(draft.inputText, range: edit.range) else {
                     self.dgPresentPluginNotice(title: pluginName ?? self.dgPluginText("Плагин", "Plugin"), text: self.dgPluginText("Сообщение не отправлено: замену невозможно применить к форматированию.", "The message was not sent: the replacement cannot be applied to this formatting."))
                     return
                 }
