@@ -943,6 +943,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     }
                 }
                 for id in removedIds {
+                    dgRemovePluginAccount(key: String(id.int64))
                     hadUpdates = true
                     if let index = self.activeAccountsValue?.accounts.firstIndex(where: { $0.0 == id }) {
                         self.activeAccountsValue?.accounts.remove(at: index)

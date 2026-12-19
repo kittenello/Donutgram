@@ -873,6 +873,13 @@ private let dgPluginMemoryObserver = NotificationCenter.default.addObserver(forN
 
 private var dgPluginAccountBindings: [String: Disposable] = [:]
 
+public func dgRemovePluginAccount(key: String) {
+    precondition(Thread.isMainThread)
+    dgPluginAccountBindings.removeValue(forKey: key)?.dispose()
+    dgPluginDocumentImports.removeValue(forKey: key)?.finish(nil)
+    DGPluginManager.removeAccount(key: key)
+}
+
 public func dgBindPluginAccount(context: AccountContext) {
     precondition(Thread.isMainThread)
     let key = String(context.account.id.int64)

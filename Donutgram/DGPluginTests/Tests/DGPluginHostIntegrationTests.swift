@@ -75,6 +75,21 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.settings["first"], .bool(true))
     }
 
+    func testRemovingAccountDiscardsItsSettingsAndRejectsLateWrites() throws {
+        let key = "retired-" + UUID().uuidString
+        let other = DGPluginManager.shared(accountKey: key)
+        let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["flag": .object(["title": .string("flag"), "type": .string("boolean")])])])
+        let package = try self.package(schema: schema, body: "")
+        let id = try self.install(package)
+        try self.result { self.manager.updateSettings(id: id, values: ["flag": .bool(true)], completion: $0) }.get()
+        try self.result { other.updateSettings(id: id, values: ["flag": .bool(false)], completion: $0) }.get()
+        DGPluginManager.removeAccount(key: key)
+        XCTAssertThrowsError(try self.result { other.updateSettings(id: id, values: [:], completion: $0) }.get())
+        XCTAssertTrue(other.installations.isEmpty)
+        XCTAssertTrue(DGPluginManager.shared(accountKey: key).installations.isEmpty)
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settings["flag"], .bool(true))
+    }
+
     func testSingleGrantUpdatesRetainOtherQueuedChanges() throws {
         let first = DGPluginPermission(capability: "composer.read", scope: "activeComposer", reason: "first")
         let second = DGPluginPermission(capability: "messages.selection.read", scope: "activeSelection", reason: "second")

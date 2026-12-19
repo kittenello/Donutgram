@@ -418,6 +418,8 @@ public struct DGPluginViewTransformState: Equatable {
 public final class DGPluginManager {
     private static let registryLock = NSLock()
     private static var registry: [String: DGPluginManager] = [:]
+    private static var removedKeys = Set<String>()
+    private var removed = false
     private let coordinator = DGPluginCoordinator.shared
     private let accountKey: String
     private let snapshotLock = NSLock()
@@ -478,6 +480,10 @@ public final class DGPluginManager {
         defer { registryLock.unlock() }
         if let manager = registry[accountKey] { return manager }
         let manager = DGPluginManager(accountKey: accountKey)
+        if removedKeys.contains(accountKey) {
+            manager.removed = true
+            return manager
+        }
         registry[accountKey] = manager
         manager.coordinator.queue.async { manager.publish() }
         return manager
@@ -490,6 +496,43 @@ public final class DGPluginManager {
 
     private init(accountKey: String) {
         self.accountKey = accountKey
+    }
+
+    public static func removeAccount(key: String) {
+        let coordinator = DGPluginCoordinator.shared
+        coordinator.queue.async {
+            registryLock.lock()
+            removedKeys.insert(key)
+            let manager = registry.removeValue(forKey: key)
+            registryLock.unlock()
+            manager?.removed = true
+            manager?.stopAll()
+            manager?.settingsOwners.removeAll()
+            if coordinator.activeAccountKey == key { coordinator.activeAccountKey = nil }
+            for index in coordinator.state.installations.indices {
+                coordinator.state.installations[index].accounts.removeValue(forKey: key)
+                coordinator.state.installations[index].previous?.accounts.removeValue(forKey: key)
+            }
+            if let manager {
+                manager.snapshotLock.lock()
+                manager.consoleLines.removeAll()
+                manager.snapshotInstallations.removeAll()
+                manager.snapshotCommands.removeAll()
+                manager.snapshotDiagnostics.removeAll()
+                manager.adapter = nil
+                manager.renderAdapter = nil
+                manager.callbackErrorAdapter = nil
+                manager.snapshotLock.unlock()
+            }
+            coordinator.stateBytes = nil
+            coordinator.scheduleSave()
+            coordinator.saveIfPending()
+            coordinator.publishAll()
+        }
+    }
+
+    private func requireAccount() throws {
+        if removed { throw DGPluginError(code: "cancelled", message: "account was removed") }
     }
 
     public static func handleMemoryWarning() {
@@ -509,7 +552,7 @@ public final class DGPluginManager {
         let coordinator = DGPluginCoordinator.shared
         let manager = key.map { shared(accountKey: $0) }
         coordinator.queue.async {
-            guard coordinator.activeAccountKey != key else { return }
+            guard manager?.removed != true, coordinator.activeAccountKey != key else { return }
             coordinator.stopAll()
             coordinator.activeAccountKey = key
             manager?.reconcile()
@@ -948,6 +991,7 @@ public final class DGPluginManager {
     }
 
     fileprivate func publish() {
+        guard !removed else { return }
         var icons: [String: Data] = [:]
         let values = coordinator.state.installations.map { record -> DGPluginInstallation in
             let account = self.account(record)
@@ -1021,6 +1065,7 @@ public final class DGPluginManager {
     public func install(_ preview: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 let package = try DGPluginInstaller.preview(data: preview.originalData, fileName: preview.fileName)
                 guard package.digest == preview.digest else { throw DGPluginError(code: "integrity_error", message: "package changed since preview") }
                 try DGPluginPolicy.validateProfile(package.manifest)
@@ -1090,6 +1135,7 @@ public final class DGPluginManager {
     public func setEnabled(id: String, enabled: Bool, reviewedDigest: String? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is no longer available") }
                 let record = self.coordinator.state.installations[index]
                 var account = self.account(record)
@@ -1138,6 +1184,7 @@ public final class DGPluginManager {
 
     public func setGloballyEnabled(_ enabled: Bool) {
         coordinator.queue.async {
+            guard !self.removed else { return }
             let previous = self.coordinator.state.globallyEnabled
             self.coordinator.state.globallyEnabled = enabled
             if !enabled { self.coordinator.stopAll() }
@@ -1169,6 +1216,7 @@ public final class DGPluginManager {
     private func updateGrants(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void, update: @escaping (DGPluginStoredRecord, [DGPluginPermission]) throws -> [DGPluginPermission]) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is unavailable") }
                 let record = self.coordinator.state.installations[index]
                 var account = self.account(record)
@@ -1223,7 +1271,7 @@ public final class DGPluginManager {
 
     public func rollback(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
-            do { try self.restorePrevious(id: id); self.coordinator.publishAll(); DispatchQueue.main.async { completion(.success(())) } }
+            do { try self.requireAccount(); try self.restorePrevious(id: id); self.coordinator.publishAll(); DispatchQueue.main.async { completion(.success(())) } }
             catch { self.complete(completion, error: error) }
         }
     }
@@ -1252,6 +1300,7 @@ public final class DGPluginManager {
     public func setPublisherRevoked(_ identity: String, revoked: Bool, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 guard identity.hasPrefix("ed25519:"), identity.count == 72, identity.dropFirst(8).allSatisfy({ $0.isHexDigit }) else { throw DGPluginError(code: "invalid_argument", message: "invalid publisher fingerprint") }
                 var identities = Set(self.coordinator.state.revokedPublishers ?? [])
                 if revoked { identities.insert(identity) } else { identities.remove(identity) }
@@ -1277,6 +1326,7 @@ public final class DGPluginManager {
     private func mutate(id: String, stop: Bool = true, clearPrevious: Bool = false, completion: @escaping (Result<Void, DGPluginError>) -> Void, action: @escaping (DGPluginStoredRecord, inout DGPluginAccountRecord) throws -> Void) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is unavailable") }
                 let record = self.coordinator.state.installations[index]
                 var account = self.account(record)
@@ -1312,6 +1362,7 @@ public final class DGPluginManager {
     public func remove(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
+                try self.requireAccount()
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id }) else { throw DGPluginError(code: "stale_handle", message: "installation is already removed") }
                 self.coordinator.state.installations[index].removing = true
                 do { try self.coordinator.persist() } catch {
@@ -1353,7 +1404,7 @@ public final class DGPluginManager {
     fileprivate func stopAll() { for id in Array(executions.keys) { stop(id: id) } }
 
     fileprivate func reconcile() {
-        guard coordinator.activeAccountKey == accountKey else { return }
+        guard !removed, coordinator.activeAccountKey == accountKey else { return }
         for record in coordinator.state.installations where !record.removing {
             let account = self.account(record)
             if coordinator.state.globallyEnabled && account.enabled && account.failures < 3 && account.lastError == nil && (executions[record.id] == nil || executions[record.id]?.settingsOnly == true) { start(id: record.id, completion: { _ in }) }
