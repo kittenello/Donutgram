@@ -3,6 +3,16 @@ import Foundation
 import CoreGraphics
 #endif
 
+for size in [CGSize(width: 320, height: 568), CGSize(width: 568, height: 190), CGSize(width: 375, height: 250)] {
+    let bounds = CGRect(origin: .zero, size: size)
+    for height in [CGFloat(36), 900, 6000] {
+        let frames = DGPluginConfirmationLayout(bounds: bounds, width: min(360, size.width - 24), textHeight: height)
+        precondition(bounds.contains(frames.panel))
+        precondition(frames.scroll.maxY <= frames.cancel.minY && frames.scroll.height > 0)
+        precondition(frames.cancel.maxX <= frames.confirm.minX)
+        precondition(frames.confirm.maxY <= frames.panel.height && frames.confirm.maxX <= frames.panel.width)
+    }
+}
 var cases = 0
 for width in stride(from: CGFloat(200), through: 1024, by: 16) {
     for scale in [CGFloat(0.8), 1, 1.25, 1.5, 2] {

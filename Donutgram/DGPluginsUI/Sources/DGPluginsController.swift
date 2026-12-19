@@ -737,10 +737,8 @@ func dgConfirmPluginAccess(context: AccountContext, controller: ViewController, 
     }
     let title = russian ? "Включить «\(name)»?" : "Turn on “\(name)”?"
     let text = lines.joined(separator: "\n")
-    controller.present(textAlertController(context: context, title: title, text: text, actions: [
-        TextAlertAction(type: .genericAction, title: russian ? "Отмена" : "Cancel", action: cancel),
-        TextAlertAction(type: .defaultAction, title: russian ? "Разрешить" : "Allow", action: enable)
-    ], dismissOnOutsideTap: false), in: .window(.root))
+    controller.view.endEditing(true)
+    controller.present(dgPluginConfirmationController(context: context, title: title, text: text, confirmTitle: russian ? "Разрешить" : "Allow", cancel: cancel, confirm: enable), in: .window(.root))
 }
 
 private final class DGPluginPageController: ItemListController {

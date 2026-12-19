@@ -337,10 +337,14 @@ extension ChatControllerImpl {
             alert?.dismiss(); alert = nil; completion(result)
         }
         let confirmationCurrent = { state.isCurrent() && chatCurrent() && validity() }
-        let controller = textAlertController(context: context, title: title, text: text, actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: { finish(.failure(DGPluginError(code: "cancelled", message: "native action cancelled"))) }), TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {
+        let controller = dgPluginConfirmationController(context: context, title: title, text: text, confirmTitle: presentationData.strings.Common_OK, cancel: {
+            alert = nil
+            finish(.failure(DGPluginError(code: "cancelled", message: "native action cancelled")))
+        }, confirm: {
+            alert = nil
             guard state.accept(), confirmationCurrent() else { finish(.failure(DGPluginError(code: "cancelled", message: "native action is no longer current"))); return }
             accepted(finish, confirmationCurrent, resources)
-        })], dismissOnOutsideTap: false)
+        })
         alert = controller
         token = manager.ownNativeResource(installationId: installationId, scope: scope) { finish(.failure(DGPluginError(code: "cancelled", message: "plugin stopped"))) }
         guard let token else { finish(.failure(DGPluginError(code: "quota_exceeded", message: "native action resource limit reached"))); return }

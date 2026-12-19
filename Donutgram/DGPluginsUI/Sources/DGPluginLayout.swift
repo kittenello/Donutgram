@@ -3,6 +3,21 @@ import Foundation
 import CoreGraphics
 #endif
 
+struct DGPluginConfirmationLayout {
+    let panel: CGRect
+    let scroll: CGRect
+    let cancel: CGRect
+    let confirm: CGRect
+
+    init(bounds: CGRect, width: CGFloat, textHeight: CGFloat) {
+        let height = min(textHeight, max(1, bounds.height - 108))
+        self.panel = CGRect(x: bounds.midX - width / 2, y: bounds.midY - (height + 84) / 2, width: width, height: height + 84)
+        self.scroll = CGRect(x: 20, y: 20, width: width - 40, height: height)
+        self.cancel = CGRect(x: 8, y: height + 28, width: width / 2 - 12, height: 48)
+        self.confirm = self.cancel.offsetBy(dx: width / 2 - 4, dy: 0)
+    }
+}
+
 struct DGPluginCardLayout {
     let icon: CGRect
     let title: CGRect

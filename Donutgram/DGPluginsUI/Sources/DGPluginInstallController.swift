@@ -11,6 +11,78 @@ import DGPluginInstaller
 import DGPluginHost
 import UndoUI
 
+public func dgPluginConfirmationController(context: AccountContext, title: String, text: String, confirmTitle: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> ViewController {
+    return DGPluginConfirmationController(data: context.sharedContext.currentPresentationData.with { $0 }, title: title, text: text, confirmTitle: confirmTitle, cancel: cancel, confirm: confirm)
+}
+
+private final class DGPluginConfirmationController: ViewController {
+    private let panel = UIView()
+    private let scroll = UIScrollView()
+    private let content = UILabel()
+    private let cancelButton = UIButton(type: .system)
+    private let confirmButton = UIButton(type: .system)
+    private var decision: ((Bool) -> Void)?
+
+    init(data: PresentationData, title: String, text: String, confirmTitle: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) {
+        super.init(navigationBarPresentationData: nil)
+        self.statusBar.statusBarStyle = .Ignore
+        self.blocksBackgroundWhenInOverlay = true
+        self.navigationPresentation = .flatModal
+        self.decision = { approved in if approved { confirm() } else { cancel() } }
+        let scale = min(2, max(0.8, data.listsFontSize.itemListBaseFontSize / 17))
+        let label = NSMutableAttributedString(string: title + "\n\n", attributes: [.font: UIFont.systemFont(ofSize: 17 * scale, weight: .semibold)])
+        label.append(NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 15 * scale)]))
+        self.content.numberOfLines = 0
+        self.content.attributedText = label
+        self.content.textColor = data.theme.list.itemPrimaryTextColor
+        self.panel.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+        self.panel.layer.cornerRadius = 22
+        self.scroll.contentInsetAdjustmentBehavior = .never
+        self.cancelButton.setTitle(data.strings.Common_Cancel, for: .normal)
+        self.confirmButton.setTitle(confirmTitle, for: .normal)
+        for button in [self.cancelButton, self.confirmButton] {
+            button.tintColor = data.theme.list.itemAccentColor
+            button.titleLabel?.font = .systemFont(ofSize: min(20, 17 * scale), weight: button === self.confirmButton ? .semibold : .regular)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.addTarget(self, action: #selector(self.choose(_:)), for: .touchUpInside)
+        }
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        self.displayNode.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        self.displayNode.view.addSubview(self.panel)
+        self.panel.addSubview(self.scroll)
+        self.scroll.addSubview(self.content)
+        self.panel.addSubview(self.cancelButton)
+        self.panel.addSubview(self.confirmButton)
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        let insets = layout.insets(options: [.statusBar, .input])
+        let bounds = CGRect(origin: .zero, size: layout.size).inset(by: UIEdgeInsets(top: insets.top, left: layout.safeInsets.left, bottom: insets.bottom, right: layout.safeInsets.right))
+        let width = min(360, max(44, bounds.width - 24))
+        let height = ceil(self.content.sizeThatFits(CGSize(width: width - 40, height: .greatestFiniteMagnitude)).height)
+        let frames = DGPluginConfirmationLayout(bounds: bounds, width: width, textHeight: height)
+        self.panel.frame = frames.panel
+        self.scroll.frame = frames.scroll
+        self.content.frame = CGRect(x: 0, y: 0, width: frames.scroll.width, height: height)
+        self.scroll.contentSize = self.content.bounds.size
+        self.cancelButton.frame = frames.cancel
+        self.confirmButton.frame = frames.confirm
+    }
+
+    @objc private func choose(_ button: UIButton) {
+        guard let decision else { return }
+        self.decision = nil
+        self.dismiss()
+        decision(button === self.confirmButton)
+    }
+}
+
 final class DGPluginInstallController: ViewController, UIGestureRecognizerDelegate {
     private let context: AccountContext
     private let package: DGVerifiedPluginPackage
