@@ -76,6 +76,7 @@ private final class DGPluginExecution {
     var transforms: [String: DGPluginRegisteredTransform] = [:]
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
     var transformFailures = 0
+    var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, DGPluginJSON)] = []
     var uiCallbacks: [DGPluginPendingUICallback] = []
     var eventFailures = 0
@@ -1722,6 +1723,14 @@ public final class DGPluginManager {
         case "settings.set":
             guard let values = arguments["values"]?.dgObject else { throw DGPluginError(code: "invalid_argument", message: "expected settings values") }
             try DGPluginPolicy.validateSettings(values, manifest: record.manifest)
+            if record.accounts[accountKey] != nil && account.settings == values { return .null }
+            if execution.pendingTransforms.values.contains(where: { $0.slot != "outgoing" }) {
+                let now = ProcessInfo.processInfo.systemUptime
+                if let last = execution.lastTransformSettingsWrite, now - last < 1 {
+                    throw DGPluginError(code: "rate_limited", message: "repeated settings change during view update")
+                }
+                execution.lastTransformSettingsWrite = now
+            }
             stateDelta = try JSONEncoder().encode(values).count - JSONEncoder().encode(account.settings).count
             account.settings = values
         case "capabilities.has":

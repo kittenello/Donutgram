@@ -1028,6 +1028,25 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.transformedViewModel(slot: "profile", input: input, update: { XCTFail("stopped transforms changed native input") }), input)
     }
 
+    func testSavingIdenticalSettingsDuringTransformKeepsRevision() throws {
+        let grant = DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "profile")
+        let plugin = try self.package(permissions: [grant], body: """
+            await api.transforms.register({id:'s',slot:'profile'},async()=>{
+                await api.settings.set({});
+                return {hide:['stories']};
+            });
+            """)
+        let id = try self.install(plugin, permissions: [grant])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let revision = self.manager.viewTransformState(slot: "profile").revision
+        let input = DGPluginJSON.object(["panes": .array([.object(["id": .string("stories"), "empty": .bool(true)])])])
+        let updated = self.expectation(description: "profile updated")
+        _ = self.manager.transformedViewModel(slot: "profile", input: input) { updated.fulfill() }
+        self.wait(for: [updated], timeout: 3)
+        XCTAssertEqual(self.manager.viewTransformState(slot: "profile").revision, revision)
+        XCTAssertNotEqual(self.manager.transformedViewModel(slot: "profile", input: input, update: {}), input)
+    }
+
     func testTransformRegistrationCannotWidenExactScope() throws {
         let permission = DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "profile only")
         let package = try self.package(permissions: [permission], body: "let denied=false;try{await api.transforms.register({id:'wrong-slot',slot:'chatList'},()=>({hidden:[]}))}catch(e){denied=e.code==='scope_denied'}if(!denied)throw Error('transform scope widened');")
