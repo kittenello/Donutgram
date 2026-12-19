@@ -47,6 +47,7 @@ int main(int argc, char **argv) {
     std::string bootstrap((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     check(!bootstrap.empty(), "bootstrap");
     check(run("export default definePlugin({}, {async activate(api) {await api.storage.set('x', 1); await api.commands.register({id:'test',title:'test',placement:'composer',run(){}});}})", bootstrap) == 0, "async activation bridge");
+    check(run("definePlugin({activate(){const s='a,'.repeat(3000);if(s.split(',').length!==3001||s.replaceAll(',', ' ')!=='a '.repeat(3000))throw 1;}})", bootstrap) == 0, "linear delimited text operations");
     check(run("import {value} from './modules/test.js'; definePlugin({activate(){if(value!==42)throw 1;}})", bootstrap) == 0, "local module");
     check(run("import 'https://example.com/x.js'; definePlugin({activate(){}})", bootstrap) < 0, "network module denied");
     check(run("import '../x.js'; definePlugin({activate(){}})", bootstrap) < 0, "traversal denied");

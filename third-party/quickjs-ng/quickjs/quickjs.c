@@ -48543,11 +48543,24 @@ static int string_indexof(JSContext *ctx, JSString *p1, JSString *p2, int from)
     int c, i, j, len1 = p1->len, len2 = p2->len;
     if (len2 == 0)
         return from;
-    if (js_native_work(ctx, (uint64_t)(len1 - from) * len2))
-        return -2;
+    if (ctx->rt->native_work_limit) {
+        int work = 0;
+        for (i = from; i <= len1 - len2; i++) {
+            for (j = 0; j < len2; j++) {
+                if (++work == 1024) {
+                    if (js_native_work(ctx, work))
+                        return -2;
+                    work = 0;
+                }
+                if (string_get(p1, i + j) != string_get(p2, j))
+                    break;
+            }
+            if (j == len2)
+                return work && js_native_work(ctx, work) ? -2 : i;
+        }
+        return work && js_native_work(ctx, work) ? -2 : -1;
+    }
     for (i = from, c = string_get(p2, 0); i + len2 <= len1; i = j + 1) {
-        if (js_native_work(ctx, len2))
-            return -2;
         j = string_indexof_char(p1, c, i);
         if (j < 0 || j + len2 > len1)
             break;
