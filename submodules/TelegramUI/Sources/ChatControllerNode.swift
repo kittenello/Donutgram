@@ -443,7 +443,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     /// time, a business link's one message, nowhere to send them).
     var sendMessages: ([EnqueueMessage], Bool?, Int32?, Int32?, Bool, Bool) -> Bool = { _, _, _, _, _, _ in return false }
     /// Donutgram plugins: returns true when it took the send over; it then calls the closure only to resume sending.
-    var dgInterceptOutgoingSend: ((@escaping () -> Void) -> Bool)?
+    var dgInterceptOutgoingSend: ((@escaping (ChatTextInputState) -> Void) -> Bool)?
     var displayAttachmentMenu: () -> Void = { }
     var paste: (ChatTextInputPanelPasteData) -> Void = { _ in }
     var updateTypingActivity: (Bool) -> Void = { _ in }
@@ -5578,31 +5578,22 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
 
-    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, bypassPluginInterception: Bool = false, completion: @escaping () -> Void = {}) {
+    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, pluginInput: ChatTextInputState? = nil, completion: @escaping () -> Void = {}) {
         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
             return
         }
-        if let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
+        if pluginInput == nil, let richTextInputNode = textInputPanelNode.richTextInputNode, richTextInputNode.isInputFirstResponder {
             richTextInputNode.applyAutocorrection()
         }
 
-        // `completion` runs only after a real send: for a scheduled send it clears the composer and opens the
-        // scheduled messages, so a plugin that cancels or fails must not call it.
-        if !bypassPluginInterception, let intercept = self.dgInterceptOutgoingSend, intercept({ [weak self] in
-            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, bypassPluginInterception: true, completion: completion)
-        }) {
-            return
-        }
-
-        self.historyNode.justSentTextMessage = true
-        
         var effectivePresentationInterfaceState = self.chatPresentationInterfaceState
         
         if let textInputPanelNode = self.textInputPanelNode {
-            effectivePresentationInterfaceState = effectivePresentationInterfaceState.updatedInterfaceState { $0.withUpdatedEffectiveInputState(textInputPanelNode.inputTextState) }
+            effectivePresentationInterfaceState = effectivePresentationInterfaceState.updatedInterfaceState { $0.withUpdatedEffectiveInputState(pluginInput ?? textInputPanelNode.inputTextState) }
         }
         
         if let _ = effectivePresentationInterfaceState.interfaceState.editMessage, effectivePresentationInterfaceState.interfaceState.postSuggestionState == nil {
+            self.historyNode.justSentTextMessage = true
             self.interfaceInteraction?.editMessage()
         } else {
             var isScheduledMessages = false
@@ -5617,6 +5608,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 return
             }
             
+            // `completion` runs only after a real send: for a scheduled send it clears the composer and opens the
+            // scheduled messages, so a plugin that cancels or fails must not call it.
+            if pluginInput == nil, let intercept = self.dgInterceptOutgoingSend, intercept({ [weak self] input in
+                self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, pluginInput: input, completion: completion)
+            }) {
+                return
+            }
+
+            self.historyNode.justSentTextMessage = true
+            let sendUrlPreview = pluginInput == nil || pluginInput == textInputPanelNode.inputTextState ? self.chatPresentationInterfaceState.urlPreview : nil
             var messages: [EnqueueMessage] = []
             
             let effectiveInputText: NSAttributedString
@@ -5813,7 +5814,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 
                 var mediaReference: AnyMediaReference?
                 var webpage: TelegramMediaWebpage?
-                if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                if let urlPreview = sendUrlPreview {
                     if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                     } else {
                         webpage = urlPreview.webPage
@@ -5839,7 +5840,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     var attributes: [MessageAttribute] = [RichTextMessageAttribute(instantPage: instantPage(from: composeContent), fullInstantPage: nil)]
 
                     // url-preview attribute parity (duplicated, not shared, to keep the text loop byte-identical)
-                    if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                    if let urlPreview = sendUrlPreview {
                         if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                             attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
                         } else {
@@ -5876,7 +5877,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 attributes.append(TextEntitiesMessageAttribute(entities: entities))
                             }
                             
-                            if let urlPreview = self.chatPresentationInterfaceState.urlPreview {
+                            if let urlPreview = sendUrlPreview {
                                 if self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews.contains(urlPreview.url) {
                                     attributes.append(OutgoingContentInfoMessageAttribute(flags: [.disableLinkPreviews]))
                                 } else {

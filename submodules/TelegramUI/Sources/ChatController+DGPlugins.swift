@@ -60,7 +60,7 @@ extension ChatControllerImpl {
     /// replaced. When a plugin cancels or fails, or the draft changes meanwhile, nothing is sent and the draft
     /// stays. The caller's own completion must not run then: after a scheduled send it clears the composer and
     /// opens the scheduled messages.
-    func dgPluginInterceptOutgoingSend(resume: @escaping () -> Void) -> Bool {
+    func dgPluginInterceptOutgoingSend(resume: @escaping (ChatTextInputState) -> Void) -> Bool {
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
         let tokens = manager.outgoingTokens
         guard !tokens.isEmpty, self.dgPluginSafeComposer(), let peerId = self.chatLocation.peerId else { return false }
@@ -94,33 +94,7 @@ extension ChatControllerImpl {
                     self.dgPresentPluginNotice(title: pluginName ?? self.dgPluginText("Плагин", "Plugin"), text: self.dgPluginText("Сообщение не отправлено: замену невозможно применить к форматированию.", "The message was not sent: the replacement cannot be applied to this formatting."))
                     return
                 }
-                if replacement != text {
-                    var applied = false
-                    self.interfaceInteraction?.updateTextInputStateAndMode { current, mode in
-                        guard current == draft else { return (current, mode) }
-                        applied = true
-                        return (expected, mode)
-                    }
-                    guard applied else { return }
-                }
-                self.dgPluginChatState.outgoingSendPending = true
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, chatCurrent() else { return }
-                    self.dgPluginChatState.outgoingSendPending = false
-                    guard self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
-                          self.dgMatchesOutgoingContext(original),
-                          self.presentationInterfaceState.interfaceState.effectiveInputState == expected,
-                          self.chatDisplayNode.textInputPanelNode?.inputTextState == expected else { return }
-                    guard manager.outgoingTokens == tokens else {
-                        if replacement != text {
-                            self.interfaceInteraction?.updateTextInputStateAndMode { current, mode in
-                                return (current == expected ? draft : current, mode)
-                            }
-                        }
-                        return
-                    }
-                    resume()
-                }
+                resume(expected)
             }
         })
         return true
