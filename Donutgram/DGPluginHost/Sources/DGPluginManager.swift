@@ -1626,18 +1626,31 @@ public final class DGPluginManager {
                         execution.contributions.removeValue(forKey: pageId)
                     }
                 }
+                let pageCurrent = { [weak self, weak execution] in
+                    guard let self, let execution else { return false }
+                    return self.coordinator.queue.sync {
+                        self.current(installationId, generation) && execution.pageTokens[pageId] == pageToken
+                    }
+                }
                 DispatchQueue.main.async {
-                    guard validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply); return }
-                    let result = renderer(installationId, nativePage, pluginName, validity, assetProvider, { [weak self] callbackId, value in
+                    guard pageCurrent() else {
+                        self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply)
+                        return
+                    }
+                    let result = renderer(installationId, nativePage, pluginName, pageCurrent, assetProvider, { [weak self] callbackId, value in
                         self?.dispatchUICallback(installationId: installationId, generation: generation, pageId: pageId, pageToken: pageToken, page: nativePage, callbackId: callbackId, value: value, onError: { error in reportCallbackError?(installationId, pageId, error) })
                     }, closed)
                     self.coordinator.queue.async {
+                        guard self.current(installationId, generation), execution.pageTokens[pageId] == pageToken else {
+                            if case let .success(cleanup) = result { DispatchQueue.main.async { cleanup() } }
+                            self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply)
+                            return
+                        }
                         execution.pagesPending.remove(pageId)
                         // A page shown now is a new one (the closed page was no longer there to update) and keeps the token.
                         let replacedPageClosed = execution.pagesClosedDuringRender.remove(pageId) != nil
                         switch result {
                         case let .success(cleanup):
-                            guard self.current(installationId, generation) else { DispatchQueue.main.async(execute: cleanup); self.respond(.failure(DGPluginError(code: "cancelled", message: "plugin stopped")), reply); return }
                             execution.pageCleanup[pageId] = cleanup
                             execution.contributions[pageId] = .null
                             self.respond(.success(.string(pageId)), reply)
@@ -1809,6 +1822,8 @@ public final class DGPluginManager {
         case "ui.dispose":
             if let id = arguments["id"]?.dgString, execution.contributions.removeValue(forKey: id) != nil {
                 execution.pageTokens.removeValue(forKey: id)
+                execution.pagesPending.remove(id)
+                execution.pagesClosedDuringRender.remove(id)
                 if let cleanup = execution.pageCleanup.removeValue(forKey: id) { DispatchQueue.main.async(execute: cleanup) }
             }
             return .null

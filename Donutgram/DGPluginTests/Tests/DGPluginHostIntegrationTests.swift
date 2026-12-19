@@ -235,6 +235,32 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
     }
 
+    func testDisposeDuringRenderReleasesPageSlot() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "page")
+        let plugin = try self.package(permissions: [ui], body: """
+            const page = id => ({id, title:'page', nodes:[{type:'text',id:'row',text:'hello'}]});
+            await api.commands.register({id:'close',title:'close',placement:'settings',async run(){
+                const pending = api.ui.render(page('first')).catch(e => { if (e.code !== 'cancelled') throw e });
+                await api.ui.dispose({id:'first'});
+                await pending;
+            }});
+            await api.commands.register({id:'next',title:'next',placement:'settings',run:()=>api.ui.render(page('next'))});
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        var visible = 0
+        self.manager.nativeRender = { _, _, _, _, _, _, _ in
+            visible += 1
+            Thread.sleep(forTimeInterval: 0.05)
+            return .success({ visible -= 1 })
+        }
+        defer { self.manager.nativeRender = nil }
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        try self.result { self.manager.runCommand(installationId: id, commandId: "close", completion: $0) }.get()
+        XCTAssertEqual(visible, 0)
+        try self.result { self.manager.runCommand(installationId: id, commandId: "next", completion: $0) }.get()
+        XCTAssertEqual(visible, 1)
+    }
+
     func testPageCallbackDuringActivationWaitsForRuntime() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "activation page")
         let package = try self.package(permissions: [ui], body: """
