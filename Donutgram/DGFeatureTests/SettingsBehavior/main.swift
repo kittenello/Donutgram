@@ -36,6 +36,8 @@ if mode == "write" {
     check(settings.visualWalletBalance(accountId: 1002) == 0, "another account can have its own zero balance")
     check(settings.avatarShape == 0, "avatars must start with the original shape")
     check(settings.avatarShape(for: .forums) == 2, "forums start with a rounded square")
+    check(!settings.showAvatarInShapePicker, "photo previews are opt-in")
+    settings.showAvatarInShapePicker = true
     settings.avatarShape = 13
     for category in DGSimpleSettings.AvatarCategory.allCases {
         check(settings.avatarShape(for: category) == 13, "existing shape carries over to every category")
@@ -198,6 +200,15 @@ if mode == "write" {
     check(!settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "switch off restores normal autoplay after a restart")
     settings.disableMediaAutoplay = true
     check(settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "re-enabling the stop switch restores its selection")
+    check(settings.showAvatarInShapePicker, "preview choice survives restart")
+    settings.avatarGlow = true
+    settings.setAvatarShape(9, for: .people)
+    settings.resetAvatarShapes()
+    check(!settings.showAvatarInShapePicker && settings.avatarShape == 0, "reset clears preview and legacy shape")
+    for category in DGSimpleSettings.AvatarCategory.allCases {
+        check(settings.avatarShape(for: category) == (category == .forums ? 2 : 0), "reset restores each default")
+    }
+    check(settings.avatarGlow, "shape reset leaves unrelated preferences alone")
     defaults.removePersistentDomain(forName: suiteName)
     print("settings process-restart checks passed")
 } else {

@@ -456,6 +456,20 @@ public final class DGSimpleSettings {
         self.setInteger(value, category.key)
     }
 
+    public var showAvatarInShapePicker: Bool {
+        get { bool("donutgram.appearance.showAvatarInShapePicker") }
+        set { setBool(newValue, "donutgram.appearance.showAvatarInShapePicker") }
+    }
+
+    public func resetAvatarShapes() {
+        for category in AvatarCategory.allCases {
+            self.defaults.removeObject(forKey: category.key)
+        }
+        self.defaults.removeObject(forKey: "donutgram.appearance.avatarShape")
+        self.defaults.removeObject(forKey: "donutgram.appearance.showAvatarInShapePicker")
+        NotificationCenter.default.post(name: DGSimpleSettings.didChangeNotification, object: self)
+    }
+
     public var avatarShape: Int {
         get { integer("donutgram.appearance.avatarShape") }
         set { setInteger(newValue, "donutgram.appearance.avatarShape") }

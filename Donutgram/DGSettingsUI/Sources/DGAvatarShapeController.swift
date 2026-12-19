@@ -14,14 +14,19 @@ final class DGAvatarShapeController: ViewController {
     private var data: PresentationData
     private let scroll = UIScrollView()
     private let preview = UIView()
-    private let avatar = AvatarNode(font: avatarPlaceholderFont(size: 44))
+    private let avatar = UIImageView()
+    private let options = UIView()
+    private let photoLabel = UILabel()
+    private let photoSwitch = UISwitch()
+    private let resetButton = UIButton(type: .system)
+    private let divider = UIView()
     private let name = UILabel()
     private let caption = UILabel()
     private let heading = UILabel()
     private var buttons: [UIButton] = []
     private let peerDisposable = MetaDisposable()
     private let themeDisposable = MetaDisposable()
-    private var peer: EnginePeer?
+    private let imageDisposable = MetaDisposable()
     private typealias Category = DGSimpleSettings.AvatarCategory
     private var category: Category = .people
     private var shape: DGAvatarShape { DGAvatarShape.selected(for: self.category) }
@@ -60,6 +65,7 @@ final class DGAvatarShapeController: ViewController {
 
     deinit {
         self.peerDisposable.dispose()
+        self.imageDisposable.dispose()
         self.themeDisposable.dispose()
     }
 
@@ -69,7 +75,18 @@ final class DGAvatarShapeController: ViewController {
         self.displayNode.view.addSubview(self.scroll)
         self.preview.layer.cornerRadius = 20
         self.displayNode.view.addSubview(self.preview)
-        self.preview.addSubview(self.avatar.view)
+        self.preview.addSubview(self.avatar)
+        self.options.layer.cornerRadius = 16
+        self.scroll.addSubview(self.options)
+        self.photoLabel.font = .systemFont(ofSize: 17)
+        self.photoLabel.adjustsFontSizeToFitWidth = true
+        self.options.addSubview(self.photoLabel)
+        self.photoSwitch.addTarget(self, action: #selector(self.togglePhotos), for: .valueChanged)
+        self.options.addSubview(self.photoSwitch)
+        self.options.addSubview(self.divider)
+        self.resetButton.titleLabel?.font = .systemFont(ofSize: 17)
+        self.resetButton.addTarget(self, action: #selector(self.resetShapes), for: .touchUpInside)
+        self.options.addSubview(self.resetButton)
         self.name.font = .systemFont(ofSize: 17, weight: .semibold)
         self.caption.font = .systemFont(ofSize: 14)
         self.heading.font = .systemFont(ofSize: 14, weight: .medium)
@@ -89,7 +106,8 @@ final class DGAvatarShapeController: ViewController {
             button.addSubview(label)
             self.categoryLabels.append(label)
             button.addTarget(self, action: #selector(self.chooseCategory(_:)), for: .touchUpInside)
-            let icon = CAShapeLayer()
+            let icon = CALayer()
+            icon.mask = CAShapeLayer()
             icon.name = "shape"
             button.layer.addSublayer(icon)
             self.categoryButtons.append(button)
@@ -101,17 +119,24 @@ final class DGAvatarShapeController: ViewController {
             button.tag = option.rawValue
             button.layer.cornerRadius = 16
             button.addTarget(self, action: #selector(self.choose(_:)), for: .touchUpInside)
-            let icon = CAShapeLayer()
+            let icon = CALayer()
+            icon.mask = CAShapeLayer()
             icon.name = "shape"
             button.layer.addSublayer(icon)
             self.buttons.append(button)
             self.scroll.addSubview(button)
         }
         self.refresh()
-        self.peerDisposable.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
+        self.peerDisposable.set((self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
+        |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] peer in
-            self?.peer = peer
-            self?.refresh()
+            guard let self, let peer else { return }
+            self.name.text = peer.compactDisplayTitle
+            self.imageDisposable.set((peerAvatarCompleteImage(account: self.context.account, peer: peer, size: CGSize(width: 112, height: 112), round: false, font: avatarPlaceholderFont(size: 44))
+            |> deliverOnMainQueue).start(next: { [weak self] image in
+                self?.avatar.image = image
+                self?.refresh()
+            }))
         }))
         self.themeDisposable.set((self.context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
             guard let self else { return }
@@ -120,6 +145,17 @@ final class DGAvatarShapeController: ViewController {
             self.refresh()
         }))
         super.displayNodeDidLoad()
+    }
+
+    @objc private func togglePhotos() {
+        DGSimpleSettings.shared.showAvatarInShapePicker = self.photoSwitch.isOn
+        self.refresh()
+    }
+
+    @objc private func resetShapes() {
+        DGSimpleSettings.shared.resetAvatarShapes()
+        self.category = .people
+        self.refresh()
     }
 
     @objc private func chooseCategory(_ button: UIButton) {
@@ -139,6 +175,15 @@ final class DGAvatarShapeController: ViewController {
         let russian = dgLocalized("Фигура", languageCode: lang) == "Фигура"
         self.title = dgLocalized("Форма фото профиля", languageCode: lang)
         let shape = self.shape
+        self.options.backgroundColor = theme.list.itemBlocksBackgroundColor
+        self.photoLabel.text = russian ? "Форма аватарки" : "Avatar shape"
+        self.photoLabel.textColor = theme.list.itemPrimaryTextColor
+        self.photoSwitch.accessibilityLabel = self.photoLabel.text
+        self.photoSwitch.accessibilityHint = russian ? "Показывать своё фото внутри фигур" : "Preview your photo inside the shapes"
+        self.photoSwitch.setOn(DGSimpleSettings.shared.showAvatarInShapePicker, animated: false)
+        self.divider.backgroundColor = theme.list.itemSecondaryTextColor.withAlphaComponent(0.25)
+        self.resetButton.setTitle(russian ? "Сбросить все формы" : "Reset all shapes", for: .normal)
+        self.resetButton.setTitleColor(theme.list.itemDestructiveColor, for: .normal)
         self.heading.text = dgLocalized("Фигура", languageCode: lang)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -156,21 +201,13 @@ final class DGAvatarShapeController: ViewController {
             button.layer.borderColor = theme.list.itemAccentColor.cgColor
             button.layer.borderWidth = selected ? 2 : 0
             title.textColor = selected ? theme.list.itemAccentColor : theme.list.itemPrimaryTextColor
-            if let icon = self.icon(button) {
-                icon.fillColor = theme.list.itemAccentColor.cgColor
-                icon.path = current.path(in: icon.bounds)
-            }
+            self.updateIcon(button, shape: current)
         }
-        CATransaction.commit()
         self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
         self.preview.backgroundColor = theme.list.itemBlocksBackgroundColor
         self.name.textColor = theme.list.itemPrimaryTextColor
         self.caption.textColor = theme.list.itemSecondaryTextColor
         self.heading.textColor = theme.list.itemAccentColor
-        if let peer = self.peer {
-            self.name.text = peer.compactDisplayTitle
-            self.avatar.setPeer(context: self.context, theme: theme, peer: peer, clipStyle: AvatarNodeClipStyle.none, displayDimensions: CGSize(width: 112, height: 112))
-        }
         let mask = CAShapeLayer()
         mask.path = shape.path(in: self.avatar.bounds)
         mask.frame = self.avatar.bounds
@@ -183,13 +220,23 @@ final class DGAvatarShapeController: ViewController {
             button.backgroundColor = theme.list.itemBlocksBackgroundColor
             button.layer.borderColor = theme.list.itemAccentColor.cgColor
             button.layer.borderWidth = selected ? 2 : 0
-            self.icon(button)?.fillColor = theme.list.itemAccentColor.cgColor
+            self.updateIcon(button, shape: DGAvatarShape.allCases[button.tag])
             if selected { self.caption.text = button.accessibilityLabel }
         }
+        CATransaction.commit()
     }
 
-    private func icon(_ button: UIButton) -> CAShapeLayer? {
-        button.layer.sublayers?.first(where: { $0.name == "shape" }) as? CAShapeLayer
+    private func icon(_ button: UIButton) -> CALayer? {
+        button.layer.sublayers?.first(where: { $0.name == "shape" })
+    }
+
+    private func updateIcon(_ button: UIButton, shape: DGAvatarShape) {
+        guard let icon = self.icon(button), let mask = icon.mask as? CAShapeLayer else { return }
+        mask.frame = icon.bounds
+        mask.path = shape.path(in: mask.bounds)
+        let photo = self.photoSwitch.isOn ? self.avatar.image?.cgImage : nil
+        icon.contents = photo
+        icon.backgroundColor = photo == nil ? self.data.theme.list.itemAccentColor.cgColor : nil
     }
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -216,19 +263,22 @@ final class DGAvatarShapeController: ViewController {
         }
         let scrollTop = rowTop + rowHeight
         self.scroll.frame = CGRect(x: left, y: scrollTop, width: width, height: max(0, layout.size.height - scrollTop))
-        self.heading.frame = CGRect(x: 12, y: 12, width: width - 24, height: 22)
+        self.options.frame = CGRect(x: 0, y: 10, width: width, height: 100)
+        self.photoSwitch.sizeToFit()
+        self.photoSwitch.center = CGPoint(x: width - 16 - self.photoSwitch.bounds.width / 2, y: 25)
+        self.photoLabel.frame = CGRect(x: 16, y: 0, width: self.photoSwitch.frame.minX - 24, height: 50)
+        self.divider.frame = CGRect(x: 16, y: 50, width: width - 32, height: 0.5)
+        self.resetButton.frame = CGRect(x: 0, y: 51, width: width, height: 49)
+        self.heading.frame = CGRect(x: 12, y: self.options.frame.maxY + 12, width: width - 24, height: 22)
         let cell = floor((width - 24) / 4)
         let padding = floor(cell * 0.18)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for button in self.buttons {
             let x = CGFloat(button.tag % 4) * (cell + 8)
-            let y = 44 + CGFloat(button.tag / 4) * (cell + 8)
+            let y = self.heading.frame.maxY + 10 + CGFloat(button.tag / 4) * (cell + 8)
             button.frame = CGRect(x: x, y: y, width: cell, height: cell)
-            if let icon = self.icon(button), let option = DGAvatarShape(rawValue: button.tag) {
-                icon.frame = button.bounds.insetBy(dx: padding, dy: padding)
-                icon.path = option.path(in: icon.bounds)
-            }
+            self.icon(button)?.frame = button.bounds.insetBy(dx: padding, dy: padding)
         }
         CATransaction.commit()
         self.scroll.contentSize = CGSize(width: width, height: (self.buttons.last?.frame.maxY ?? 0) + 18 + layout.safeInsets.bottom)
