@@ -162,7 +162,24 @@ public func dgPluginStoredReason(_ text: String, russian: Bool) -> String {
 }
 
 /// The name of a capability as the user reads it, wherever a permission is shown or asked for.
-func dgPluginPermissionTitle(_ capability: String, russian: Bool) -> String {
+func dgPluginPermissionTitle(_ permission: DGPluginPermission, russian: Bool) -> String {
+    let title = dgPluginCapabilityTitle(permission.capability, russian: russian)
+    let scope: String
+    switch (permission.capability, permission.scope) {
+    case ("ui.transform", "profile"): scope = dgPluginTr(russian, "профиль", "profile")
+    case ("ui.transform", "chatList"): scope = dgPluginTr(russian, "список чатов", "chat list")
+    case ("ui.transform", "displayLinks"): scope = dgPluginTr(russian, "ссылки", "links")
+    case ("ui.contribute", "settings"): scope = dgPluginTr(russian, "настройки", "settings")
+    case ("ui.contribute", "composer"): scope = dgPluginTr(russian, "поле ввода", "composer")
+    case ("ui.contribute", "selection"): scope = dgPluginTr(russian, "выделение", "selection")
+    case ("ui.contribute", "messageMenu"): scope = dgPluginTr(russian, "меню сообщения", "message menu")
+    case ("ui.contribute", "chatToolbar"): scope = dgPluginTr(russian, "панель чата", "chat toolbar")
+    default: return title
+    }
+    return title + " · " + scope
+}
+
+private func dgPluginCapabilityTitle(_ capability: String, russian: Bool) -> String {
     let tr = { (ru: String, en: String) in dgPluginTr(russian, ru, en) }
     switch capability {
     case "ui.contribute": return tr("Команды и панели", "Commands and panels")

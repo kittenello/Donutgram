@@ -358,7 +358,7 @@ private final class DGPluginPage {
             let granted = Set(item.grants.map(DGPluginPolicy.permissionKey))
             for (index, permission) in (item.manifest.permissions + item.manifest.optionalPermissions).enumerated() {
                 let section = Int32(index + 1)
-                add(section, .toggle, "grant:\(index)", self.permissionTitle(permission.capability), value: granted.contains(DGPluginPolicy.permissionKey(permission)))
+                add(section, .toggle, "grant:\(index)", dgPluginPermissionTitle(permission, russian: self.russian), value: granted.contains(DGPluginPolicy.permissionKey(permission)))
                 let detail = dgPluginPermissionDetail(permission, required: index < item.manifest.permissions.count, russian: self.russian)
                 add(section, .text, "", permission.reason.isEmpty ? detail : detail + "\n" + permission.reason)
             }
@@ -441,10 +441,6 @@ private final class DGPluginPage {
     private func appendCard(manifest: DGPluginManifest, trust: String, iconKey: String, add: (Int32, DGPluginRow.Kind, String, String, String, Bool, Bool, String) -> Void) {
         let author = manifest.author.map { $0.name + ($0.username.map { " (@\($0))" } ?? "") } ?? self.tr("не указан", "not specified")
         add(0, .card, "", manifest.name, author + " · " + manifest.version + (trust == "revoked" ? "\n" + self.tr("Издатель заблокирован", "Publisher blocked") : ""), false, true, iconKey)
-    }
-
-    private func permissionTitle(_ capability: String) -> String {
-        return dgPluginPermissionTitle(capability, russian: self.russian)
     }
 
     private func settingText(_ value: DGPluginJSON) -> String {
@@ -732,7 +728,7 @@ private final class DGPluginPage {
 func dgConfirmPluginAccess(context: AccountContext, controller: ViewController, name: String, missing: [DGPluginPermission], cancel: @escaping () -> Void, enable: @escaping () -> Void) {
     let russian = context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode.hasPrefix("ru") }
     let lines = missing.map { permission -> String in
-        let line = "• " + dgPluginPermissionTitle(permission.capability, russian: russian)
+        let line = "• " + dgPluginPermissionTitle(permission, russian: russian)
         return permission.origins.isEmpty ? line : line + " (" + permission.origins.joined(separator: ", ") + ")"
     }
     let title = russian ? "Включить «\(name)»?" : "Turn on “\(name)”?"
