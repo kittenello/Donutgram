@@ -71,6 +71,7 @@ final class ProfileHeaderView: UIView {
     private let softCopyRevealView = UIView()
     private var softCopyPeer: EnginePeer?
     private var softCopyIsValid = false
+    private var avatarShape: DGAvatarShape = .circle
     /// The island's black bridge and the photo's darkening (`ProfileSuctionView`), over the avatar.
     let suctionView = ProfileSuctionView()
     var showsIslandBackdrop = false
@@ -463,7 +464,10 @@ final class ProfileHeaderView: UIView {
             isForumShape = true
         }
         let cornerFraction: CGFloat = isForumShape ? 0.25 : 0.5
-        if cornerFraction != self.avatarCornerFraction {
+        let avatarOverride = ProfileHeaderView.avatarOverride(snapshot)
+        let avatarShape: DGAvatarShape = avatarOverride == nil ? .current : .circle
+        if cornerFraction != self.avatarCornerFraction || avatarShape != self.avatarShape {
+            self.avatarShape = avatarShape
             // The soft copy is clipped to the avatar's shape.
             self.softCopyIsValid = false
         }
@@ -472,7 +476,7 @@ final class ProfileHeaderView: UIView {
             transition: transition,
             // A deleted account has no letters: today's ghost icon, as `PeerInfoAvatarTransformContainerNode`.
             // A forum's avatar is a rounded rect, as today's (`PeerInfoHeaderNode.swift:735-738`).
-            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, overrideImage: ProfileHeaderView.avatarOverride(snapshot), size: layout.avatarFrame.size)),
+            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
             environment: {},
             containerSize: layout.avatarFrame.size
         )
@@ -1292,7 +1296,9 @@ final class ProfileHeaderView: UIView {
         }
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let bounds = CGRect(origin: CGPoint(), size: size)
-            if self.avatarCornerFraction >= 0.5 {
+            if self.avatarShape != .circle {
+                context.cgContext.addPath(self.avatarShape.path(in: bounds))
+            } else if self.avatarCornerFraction >= 0.5 {
                 context.cgContext.addEllipse(in: bounds)
             } else {
                 context.cgContext.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: floor(size.width * self.avatarCornerFraction)).cgPath)
