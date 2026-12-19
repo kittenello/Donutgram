@@ -830,8 +830,8 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         pushControllerImpl?(controller)
     }, openSpeechToText: {
         pushControllerImpl?(SpeechToTextSettingsScreen(context: context))
-    }, toggleSensitiveContent: { value in
-        let update = {
+    }, toggleSensitiveContent: { [contentSettingsConfiguration] value in
+        let update = { [contentSettingsConfiguration] in
             updateSensitiveContentDisposable.set((updateRemoteContentSettingsConfiguration(postbox: context.account.postbox, network: context.account.network, sensitiveContentEnabled: value)
             |> deliverOnMainQueue).start(next: { [weak contentSettingsConfiguration] success in
                 if success {
