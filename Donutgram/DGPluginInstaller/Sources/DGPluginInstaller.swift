@@ -154,6 +154,10 @@ public enum DGPluginInstaller {
     private static func validateSettings(_ json: DGPluginJSON) throws {
         guard let object = json.objectValue, object["type"] == .string("object"), let properties = object["properties"]?.objectValue, properties.count <= 32 else { throw self.error("invalid_settings", "invalid settings schema") }
         try self.keys(object, allowed: ["type", "properties"])
+        let defaults = properties.compactMapValues { $0.objectValue?["default"] }
+        guard try DGPluginJSON.object(["result": .object(defaults)]).encodedReply().count <= DGPluginJSON.replyByteLimit else {
+            throw self.error("invalid_settings", "combined settings defaults exceed the reply limit")
+        }
         for (key, value) in properties {
             guard key.range(of: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", options: .regularExpression) != nil, let field = value.objectValue, let type = field["type"]?.stringValue, ["boolean", "string", "number", "integer"].contains(type), let title = field["title"]?.stringValue, (1 ... 128).contains(title.count) else { throw self.error("invalid_settings", "invalid settings field") }
             try self.keys(field, allowed: ["type", "title", "description", "default", "minimum", "maximum", "maxLength", "enum"])

@@ -72,12 +72,10 @@ public enum DGPluginPolicy {
         }
     }
 
-    static let brokerReplyLimit = 64 * 1024
+    static let brokerReplyLimit = DGPluginJSON.replyByteLimit
 
     static func encodeReply(_ envelope: DGPluginJSON) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        return try encoder.encode(envelope)
+        return try envelope.encodedReply()
     }
 
     public static func selectedFileReply(_ text: String) throws -> DGPluginJSON {

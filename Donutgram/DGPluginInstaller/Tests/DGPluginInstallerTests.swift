@@ -13,6 +13,17 @@ final class DGPluginInstallerTests: XCTestCase {
         return Data(("const _plugin = \"donutgram\";\nconst manifest = " + (metadata ?? self.metadata) + ";\n" + suffix).utf8)
     }
 
+    func testCombinedDefaultReplyLimit() throws {
+        var fields: [String: DGPluginJSON] = [:]
+        for i in 0 ..< 16 {
+            fields["a\(i)"] = .object(["type": .string("string"), "title": .string("label"), "default": .string(String(repeating: "a", count: 4096))])
+        }
+        let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(fields)])
+        let manifest = DGPluginManifest(id: "dev.example.defaults", name: "test", version: "1.0.0", description: "test", settingsSchema: schema)
+        let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
+        XCTAssertThrowsError(try DGPluginInstaller.preview(data: self.source(json), fileName: "test.donut.js"))
+    }
+
     func testNativeSHA256KnownVectors() {
         XCTAssertEqual(DGPluginInstaller.digest(Data()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         XCTAssertEqual(DGPluginInstaller.digest(Data("abc".utf8)), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")

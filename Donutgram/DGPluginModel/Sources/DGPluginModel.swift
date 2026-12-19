@@ -43,6 +43,14 @@ public indirect enum DGPluginJSON: Codable, Equatable {
         return nil
     }
 
+    public static let replyByteLimit = 64 * 1024
+
+    public func encodedReply() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
     public func validateLimits(maximumDepth: Int = 24, maximumNodes: Int = 8192) throws {
         var pending: [(DGPluginJSON, Int)] = [(self, 0)]
         var nodes = 0

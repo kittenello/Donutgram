@@ -288,6 +288,9 @@ def manifest(value):
             if "default" in field:
                 default = field["default"]
                 require(valid_setting(default) and ("enum" not in field or default in field["enum"]), "invalid setting default")
+        defaults = {k: v["default"] for k, v in settings["properties"].items() if "default" in v}
+        reply = json.dumps({"result": defaults}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        require(len(reply) <= 65536, "combined settings defaults exceed the reply limit")
     return value
 
 def validate_files(files, metadata):

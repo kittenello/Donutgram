@@ -20,6 +20,17 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
 class SDKTests(unittest.TestCase):
+    def test_default_reply_boundary(self):
+        manifest = json.loads((SDK / "examples/templates/manifest.json").read_text(encoding="utf-8"))
+        fields = {f"a{i}": {"title": "a", "type": "string", "default": "a" * 4096} for i in range(16)}
+        manifest["settingsSchema"]["properties"] = fields
+        size = len(json.dumps({"result": {k: v["default"] for k, v in fields.items()}}, separators=(",", ":")))
+        fields["a0"]["default"] = "a" * (4096 - (size - 65536))
+        tool.manifest(manifest)
+        fields["a0"]["default"] += "a"
+        with self.assertRaises(tool.ValidationError):
+            tool.manifest(manifest)
+
     def test_message_automation_uses_separate_grants_and_exact_requests(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary)
