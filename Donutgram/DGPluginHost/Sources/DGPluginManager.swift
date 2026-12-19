@@ -1748,7 +1748,7 @@ public final class DGPluginManager {
                         do {
                             guard let currentRecord = self.coordinator.state.installations.first(where: { $0.id == installationId }) else { throw DGPluginError(code: "stale_handle", message: "installation removed") }
                             guard !rule.requiresGesture || execution.commandEpoch == epoch else { throw DGPluginError(code: "cancelled", message: "native action no longer belongs to this gesture") }
-                            try self.authorize(rule, record: currentRecord, account: self.account(currentRecord), execution: execution, allowNativeWait: waitsForUser)
+                            try self.authorize(rule, record: currentRecord, account: self.account(currentRecord), execution: execution, allowNativeWait: waitsForUser || method == "messages.send")
                             self.respond(result, reply)
                         } catch { self.respond(.failure(self.pluginError(error)), reply) }
                     }

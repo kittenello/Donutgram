@@ -828,6 +828,36 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == laterId })?.state, .running)
     }
 
+    func testQueuedSendAcknowledgementAfterGestureExpiry() throws {
+        let send = DGPluginPermission(capability: "messages.send", scope: "chosenRecipient", reason: "queued send")
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "composer", reason: "chat command")
+        let package = try self.package(permissions: [send, ui], body: """
+            await api.commands.register({id:'late',title:'Send',placement:'composer',run:async()=>{
+                const result = await api.messages.send({text:'once'});
+                if (result.status !== 'queued') throw Error('missing queue acknowledgement');
+                try { await api.messages.send({text:'again'}); throw Error('gesture renewed'); }
+                catch (error) { if (error.code !== 'permission_denied') throw error; }
+            }});
+            """)
+        let id = try self.install(package, permissions: [send, ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let completed = self.expectation(description: "queued result survives gesture expiry")
+        let chatRequest: DGPluginNativeRequest = { _, method, params, valid, completion in
+            XCTAssertEqual(method, "messages.send")
+            XCTAssertEqual(params.objectValue?["text"], .string("once"))
+            XCTAssertTrue(valid())
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.2) {
+                XCTAssertFalse(valid())
+                completion(.success(.object(["status": .string("queued")])))
+            }
+        }
+        self.manager.runCommand(installationId: id, commandId: "late", chatRequest: chatRequest) { result in
+            if case let .failure(error) = result { XCTFail("late send failed: " + error.code) }
+            completed.fulfill()
+        }
+        self.wait(for: [completed], timeout: 9)
+    }
+
     func testDirectSendRequiresANativeChatCommand() throws {
         let permissions = [("messages.send", "chosenRecipient"), ("messages.edit", "selectedMessages"), ("messages.delete", "selectedMessages"), ("ui.contribute", "composer")].map { DGPluginPermission(capability: $0.0, scope: $0.1, reason: "explicit message automation") }
         var calls: [String] = []
