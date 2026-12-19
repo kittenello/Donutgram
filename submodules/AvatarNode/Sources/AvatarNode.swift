@@ -1267,7 +1267,7 @@ public final class AvatarNode: ASDisplayNode {
         self.layer.shadowOffset = .zero
         self.layer.shadowRadius = min(12.0, self.bounds.width * 0.18)
         self.layer.shadowOpacity = enabled ? 0.8 : 0.0
-        self.layer.shadowPath = enabled ? UIBezierPath(ovalIn: self.bounds).cgPath : nil
+        self.layer.shadowPath = enabled ? self.currentShape.path(in: self.bounds) : nil
     }
     private var storyIndicator: ComponentView<Empty>?
     public private(set) var storyPresentationParams: StoryPresentationParams?
@@ -1352,8 +1352,10 @@ public final class AvatarNode: ASDisplayNode {
                 return
             }
             self.updateStoryIndicator(transition: .immediate)
+            self.refreshAvatarShape()
             self.updateGlow()
             self.glowObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshAvatarShape()
                 self?.updateGlow()
             }
         }
@@ -1386,6 +1388,7 @@ public final class AvatarNode: ASDisplayNode {
 
     override public func layout() {
         super.layout()
+        self.updateAvatarMask()
         self.updateGlow()
     }
     
@@ -1394,6 +1397,7 @@ public final class AvatarNode: ASDisplayNode {
         self.contentNode.bounds = CGRect(origin: CGPoint(), size: size)
         
         self.contentNode.updateSize(size: size)
+        self.updateAvatarMask()
         self.updateGlow()
         
         self.updateStoryIndicator(transition: .immediate)
@@ -1411,6 +1415,70 @@ public final class AvatarNode: ASDisplayNode {
         self.contentNode.playCameraAnimation ()
     }
     
+    public var onVideoShapeChanged: ((CGSize, CGFloat) -> Void)?
+    public var videoCornerRadius: CGFloat {
+        self.currentShape == .circle ? self.bounds.width / 2 : 0
+    }
+
+    private var shapeReload: ((AvatarNodeClipStyle) -> Void)?
+    private var avatarCategory: DGSimpleSettings.AvatarCategory?
+    private var currentShape: DGAvatarShape = .circle
+    private var avatarMask: CAShapeLayer?
+
+    private func configureAvatarShape(peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, style: AvatarNodeClipStyle, load: @escaping (AvatarNodeClipStyle) -> Void) {
+        if let peer, overrideImage == nil, style != .none {
+            let category = DGAvatarShape.category(for: peer)
+            self.avatarCategory = category
+            self.shapeReload = load
+            self.currentShape = DGAvatarShape.selected(for: category)
+            load(self.currentShape == .circle ? .round : .none)
+        } else {
+            self.avatarCategory = nil
+            self.shapeReload = nil
+            self.currentShape = .circle
+            load(style)
+        }
+        self.updateAvatarMask()
+    }
+
+    private func refreshAvatarShape() {
+        guard let load = self.shapeReload, let category = self.avatarCategory else { return }
+        let shape = DGAvatarShape.selected(for: category)
+        if shape != self.currentShape {
+            let previous = self.currentShape
+            self.currentShape = shape
+            if previous == .circle || shape == .circle {
+                load(shape == .circle ? .round : .none)
+                self.onVideoShapeChanged?(self.bounds.size, self.videoCornerRadius)
+            }
+        }
+        self.updateAvatarMask()
+    }
+
+    private func updateAvatarMask() {
+        guard self.isNodeLoaded else { return }
+        if !Thread.isMainThread {
+            Queue.mainQueue().async { [weak self] in self?.updateAvatarMask() }
+            return
+        }
+        if self.currentShape == .circle {
+            if let mask = self.avatarMask, self.contentNode.layer.mask === mask {
+                self.contentNode.layer.mask = nil
+            }
+            self.avatarMask = nil
+            return
+        }
+        let bounds = self.contentNode.bounds
+        guard !bounds.isEmpty else { return }
+        if let mask = self.avatarMask, mask.frame == bounds, mask.name == String(self.currentShape.rawValue) { return }
+        let mask = CAShapeLayer()
+        mask.frame = bounds
+        mask.name = String(self.currentShape.rawValue)
+        mask.path = self.currentShape.path(in: mask.bounds)
+        self.contentNode.layer.mask = mask
+        self.avatarMask = mask
+    }
+
     public func setPeer(
         accountPeerId: EnginePeer.Id,
         postbox: Postbox,
@@ -1426,21 +1494,24 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
-        self.contentNode.setPeer(
-            accountPeerId: accountPeerId,
-            postbox: postbox,
-            network: network,
-            contentSettings: contentSettings,
-            theme: theme,
-            peer: peer,
-            authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
-            emptyColor: emptyColor,
-            clipStyle: clipStyle,
-            synchronousLoad: synchronousLoad,
-            displayDimensions: displayDimensions,
-            storeUnrounded: storeUnrounded
-        )
+        self.configureAvatarShape(peer: peer, overrideImage: overrideImage, style: clipStyle) { [weak self] style in
+            guard let self else { return }
+            self.contentNode.setPeer(
+                accountPeerId: accountPeerId,
+                postbox: postbox,
+                network: network,
+                contentSettings: contentSettings,
+                theme: theme,
+                peer: peer,
+                authorOfMessage: authorOfMessage,
+                overrideImage: overrideImage,
+                emptyColor: emptyColor,
+                clipStyle: style,
+                synchronousLoad: synchronousLoad,
+                displayDimensions: displayDimensions,
+                storeUnrounded: storeUnrounded
+            )
+        }
     }
     
     public func setPeerV2(
@@ -1455,18 +1526,21 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
-        self.contentNode.setPeerV2(
-            context: genericContext,
-            theme: theme,
-            peer: peer,
-            authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
-            emptyColor: emptyColor,
-            clipStyle: clipStyle,
-            synchronousLoad: synchronousLoad,
-            displayDimensions: displayDimensions,
-            storeUnrounded: storeUnrounded
-        )
+        self.configureAvatarShape(peer: peer, overrideImage: overrideImage, style: clipStyle) { [weak self, weak genericContext] style in
+            guard let self, let genericContext else { return }
+            self.contentNode.setPeerV2(
+                context: genericContext,
+                theme: theme,
+                peer: peer,
+                authorOfMessage: authorOfMessage,
+                overrideImage: overrideImage,
+                emptyColor: emptyColor,
+                clipStyle: style,
+                synchronousLoad: synchronousLoad,
+                displayDimensions: displayDimensions,
+                storeUnrounded: storeUnrounded
+            )
+        }
     }
     
     public func setPeer(
@@ -1483,23 +1557,29 @@ public final class AvatarNode: ASDisplayNode {
         storeUnrounded: Bool = false,
         cutoutRect: CGRect? = nil
     ) {
-        self.contentNode.setPeer(
-            context: context,
-            account: account,
-            theme: theme,
-            peer: peer,
-            authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
-            emptyColor: emptyColor,
-            clipStyle: clipStyle,
-            synchronousLoad: synchronousLoad,
-            displayDimensions: displayDimensions,
-            storeUnrounded: storeUnrounded,
-            cutoutRect: cutoutRect
-        )
+        self.configureAvatarShape(peer: peer, overrideImage: overrideImage, style: clipStyle) { [weak self, weak context] style in
+            guard let self, let context else { return }
+            self.contentNode.setPeer(
+                context: context,
+                account: account,
+                theme: theme,
+                peer: peer,
+                authorOfMessage: authorOfMessage,
+                overrideImage: overrideImage,
+                emptyColor: emptyColor,
+                clipStyle: style,
+                synchronousLoad: synchronousLoad,
+                displayDimensions: displayDimensions,
+                storeUnrounded: storeUnrounded,
+                cutoutRect: cutoutRect
+            )
+        }
     }
     
     public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil) {
+        self.shapeReload = nil
+        self.currentShape = .circle
+        self.updateAvatarMask()
         self.contentNode.setCustomLetters(letters, explicitColor: explicitColor, icon: icon)
     }
     

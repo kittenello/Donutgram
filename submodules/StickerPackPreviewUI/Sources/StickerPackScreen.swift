@@ -148,6 +148,13 @@ private final class StickerPackContainer: ASDisplayNode {
     private let gridNode: GridNode
     private let buttonNode: HighlightableButtonNode
     private let titleNode: ImmediateTextNode
+    private let ownerButton = HighlightableButtonNode()
+    private let ownerLookup = MetaDisposable()
+    private var ownerPackId: Int64?
+    private var ownerId: Int64?
+    private var ownerPeer: EnginePeer?
+    private var ownerVerified = false
+    private var ownerBot: String?
     private var titlePlaceholderNode: ShimmerEffectNode?
     private let titleContainer: ASDisplayNode
     
@@ -288,6 +295,9 @@ private final class StickerPackContainer: ASDisplayNode {
         self.addSubnode(self.gridNode)
         
         self.titleContainer.addSubnode(self.titleNode)
+        self.titleContainer.addSubnode(self.ownerButton)
+        self.ownerButton.isHidden = true
+        self.ownerButton.addTarget(self, action: #selector(self.ownerPressed), forControlEvents: .touchUpInside)
         self.addSubnode(self.topContainerNode)
         self.addSubnode(self.titleContainer)
         
@@ -472,6 +482,96 @@ private final class StickerPackContainer: ASDisplayNode {
     
     deinit {
         self.itemsDisposable?.dispose()
+        self.ownerLookup.dispose()
+    }
+
+    private var ownerRussian: Bool {
+        self.presentationData.strings.primaryComponent.languageCode.lowercased().hasPrefix("ru")
+    }
+
+    private func loadOwner(_ info: StickerPackCollectionInfo?) {
+        let verified = info?.flags.contains(.isCreator) == true
+        guard self.ownerPackId != info?.id.id || self.ownerVerified != verified else { return }
+        self.ownerLookup.set(nil)
+        self.ownerPackId = info?.id.id
+        self.ownerVerified = verified
+        self.ownerPeer = nil
+        self.ownerId = nil
+        self.ownerBot = nil
+        self.ownerButton.isHidden = true
+        self.titleNode.maximumNumberOfLines = 2
+        guard let info, !info.flags.contains(.isEmoji) else { return }
+        let id = verified ? self.context.account.peerId.id._internalGetInt64Value() : Int64(UInt64(bitPattern: info.id.id) >> 32)
+        if !verified, let marker = info.shortName.range(of: "_by_", options: [.caseInsensitive, .backwards]) {
+            let bot = String(info.shortName[marker.upperBound...])
+            if bot.count >= 5, bot.count <= 32, bot.lowercased().hasSuffix("bot"), bot.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) {
+                self.ownerBot = bot
+            }
+        }
+        guard id > 0 else {
+            self.updateOwnerTitle()
+            return
+        }
+        self.ownerId = id
+        self.updateOwnerTitle()
+        let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
+        self.ownerLookup.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+        |> deliverOnMainQueue).start(next: { [weak self] peer in
+            guard let self, self.ownerPackId == info.id.id, self.ownerVerified == verified else { return }
+            self.ownerPeer = peer
+            self.updateOwnerTitle()
+            if let (layout, _, _, _) = self.validLayout {
+                self.updateLayout(layout: layout, transition: .immediate)
+            }
+        }))
+    }
+
+    private func updateOwnerTitle() {
+        let label: String
+        let value: String
+        if let bot = self.ownerBot, self.ownerPeer?.addressName == nil {
+            label = self.ownerRussian ? "Бот набора: " : "Pack bot: "
+            value = "@" + bot
+        } else if let id = self.ownerId {
+            label = self.ownerVerified ? (self.ownerRussian ? "Владелец: " : "Owner: ") : (self.ownerRussian ? "Владелец (?): " : "Owner (?): ")
+            value = self.ownerPeer?.addressName.map { "@" + $0 } ?? String(id)
+        } else {
+            return
+        }
+        let theme = self.presentationData.theme
+        let text = NSMutableAttributedString(string: label, attributes: [.font: Font.regular(13), .foregroundColor: theme.list.itemSecondaryTextColor])
+        text.append(NSAttributedString(string: value, attributes: [.font: Font.medium(13), .foregroundColor: theme.actionSheet.controlAccentColor]))
+        self.ownerButton.setAttributedTitle(text, for: .normal)
+        self.ownerButton.accessibilityLabel = text.string
+        self.ownerButton.isHidden = false
+        self.titleNode.maximumNumberOfLines = 1
+    }
+
+    @objc private func ownerPressed() {
+        if let peer = self.ownerPeer, peer.addressName != nil {
+            self.openOwnerProfile(peer)
+        } else if let bot = self.ownerBot {
+            self.ownerLookup.set((self.context.engine.peers.resolvePeerByName(name: bot, referrer: nil)
+            |> deliverOnMainQueue).start(next: { [weak self] result in
+                guard let self, self.ownerBot == bot, case let .result(peer) = result, let peer, case let .user(user) = peer, user.botInfo != nil else { return }
+                self.openOwnerProfile(peer)
+            }))
+        } else if let id = self.ownerId {
+            UIPasteboard.general.string = String(id)
+            let text = self.ownerRussian ? "ID скопирован" : "ID copied"
+            self.controller?.present(UndoOverlayController(presentationData: self.presentationData, content: .linkCopied(title: nil, text: text), elevatedLayout: false, animateInAsReplacement: false, action: { _ in false }), in: .window(.root))
+        }
+    }
+
+    private func openOwnerProfile(_ peer: EnginePeer) {
+        let context = self.context
+        let packId = self.ownerPackId
+        Task { @MainActor [weak self] in
+            let profile = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil)
+            guard let self, self.ownerPackId == packId, let profile, let navigation = self.controller?.parentNavigationController else { return }
+            self.controller?.controllerNode.dismiss()
+            navigation.pushViewController(profile)
+        }
     }
     
     private var peekGestureRecognizer: PeekControllerGestureRecognizer?
@@ -1008,6 +1108,7 @@ private final class StickerPackContainer: ASDisplayNode {
 
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
+        self.updateOwnerTitle()
         
         self.backgroundNode.image = generateStretchableFilledCircleImage(diameter: 76.0, color: self.presentationData.theme.actionSheet.opaqueItemBackgroundColor)
         
@@ -1619,6 +1720,7 @@ private final class StickerPackContainer: ASDisplayNode {
         
         var isEditable = false
         if contents.count > 1 {
+            self.loadOwner(nil)
             self.onLoading()
             
             var loadedCount = 0
@@ -1676,6 +1778,7 @@ private final class StickerPackContainer: ASDisplayNode {
         } else if let contents = contents.first {
             switch contents {
             case .fetching:
+                self.loadOwner(nil)
                 self.onLoading()
                 entries = []
                 
@@ -1705,6 +1808,7 @@ private final class StickerPackContainer: ASDisplayNode {
                     self.titleContainer.addSubnode(titlePlaceholderNode)
                 }
             case .none:
+                self.loadOwner(nil)
                 self.onError()
                 self.controller?.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.StickerPack_ErrorNotFound, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
                 self.controller?.dismiss(animated: true, completion: nil)
@@ -1721,6 +1825,7 @@ private final class StickerPackContainer: ASDisplayNode {
                 }
                 
                 self.currentStickerPack = (info, items, installed)
+                self.loadOwner(info)
                 
                 if self.titleNode.attributedText == nil {
                     if let titlePlaceholderNode = self.titlePlaceholderNode {
@@ -2071,7 +2176,12 @@ private final class StickerPackContainer: ASDisplayNode {
         }
         
         let titleSize = self.titleNode.updateLayout(CGSize(width: self.headerTitleWidth(layout: layout), height: .greatestFiniteMagnitude))
-        self.titleNode.frame = CGRect(origin: CGPoint(x: floor((-titleSize.width) / 2.0), y: floor((-titleSize.height) / 2.0)), size: titleSize)
+        self.titleNode.frame = CGRect(origin: CGPoint(x: floor((-titleSize.width) / 2.0), y: floor((-titleSize.height) / 2.0) - (self.ownerButton.isHidden ? 0 : 10)), size: titleSize)
+        if !self.ownerButton.isHidden {
+            let width = max(1, self.headerTitleWidth(layout: layout))
+            let _ = self.ownerButton.measure(CGSize(width: width, height: 24))
+            self.ownerButton.frame = CGRect(x: -width / 2, y: 0, width: width, height: 24)
+        }
                 
         let cancelButtonSize = self.cancelButton.update(
             transition: .immediate,
@@ -2394,6 +2504,9 @@ private final class StickerPackContainer: ASDisplayNode {
                 return nil
             }
             
+            if !self.ownerButton.isHidden, self.ownerButton.bounds.contains(self.view.convert(point, to: self.ownerButton.view)) {
+                return self.ownerButton.view
+            }
             let titlePoint = self.view.convert(point, to: self.titleNode.view)
             if self.titleNode.bounds.contains(titlePoint) {
                 return self.titleNode.view

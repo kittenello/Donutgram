@@ -263,28 +263,14 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.tabBarControllerNode.updateIsTabBarEnabled(value, transition: transition)
     }
     
-    // Donutgram: «Скрыть панель вкладок» hides the bar only on the tabs this returns true for, so the
-    // other tabs keep the bar and with it the way back. Screens still hide it on their own (search,
-    // editing) through updateIsTabBarHidden; ending that does not bring back a bar the setting hides.
-    public var hidesTabBarForController: ((ViewController) -> Bool)?
     private var isTabBarHiddenByController = false
-    
-    private func isTabBarHidden(for controller: ViewController?) -> Bool {
-        if self.isTabBarHiddenByController {
-            return true
-        }
-        if let controller, let hidesTabBarForController = self.hidesTabBarForController {
-            return hidesTabBarForController(controller)
-        }
-        return false
-    }
-    
+
     public func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition) {
         self.isTabBarHiddenByController = value
         if let layout = self.validLayout {
             self.containerLayoutUpdated(layout, transition: .animated(duration: 0.4, curve: .slide))
         } else if self.isNodeLoaded {
-            self.tabBarControllerNode.tabBarHidden = self.isTabBarHidden(for: self.currentController)
+            self.tabBarControllerNode.tabBarHidden = self.isTabBarHiddenByController
         }
     }
     
@@ -319,7 +305,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 if let validLayout = strongSelf.validLayout {
                     var updatedLayout = validLayout
                     
-                    if strongSelf.tabBarControllerNode.sidePlacement(for: validLayout) == nil && !(strongSelf.hidesTabBarForController?(strongSelf.controllers[index]) ?? false) {
+                    if strongSelf.tabBarControllerNode.sidePlacement(for: validLayout) == nil {
                         var tabBarHeight: CGFloat
                         var options: ContainerViewLayoutInsetOptions = []
                         if validLayout.metrics.widthClass == .regular {
@@ -916,7 +902,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     /// it becomes the current one; with the one a tap lays a tab out with while the bar is away.
     private func layoutForNeighbouringTab(_ layout: ContainerViewLayout, for controller: ViewController) -> ContainerViewLayout {
         var updatedLayout = layout
-        if !(self.hidesTabBarForController?(controller) ?? false) && self.tabBarControllerNode.sidePlacement(for: layout) == nil {
+        if self.tabBarControllerNode.sidePlacement(for: layout) == nil {
             if !self.tabBarControllerNode.tabBarHidden, let bottomInset = self.tabBarControllerNode.currentBottomInset {
                 updatedLayout.intrinsicInsets.bottom = bottomInset
             } else {
@@ -985,9 +971,6 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         guard let layout = self.validLayout else {
             return false
         }
-        if let currentController = self.currentController, self.hidesTabBarForController?(currentController) == true {
-            return false
-        }
         return self.tabBarControllerNode.sidePlacement(for: layout) == nil
     }
     
@@ -1001,7 +984,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         
         self.validLayout = layout
         
-        self.tabBarControllerNode.tabBarHidden = self.isTabBarHidden(for: self.currentController)
+        self.tabBarControllerNode.tabBarHidden = self.isTabBarHiddenByController
         let bottomInset = self.tabBarControllerNode.containerLayoutUpdated(layout, toolbar: self.currentController?.toolbar, transition: transition)
         
         if let currentController = self.currentController {
@@ -1045,7 +1028,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             } else {
                 tabBarHeight = 49.0 + bottomInset
             }
-            if !self.isTabBarHidden(for: controller) && self.tabBarControllerNode.sidePlacement(for: layout) == nil {
+            if !self.isTabBarHiddenByController && self.tabBarControllerNode.sidePlacement(for: layout) == nil {
                 updatedLayout.intrinsicInsets.bottom = tabBarHeight
             }
             
