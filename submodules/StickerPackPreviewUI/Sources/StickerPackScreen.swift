@@ -564,9 +564,14 @@ private final class StickerPackContainer: ASDisplayNode {
     }
 
     private func openOwnerProfile(_ peer: EnginePeer) {
-        guard let navigation = self.controller?.parentNavigationController, let profile = self.context.sharedContext.makePeerInfoController(context: self.context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else { return }
-        self.controller?.controllerNode.dismiss()
-        navigation.pushViewController(profile)
+        let context = self.context
+        let packId = self.ownerPackId
+        Task { @MainActor [weak self] in
+            let profile = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil)
+            guard let self, self.ownerPackId == packId, let profile, let navigation = self.controller?.parentNavigationController else { return }
+            self.controller?.controllerNode.dismiss()
+            navigation.pushViewController(profile)
+        }
     }
     
     private var peekGestureRecognizer: PeekControllerGestureRecognizer?
