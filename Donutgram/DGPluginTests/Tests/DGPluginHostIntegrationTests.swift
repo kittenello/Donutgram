@@ -835,6 +835,28 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         self.wait(for: [completed], timeout: 4)
     }
 
+    func testRevokingEarlierInterceptorCancelsWholeChain() throws {
+        let permissions = [DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "delay replacement"), DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "delayed native fixture")]
+        let first = try self.package(permissions: permissions, body: "await api.messages.beforeSend({id:'first',priority:-1},()=>({text:'edited'}));")
+        let firstId = try self.install(first, permissions: permissions)
+        try self.result { self.manager.setEnabled(id: firstId, enabled: true, completion: $0) }.get()
+        let package = try self.package(permissions: permissions, body: "await api.messages.beforeSend({id:'delayed'},async()=>{await api.ui.toast('wait');return {}});")
+        let id = try self.install(package, permissions: permissions)
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let requested = self.expectation(description: "outgoing handler pending")
+        let completed = self.expectation(description: "revoked outgoing handler fails")
+        var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
+        self.manager.nativeRequest = { _, _, _, _, completion in reply = completion; requested.fulfill() }
+        self.manager.interceptOutgoingText("original") { result in
+            if case .success = result { XCTFail("revoked outgoing handler must not resume sending") }
+            completed.fulfill()
+        }
+        self.wait(for: [requested], timeout: 2)
+        try self.result { self.manager.setGrants(id: firstId, permissions: [], completion: $0) }.get()
+        reply?(.success(.null))
+        self.wait(for: [completed], timeout: 4)
+    }
+
     private func install(_ package: DGVerifiedPluginPackage, permissions: [DGPluginPermission] = []) throws -> String {
         let id = try self.result { self.manager.install(package, completion: $0) }.get()
         self.installedIds.append(id)

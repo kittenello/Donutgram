@@ -101,6 +101,7 @@ private struct DGPluginPendingUICallback {
 }
 
 private struct DGPluginRegisteredTransform {
+    let token = UUID()
     let id: String
     let slot: String
     let priority: Int
@@ -428,7 +429,7 @@ public final class DGPluginManager {
     private var snapshotPersistenceError: String?
     private var snapshotTransformSlots = Set<String>()
     private var snapshotViewRevision: UInt64 = 0
-    private var snapshotIntercepts = false
+    private var snapshotInterceptors: [UUID] = []
     private var snapshotPublishers: [String: String] = [:]
     private var consoleLines: [String: [String]] = [:]
     private var consoleObservers: [UUID: (String, () -> Void)] = [:]
@@ -683,7 +684,8 @@ public final class DGPluginManager {
     }
 
     /// Read on every send from the main thread, so it comes from the snapshot.
-    public var interceptsOutgoingMessages: Bool { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotIntercepts }
+    public var outgoingTokens: [UUID] { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotInterceptors }
+    public var interceptsOutgoingMessages: Bool { !outgoingTokens.isEmpty }
 
     private func outgoingRegistrations() -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] {
         return executions.flatMap { id, execution -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] in
@@ -701,6 +703,7 @@ public final class DGPluginManager {
     /// The same as `interceptOutgoingText(_:completion:)`; a failure also gives the name of the plugin that caused it,
     /// or nil when no plugin did.
     public func interceptOutgoingText(_ text: String, namingPlugin completion: @escaping (Result<String?, DGPluginError>, String?) -> Void) {
+        let tokens = self.outgoingTokens
         coordinator.queue.async {
             let operation = DGPluginOutgoingOperation()
             let finish: (Result<String?, DGPluginError>) -> Void = { result in
@@ -712,7 +715,11 @@ public final class DGPluginManager {
                 } else {
                     pluginName = nil
                 }
-                DispatchQueue.main.async { completion(result, pluginName) }
+                DispatchQueue.main.async {
+                    if case .success = result, self.outgoingTokens != tokens {
+                        completion(.failure(DGPluginError(code: "cancelled", message: "outgoing plugins changed")), nil)
+                    } else { completion(result, pluginName) }
+                }
             }
             do {
                 let input = try DGPluginOutgoingMessage.input(text)
@@ -724,9 +731,21 @@ public final class DGPluginManager {
                         finish(.failure(DGPluginError(code: "timeout", message: "outgoing plugin processing timed out; the draft was kept")))
                     }
                 }
-                self.applyOutgoingInterceptors(self.outgoingRegistrations(), index: 0, input: input, operation: operation) { result in
+                let registrations = self.outgoingRegistrations()
+                guard registrations.map({ $0.2.token }) == tokens else {
+                    finish(.failure(DGPluginError(code: "cancelled", message: "outgoing plugins changed")))
+                    return
+                }
+                self.applyOutgoingInterceptors(registrations, index: 0, input: input, operation: operation) { result in
                     switch result {
-                    case let .success(value): finish(.success(value.objectValue?["cancelled"] == .bool(true) ? nil : value.objectValue?["text"]?.stringValue))
+                    case let .success(value):
+                        guard registrations.allSatisfy({ id, execution, registration in
+                            self.current(id, execution.generation) && execution.transforms[registration.id]?.token == registration.token
+                        }) else {
+                            finish(.failure(DGPluginError(code: "cancelled", message: "outgoing plugin permission changed")))
+                            return
+                        }
+                        finish(.success(value.objectValue?["cancelled"] == .bool(true) ? nil : value.objectValue?["text"]?.stringValue))
                     case let .failure(error): finish(.failure(error))
                     }
                 }
@@ -951,7 +970,7 @@ public final class DGPluginManager {
                 transformSlots.insert(transform.slot)
             }
         }
-        let intercepts = !outgoingRegistrations().isEmpty
+        let intercepts = outgoingRegistrations().map { $0.2.token }
         let publishers = Dictionary(coordinator.state.installations.map { ($0.id, $0.publisherIdentity) }, uniquingKeysWith: { first, _ in first })
         let diagnostics = Dictionary(coordinator.state.installations.map { ($0.id, self.account($0).diagnostics ?? []) }, uniquingKeysWith: { first, _ in first })
         snapshotLock.lock()
@@ -963,7 +982,7 @@ public final class DGPluginManager {
             }
         }
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision
-        snapshotIntercepts = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
+        snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
         snapshotRollbackIds = Set(coordinator.state.installations.filter { $0.previous != nil && !$0.removing }.map { $0.id })
         snapshotPersistenceError = coordinator.persistenceError ?? coordinator.deferredSaveError
@@ -1311,6 +1330,10 @@ public final class DGPluginManager {
 
     fileprivate func stop(id: String) {
         guard let execution = executions.removeValue(forKey: id) else { return }
+        let removed = Set(execution.transforms.values.map { $0.token })
+        snapshotLock.lock()
+        snapshotInterceptors.removeAll { removed.contains($0) }
+        snapshotLock.unlock()
         coordinator.clearRunning(DGPluginRunningMarker(account: accountKey, installation: id))
         invalidateViewModels()
         execution.assetFiles.removeAll()

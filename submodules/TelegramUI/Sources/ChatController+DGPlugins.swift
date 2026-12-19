@@ -62,7 +62,8 @@ extension ChatControllerImpl {
     /// opens the scheduled messages.
     func dgPluginInterceptOutgoingSend(resume: @escaping () -> Void) -> Bool {
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
-        guard manager.interceptsOutgoingMessages, self.dgPluginSafeComposer(), let peerId = self.chatLocation.peerId else { return false }
+        let tokens = manager.outgoingTokens
+        guard !tokens.isEmpty, self.dgPluginSafeComposer(), let peerId = self.chatLocation.peerId else { return false }
         if self.dgPluginChatState.outgoingSendPending { return true }
         let draft = self.chatDisplayNode.textInputPanelNode?.inputTextState ?? self.presentationInterfaceState.interfaceState.effectiveInputState
         let text = draft.content.plainText
@@ -75,7 +76,7 @@ extension ChatControllerImpl {
         manager.interceptOutgoingText(text, namingPlugin: { [weak self] result, pluginName in
             guard let self, chatCurrent() else { return }
             self.dgPluginChatState.outgoingSendPending = false
-            guard self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
+            guard manager.outgoingTokens == tokens, self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId, self.chatLocation.threadId == threadId,
                   self.dgMatchesOutgoingContext(original),
                   self.presentationInterfaceState.interfaceState.effectiveInputState == draft,
                   self.chatDisplayNode.textInputPanelNode?.inputTextState == draft else { return }
@@ -109,6 +110,14 @@ extension ChatControllerImpl {
                           self.dgMatchesOutgoingContext(original),
                           self.presentationInterfaceState.interfaceState.effectiveInputState == expected,
                           self.chatDisplayNode.textInputPanelNode?.inputTextState == expected else { return }
+                    guard manager.outgoingTokens == tokens else {
+                        if replacement != text {
+                            self.interfaceInteraction?.updateTextInputStateAndMode { current, mode in
+                                return (current == expected ? draft : current, mode)
+                            }
+                        }
+                        return
+                    }
                     resume()
                 }
             }
