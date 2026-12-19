@@ -434,6 +434,10 @@ public final class DGSimpleSettings {
         set { setBool(newValue, Key.saveProtectedStories) }
     }
 
+    public var avatarShape: Int {
+        get { integer("donutgram.appearance.avatarShape") }
+        set { setInteger(newValue, "donutgram.appearance.avatarShape") }
+    }
     public var avatarGlow: Bool {
         get { bool("donutgram.appearance.avatarGlow") }
         set { setBool(newValue, "donutgram.appearance.avatarGlow") }

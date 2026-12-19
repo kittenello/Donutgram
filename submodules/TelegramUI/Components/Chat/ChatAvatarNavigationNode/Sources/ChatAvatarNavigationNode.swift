@@ -259,6 +259,9 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
                         } else {
                             videoNode = AvatarVideoNode(context: context)
                             strongSelf.avatarNode.contentNode.addSubnode(videoNode)
+                            strongSelf.avatarNode.onVideoShapeChanged = { [weak videoNode] size, radius in
+                                videoNode?.updateLayout(size: size, cornerRadius: radius, transition: .immediate)
+                            }
                             strongSelf.avatarVideoNode = videoNode
                         }
                         videoNode.update(peer: peer, photo: photo, size: CGSize(width: 37.0, height: 37.0))
@@ -403,7 +406,7 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {
-            videoNode.updateLayout(size: self.avatarNode.frame.size, cornerRadius: self.avatarNode.frame.size.width / 2.0, transition: .immediate)
+            videoNode.updateLayout(size: self.avatarNode.frame.size, cornerRadius: self.avatarNode.videoCornerRadius, transition: .immediate)
             videoNode.frame = self.avatarNode.bounds
         }
     }

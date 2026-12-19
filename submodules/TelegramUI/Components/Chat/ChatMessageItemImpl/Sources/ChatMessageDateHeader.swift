@@ -1379,6 +1379,9 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
                         } else {
                             videoNode = AvatarVideoNode(context: context)
                             strongSelf.avatarNode.contentNode.addSubnode(videoNode)
+                            strongSelf.avatarNode.onVideoShapeChanged = { [weak videoNode] size, radius in
+                                videoNode?.updateLayout(size: size, cornerRadius: radius, transition: .immediate)
+                            }
                             strongSelf.avatarVideoNode = videoNode
                         }
                         videoNode.update(peer: enginePeer, photo: photo, size: CGSize(width: avatarHeaderSize(), height: avatarHeaderSize()))
@@ -1584,7 +1587,7 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {
-            videoNode.updateLayout(size: self.avatarNode.bounds.size, cornerRadius: self.avatarNode.bounds.size.width / 2.0, transition: .immediate)
+            videoNode.updateLayout(size: self.avatarNode.bounds.size, cornerRadius: self.avatarNode.videoCornerRadius, transition: .immediate)
             videoNode.frame = self.avatarNode.bounds
         }
     }

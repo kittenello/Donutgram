@@ -34,6 +34,8 @@ if mode == "write" {
     settings.setVisualWalletBalanceText("0", accountId: 1002)
     check(settings.visualWalletBalance(accountId: 1001) == 123_456_789_012, "visual wallet balance preserves exact nanograms")
     check(settings.visualWalletBalance(accountId: 1002) == 0, "another account can have its own zero balance")
+    check(settings.avatarShape == 0, "avatars must start with the original shape")
+    settings.avatarShape = 13
     check(!settings.disableMediaAutoplay && settings.disabledAutoplayMediaTypes == 3, "existing sequential playback must remain enabled by default")
     check(!settings.hidePaidReactions && !settings.hideViaBot && !settings.hideBirthdayNotifications, "hiding must be opt-in")
     check(!settings.hideServiceMessages && !settings.confirmReactionsInUnjoinedChats && !settings.confirmTelegramLinks && !settings.confirmChatPreviewEntry, "safety switches must be opt-in")
@@ -139,6 +141,7 @@ if mode == "write" {
     defaults.synchronize()
     print("settings behavior checks passed")
 } else if mode == "read" {
+    check(settings.avatarShape == 13, "the avatar shape must persist across launches")
     check(settings.channelJoinAction == .subscribe, "the channel join action survives process restart")
     check(settings.channelBottomButton == .discuss, "the joined-channel action survives changing the join action and restarting")
     check(!settings.showMediaTransferSpeed && !settings.showVideoProcessingProgress, "disabled transfer indicators survive process restart")

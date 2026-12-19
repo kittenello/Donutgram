@@ -130,6 +130,7 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("disableStoryCameraSwipe", "Отключить камеру по свайпу", "СПИСОК"),
         ("onlineIndicator", "Показывать индикатор онлайна", "СПИСОК"),
         ("avatarGlow", "Свечение аватарок", "СПИСОК"),
+        ("avatarShape", "Форма фото профиля", "СПИСОК"),
         ("contacts", "Вкладка «Контакты»", "ВКЛАДКИ"),
         ("calls", "Вкладка «Звонки»", "ВКЛАДКИ"),
         ("showNewsTab", "Вкладка «Лента»", "ВКЛАДКИ"),

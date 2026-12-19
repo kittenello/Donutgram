@@ -27,6 +27,8 @@ public func dgLocalized(_ text: String, languageCode: String) -> String {
 }
 
 private let dgEnglishStrings: [String: String] = [
+    "Форма фото профиля": "Profile Photo Shape",
+    "Фигура": "Shape",
     "Блюр сообщений": "Message Bubble Blur",
     "Блюр сообщений, работает только с кастомными обоями": "Message bubble blur, works only with custom wallpapers",
     "Фон сообщений": "Message Backgrounds",

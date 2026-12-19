@@ -225,6 +225,7 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(14, 1, "disableStoryCameraSwipe", "Отключить камеру по свайпу", s.disableStoryCameraSwipe, true),
             .toggle(15, 1, "onlineIndicator", "Показывать индикатор онлайна", s.showOnlineIndicator, true),
             .toggle(16, 1, "avatarGlow", "Свечение аватарок", s.avatarGlow, true),
+            .disclosure(17, 1, "avatarShape", "Форма фото профиля", ""),
             .toggle(18, 1, "hideEmptyReplyDrafts", "Скрывать черновик пустого ответа", s.hideEmptyReplyDrafts, true),
             .header(20, 2, "ВКЛАДКИ"),
             .tabBarPreview(21, 2, s.tabBarLayout),
@@ -268,6 +269,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         return titleModes.map { mode in
             DGMenuOption(key: "titleMode:\(mode.rawValue)", title: dgChatListTitleModeTitle(mode), isSelected: s.chatListTitleMode == mode)
         }
+    }, open: { key in
+        key == "avatarShape" ? DGAvatarShapeController(context: context) : nil
     })
 }
 
