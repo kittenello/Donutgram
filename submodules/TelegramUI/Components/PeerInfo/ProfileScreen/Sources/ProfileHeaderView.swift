@@ -457,15 +457,9 @@ final class ProfileHeaderView: UIView {
         self.rest = Rest()
         self.rest.bandMidX = bandMinX + bandWidth / 2.0
 
-        // Avatar. A forum's (or a monoforum's) is a rounded square, by the peer shown, as today's
-        // (`PeerInfoAvatarTransformContainerNode.swift:409`): a forum's Saved sub-chat too, whose page has no group.
-        var isForumShape = false
-        if case let .channel(channel) = peer, channel.isForumOrMonoForum {
-            isForumShape = true
-        }
-        let cornerFraction: CGFloat = isForumShape ? 0.25 : 0.5
         let avatarOverride = ProfileHeaderView.avatarOverride(snapshot)
-        let avatarShape: DGAvatarShape = avatarOverride == nil ? .current : .circle
+        let avatarShape: DGAvatarShape = avatarOverride == nil ? .selected(for: peer) : .circle
+        let cornerFraction: CGFloat = avatarShape == .circle ? 0.5 : 0.25
         if cornerFraction != self.avatarCornerFraction || avatarShape != self.avatarShape {
             self.avatarShape = avatarShape
             // The soft copy is clipped to the avatar's shape.
@@ -475,8 +469,7 @@ final class ProfileHeaderView: UIView {
         let avatarSize = self.avatar.update(
             transition: transition,
             // A deleted account has no letters: today's ghost icon, as `PeerInfoAvatarTransformContainerNode`.
-            // A forum's avatar is a rounded rect, as today's (`PeerInfoHeaderNode.swift:735-738`).
-            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
+            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
             environment: {},
             containerSize: layout.avatarFrame.size
         )

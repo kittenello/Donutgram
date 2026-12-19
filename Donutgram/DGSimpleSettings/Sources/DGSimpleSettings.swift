@@ -434,6 +434,28 @@ public final class DGSimpleSettings {
         set { setBool(newValue, Key.saveProtectedStories) }
     }
 
+    public enum AvatarCategory: String, CaseIterable {
+        case people, bots, groups, channels, forums
+
+        fileprivate var key: String {
+            "donutgram.appearance.avatarShape." + self.rawValue
+        }
+    }
+
+    public func avatarShape(for category: AvatarCategory) -> Int {
+        if let value = self.defaults.object(forKey: category.key) as? Int {
+            return value
+        }
+        if category == .forums && self.defaults.object(forKey: "donutgram.appearance.avatarShape") == nil {
+            return 2
+        }
+        return self.avatarShape
+    }
+
+    public func setAvatarShape(_ value: Int, for category: AvatarCategory) {
+        self.setInteger(value, category.key)
+    }
+
     public var avatarShape: Int {
         get { integer("donutgram.appearance.avatarShape") }
         set { setInteger(newValue, "donutgram.appearance.avatarShape") }

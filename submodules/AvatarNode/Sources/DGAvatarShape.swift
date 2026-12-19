@@ -1,13 +1,34 @@
 import UIKit
 import DGSimpleSettings
+import TelegramCore
 
 public enum DGAvatarShape: Int, CaseIterable {
     case circle, square, rounded, squircle, cat, ghost, chat, ticket
     case crown, shield, bear, television, toast, rocket, planet, cookie
     case flame, apple, butterfly, puzzle, tulip, bat, camera, heart
 
-    public static var current: DGAvatarShape {
-        DGAvatarShape(rawValue: DGSimpleSettings.shared.avatarShape) ?? .circle
+    public static func category(for peer: EnginePeer) -> DGSimpleSettings.AvatarCategory {
+        switch peer {
+        case let .user(user):
+            return user.botInfo == nil ? .people : .bots
+        case .secretChat:
+            return .people
+        case .legacyGroup, .community:
+            return .groups
+        case let .channel(channel):
+            if channel.isForumOrMonoForum { return .forums }
+            if case .broadcast = channel.info { return .channels }
+            return .groups
+        }
+    }
+
+    public static func selected(for category: DGSimpleSettings.AvatarCategory) -> DGAvatarShape {
+        DGAvatarShape(rawValue: DGSimpleSettings.shared.avatarShape(for: category)) ?? .circle
+    }
+
+    public static func selected(for peer: EnginePeer?) -> DGAvatarShape {
+        guard let peer else { return .circle }
+        return self.selected(for: self.category(for: peer))
     }
 
     private static let paths = allCases.map { $0.unitPath() }

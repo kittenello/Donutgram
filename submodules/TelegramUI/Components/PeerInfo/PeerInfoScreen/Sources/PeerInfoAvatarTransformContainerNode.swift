@@ -51,7 +51,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     var item: PeerInfoAvatarListItem?
     /// The avatar's corner radius over its side, as last laid out: 0.5 round, 0.25 a forum's rounded square.
     private(set) var cornerFraction: CGFloat = 0.5
-    private var profileShape = DGAvatarShape.current
+    private var profileShape: DGAvatarShape = .circle
     private var shapeObserver: NSObjectProtocol?
     private var photoMask: CAShapeLayer?
     
@@ -78,8 +78,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.containerNode.frame = CGRect(origin: CGPoint(x: -50.0, y: -50.0), size: CGSize(width: 100.0, height: 100.0))
         self.avatarNode.frame = self.containerNode.bounds
         self.shapeObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.profileShape != DGAvatarShape.current else { return }
-            self.profileShape = DGAvatarShape.current
+            guard let self, let peer = self.params?.peer, self.profileShape != DGAvatarShape.selected(for: peer) else { return }
             self.updateFromParams()
         }
         
@@ -344,6 +343,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.params = Params(peer: peer, threadId: threadId, threadInfo: threadInfo, item: item, theme: theme, avatarSize: avatarSize, isExpanded: isExpanded, isSettings: isSettings)
 
         if let peer = peer {
+            self.profileShape = DGAvatarShape.selected(for: peer)
             let previousItem = self.item
             var item = item
             self.item = item
@@ -414,19 +414,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 }
             }
             
-            var isForum = false
-            var avatarCornerRadius: CGFloat
-            if case let .channel(channel) = peer, channel.isForumOrMonoForum {
-                avatarCornerRadius = floor(avatarSize * 0.25)
-                isForum = true
-            } else {
-                avatarCornerRadius = avatarSize / 2.0
-            }
-            self.cornerFraction = isForum ? 0.25 : 0.5
-            if self.profileShape != .circle {
-                avatarCornerRadius = 0
-                self.cornerFraction = 0
-            }
+            let avatarCornerRadius: CGFloat = self.profileShape == .circle ? avatarSize / 2 : 0
+            self.cornerFraction = self.profileShape == .circle ? 0.5 : 0
             if self.avatarNode.layer.cornerRadius != 0.0 {
                 ContainedViewLayoutTransition.animated(duration: 0.3, curve: .easeInOut).updateCornerRadius(layer: self.avatarNode.contentNode.layer, cornerRadius: avatarCornerRadius)
             } else {

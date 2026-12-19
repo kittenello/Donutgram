@@ -1421,27 +1421,34 @@ public final class AvatarNode: ASDisplayNode {
     }
 
     private var shapeReload: ((AvatarNodeClipStyle) -> Void)?
-    private var originalStyle: AvatarNodeClipStyle = .round
+    private var avatarCategory: DGSimpleSettings.AvatarCategory?
     private var currentShape: DGAvatarShape = .circle
     private var avatarMask: CAShapeLayer?
 
     private func configureAvatarShape(peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, style: AvatarNodeClipStyle, load: @escaping (AvatarNodeClipStyle) -> Void) {
-        let eligible = peer != nil && overrideImage == nil && (style == .round || style == .roundedRect)
-        self.originalStyle = style
-        self.shapeReload = eligible ? load : nil
-        self.currentShape = eligible ? DGAvatarShape.current : .circle
-        load(self.currentShape == .circle ? style : .none)
+        if let peer, overrideImage == nil, style != .none {
+            let category = DGAvatarShape.category(for: peer)
+            self.avatarCategory = category
+            self.shapeReload = load
+            self.currentShape = DGAvatarShape.selected(for: category)
+            load(self.currentShape == .circle ? .round : .none)
+        } else {
+            self.avatarCategory = nil
+            self.shapeReload = nil
+            self.currentShape = .circle
+            load(style)
+        }
         self.updateAvatarMask()
     }
 
     private func refreshAvatarShape() {
-        guard let load = self.shapeReload else { return }
-        let shape = DGAvatarShape.current
+        guard let load = self.shapeReload, let category = self.avatarCategory else { return }
+        let shape = DGAvatarShape.selected(for: category)
         if shape != self.currentShape {
             let previous = self.currentShape
             self.currentShape = shape
             if previous == .circle || shape == .circle {
-                load(shape == .circle ? self.originalStyle : .none)
+                load(shape == .circle ? .round : .none)
                 self.onVideoShapeChanged?(self.bounds.size, self.videoCornerRadius)
             }
         }
