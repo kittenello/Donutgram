@@ -1157,6 +1157,9 @@ public final class DGPluginManager {
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is no longer available") }
                 let record = self.coordinator.state.installations[index]
                 var account = self.account(record)
+                if enabled {
+                    guard !(self.coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { throw DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device") }
+                }
                 if let reviewedDigest {
                     guard record.digest == reviewedDigest else { throw DGPluginError(code: "revision_conflict", message: "plugin changed after review") }
                     if enabled {
@@ -1238,6 +1241,7 @@ public final class DGPluginManager {
                 guard let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is unavailable") }
                 let record = self.coordinator.state.installations[index]
                 var account = self.account(record)
+                guard !(self.coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { throw DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device") }
                 let permissions = try update(record, account.grants)
                 let declared = Set((record.manifest.permissions + record.manifest.optionalPermissions).map(DGPluginPolicy.permissionKey))
                 guard permissions.allSatisfy({ declared.contains(DGPluginPolicy.permissionKey($0)) }) else { throw DGPluginError(code: "permission_denied", message: "permission was not declared by this package") }

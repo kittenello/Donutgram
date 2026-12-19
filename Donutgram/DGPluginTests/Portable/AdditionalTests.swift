@@ -121,6 +121,27 @@ func runRestartChild(mode: String) throws {
     let root = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let marker = root.appendingPathComponent("restart-id.txt")
     let original = root.appendingPathComponent("original-document.donut.js")
+    if mode == "revoked" {
+        let id = UUID().uuidString.lowercased()
+        let identity = "ed25519:" + String(repeating: "a", count: 64)
+        let permission = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "fixture")
+        let manifest = DGPluginManifest(id: "dev.example.blocked", name: "blocked", version: "1.0.0", description: "fixture", permissions: [permission])
+        let digest = String(repeating: "b", count: 64)
+        let record: [String: Any] = ["id": id, "manifest": try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)), "digest": digest, "publisherIdentity": identity, "trust": "verified", "fileName": "blocked.donut.js", "accounts": [String: Any](), "removing": false]
+        let state: [String: Any] = ["schemaVersion": 1, "globallyEnabled": true, "installations": [record], "revokedPublishers": [identity]]
+        try JSONSerialization.data(withJSONObject: state).write(to: root.appendingPathComponent("state.json"))
+        let manager = DGPluginManager.shared(accountKey: "blocked-account")
+        manager.setAccountActive(true)
+        for _ in 0..<3 {
+            XCTAssertThrowsError(try portableResult { manager.setEnabled(id: id, enabled: true, reviewedDigest: digest, completion: $0) }.get())
+        }
+        XCTAssertThrowsError(try portableResult { manager.setGrants(id: id, permissions: [permission], completion: $0) }.get())
+        let item = try XCTUnwrap(manager.installations.first)
+        XCTAssertTrue(item.grants.isEmpty)
+        XCTAssertEqual(item.state, .installedDisabled)
+        XCTAssertNil(item.lastError)
+        return
+    }
     if mode == "rollback" {
         let id = UUID().uuidString.lowercased()
         let directory = root.appendingPathComponent(id, isDirectory: true)
@@ -185,7 +206,7 @@ func runDurableRemovalRestartTests() throws {
     let base = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let childRoot = base.appendingPathComponent("restart-child-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: childRoot, withIntermediateDirectories: true)
-    for mode in ["create", "verify", "rollback"] {
+    for mode in ["create", "verify", "rollback", "revoked"] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = [CommandLine.arguments[1]]
