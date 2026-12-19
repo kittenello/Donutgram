@@ -90,7 +90,7 @@ export interface API {
   }};
   ui: {callback(handler: (value: JSONValue) => void | Promise<void>): {id: string; dispose(): void}; toast(text: string): Promise<void>; render(value: UIPage): Promise<JSONValue>; dispose(value: {id: string}): Promise<void>};
 }
-export interface Plugin { activate(api: API): void | Promise<unknown>; deactivate?(): void | Promise<unknown>; }
+export interface Plugin { activate(api: API): void | Promise<unknown>; }
 declare global {
   const dg: API;
   function definePlugin(manifest: Manifest, plugin: Plugin): Plugin;
