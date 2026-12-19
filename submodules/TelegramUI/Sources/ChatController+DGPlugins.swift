@@ -308,7 +308,7 @@ extension ChatControllerImpl {
                 }
                 if let message { self.dgPluginChatState.selectedMessages[command.installationId] = message }
                 else { self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId) }
-                manager.runCommand(installationId: command.installationId, commandId: command.id, chatRequest: self.dgPluginRequestAdapter(recipient: recipient)) { [weak self] result in
+                manager.runCommand(installationId: command.installationId, commandId: command.id, registrationId: command.registrationId, chatRequest: self.dgPluginRequestAdapter(recipient: recipient), commandCurrent: chatCurrent) { [weak self] result in
                     guard let self, chatCurrent() else { return }
                     self.dgPluginChatState.activeCommands.remove(command.installationId)
                     self.dgPluginChatState.selectedMessages.removeValue(forKey: command.installationId)

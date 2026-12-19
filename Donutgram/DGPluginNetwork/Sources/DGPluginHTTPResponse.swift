@@ -16,7 +16,10 @@ public struct DGPluginHTTPResponse {
     public static func parse(_ data: Data, method: String, endOfStream: Bool) throws -> DGPluginHTTPResponse? {
         guard data.count <= 96 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "public response exceeds wire quota") }
         guard let boundary = data.range(of: Data([13, 10, 13, 10])) else {
-            guard data.count <= 16 * 1024, !endOfStream else { throw DGPluginError(code: "invalid_response", message: "public response headers are missing or oversized") }
+            let partialBoundary = (1 ... 3).contains { length in
+                data.count - length <= 16 * 1024 && data.suffix(length).elementsEqual([UInt8(13), 10, 13].prefix(length))
+            }
+            guard data.count <= 16 * 1024 || partialBoundary, !endOfStream else { throw DGPluginError(code: "invalid_response", message: "public response headers are missing or oversized") }
             return nil
         }
         guard boundary.lowerBound <= 16 * 1024, let headerText = String(data: data[..<boundary.lowerBound], encoding: .utf8), headerText.unicodeScalars.allSatisfy({ $0.value == 9 || $0.value == 10 || $0.value == 13 || ($0.value >= 32 && $0.value <= 126) }) else { throw DGPluginError(code: "invalid_response", message: "invalid public response headers") }

@@ -422,6 +422,11 @@ extension ChatControllerImpl {
                 guard let self, current(), let message else { finish(.failure(DGPluginError(code: "cancelled", message: "message or chat is no longer available"))); return }
                 if method == "messages.edit", let text {
                     guard canEditMessage(context: self.context, limitsConfiguration: self.context.currentLimitsConfiguration.with { EngineConfiguration.Limits($0) }, message: message._asMessage()) else { finish(.failure(DGPluginError(code: "permission_denied", message: "telegram does not allow editing this message"))); return }
+                    let timeout = DispatchWorkItem {
+                        finish(.failure(DGPluginError(code: "timeout", message: "telegram did not confirm the edit in time")))
+                    }
+                    disposable.add(ActionDisposable { timeout.cancel() })
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 40, execute: timeout)
                     disposable.add((self.context.engine.messages.requestEditMessage(messageId: messageId, text: text, media: .keep, entities: nil, richText: nil, inlineStickers: [:]) |> deliverOnMainQueue).start(next: { result in
                         if case let .done(edited) = result { finish(edited ? .success(.object(["status": .string("edited")])) : .failure(DGPluginError(code: "edit_failed", message: "message could not be edited"))) }
                     }, error: { _ in finish(.failure(DGPluginError(code: "edit_failed", message: "telegram rejected the edit"))) }))

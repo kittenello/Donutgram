@@ -103,6 +103,14 @@ func runPersistenceFaultTests() throws {
     XCTAssertThrowsError(try disabled.get())
     XCTAssertNil(manager.nativeScope(installationId: id))
     test.wait(for: [cleaned], timeout: 2)
+    manager.setForegroundActive(false)
+    portableFault(nil)
+    let path = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]!).appendingPathComponent("state.json")
+    let state = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
+    let saved = try XCTUnwrap((state["installations"] as? [[String: Any]])?.first { $0["id"] as? String == id })
+    let accounts = saved["accounts"] as! [String: [String: Any]]
+    XCTAssertEqual(accounts.values.first?["enabled"] as? Bool, false)
+    manager.setForegroundActive(true)
     try portableResult { manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
     try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
     let pending = try portablePackage(id: "dev.example.pending-" + UUID().uuidString.lowercased())

@@ -20,6 +20,15 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
 class SDKTests(unittest.TestCase):
+    def test_composer_scope_does_not_grant_settings_methods(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary) / "plugin"
+            fixture = Path(temporary) / "fixture.json"
+            tool.create(plugin, "dev.example.scope")
+            fixture.write_text("{}")
+            (plugin / "main.js").write_text('const _plugin="donutgram"; export default definePlugin({async activate(api){const m=await api.capabilities.list();if(m["ui.render"]||m["assets.image"]||!m["ui.toast"])throw Error("wrong scope")}});')
+            self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

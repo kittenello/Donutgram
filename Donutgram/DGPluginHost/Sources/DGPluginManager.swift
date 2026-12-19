@@ -48,6 +48,8 @@ private struct DGPluginDeviceState: Codable {
 
 public typealias DGPluginNativeRequest = (String, String, DGPluginJSON, @escaping () -> Bool, @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Void
 
+public typealias DGPluginNativeRenderer = (String, DGPluginJSON, String, @escaping () -> Bool, @escaping (String) -> Data?, @escaping (String, DGPluginJSON) -> Void, @escaping () -> Void) -> Result<() -> Void, DGPluginError>
+
 private final class DGPluginExecution {
     var settingsOnly = false
     let generation = UUID()
@@ -58,6 +60,8 @@ private final class DGPluginExecution {
     var gestureUntil = 0.0
     var commandEpoch = UUID()
     var chatCommandRequest: DGPluginNativeRequest?
+    var commandRenderer: DGPluginNativeRenderer?
+    var commandCurrent: (() -> Bool)?
     var commands: [DGPluginCommandDescriptor] = []
     var contributions: [String: DGPluginJSON] = [:]
     var subscriptions = Set<String>()
@@ -262,7 +266,7 @@ private final class DGPluginCoordinator {
 
     func saveIfPending() {
         guard savePending else { return }
-        let recovering = deferredSaveError != nil
+        let recovering = deferredSaveError != nil || persistenceError != nil
         do {
             try persist()
             if recovering { publishAll() }
@@ -295,6 +299,7 @@ private final class DGPluginCoordinator {
         retryIndex = 0
         persistedSize = data.count
         stateBytes = data.count
+        persistenceError = nil
         deferredSaveError = nil
     }
 
@@ -462,7 +467,7 @@ public final class DGPluginManager {
     private var settingsOwners: [String: Set<UUID>] = [:]
     private var adapter: DGPluginNativeRequest?
     private var callbackErrorAdapter: ((String, String, DGPluginError) -> Void)?
-    private var renderAdapter: ((String, DGPluginJSON, String, @escaping () -> Bool, @escaping (String) -> Data?, @escaping (String, DGPluginJSON) -> Void, @escaping () -> Void) -> Result<() -> Void, DGPluginError>)?
+    private var renderAdapter: DGPluginNativeRenderer?
     private var environment: [String: DGPluginJSON] = ["clientVersion": .string(DGPluginClientVersion.current), "locale": .string("en"), "appearance": .string("light"), "lowPowerMode": .bool(false)]
 
     public var nativeRequest: DGPluginNativeRequest? {
@@ -470,7 +475,7 @@ public final class DGPluginManager {
         set { snapshotLock.lock(); adapter = newValue; snapshotLock.unlock() }
     }
 
-    public var nativeRender: ((String, DGPluginJSON, String, @escaping () -> Bool, @escaping (String) -> Data?, @escaping (String, DGPluginJSON) -> Void, @escaping () -> Void) -> Result<() -> Void, DGPluginError>)? {
+    public var nativeRender: DGPluginNativeRenderer? {
         get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return renderAdapter }
         set { snapshotLock.lock(); renderAdapter = newValue; snapshotLock.unlock() }
     }
@@ -602,6 +607,10 @@ public final class DGPluginManager {
             let previousAppearance = self.environment["appearance"]
             self.environment["locale"] = .string(String(locale.prefix(64)))
             self.environment["appearance"] = .string(appearance == "dark" ? "dark" : "light")
+            if previousLocale != self.environment["locale"] || previousAppearance != self.environment["appearance"] {
+                self.invalidateViewModels()
+                self.publish()
+            }
             if previousLocale != self.environment["locale"] { self.emitNativeEvent(name: "locale.changed", payload: .object(["locale": self.environment["locale"] ?? .string("en")])) }
             if previousAppearance != self.environment["appearance"] { self.emitNativeEvent(name: "theme.changed", payload: .object(["appearance": self.environment["appearance"] ?? .string("light")])) }
         }
@@ -895,6 +904,10 @@ public final class DGPluginManager {
     }
 
     public func transformedViewModel(slot: String, input: DGPluginJSON, update: @escaping () -> Void) -> DGPluginJSON {
+        return resolvedViewModel(slot: slot, input: input, update: update) ?? input
+    }
+
+    public func resolvedViewModel(slot: String, input: DGPluginJSON, update: @escaping () -> Void) -> DGPluginJSON? {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         guard let encoded = try? DGPluginViewTransform.validatedData(slot: slot, input: input, encoder: encoder) else { return input }
         let key = slot + ":" + DGPluginInstaller.digest(encoded)
@@ -933,10 +946,10 @@ public final class DGPluginManager {
                 if self.viewModelCache.count >= 32 { self.viewModelCache.removeAll() }
                 self.viewModelCache[key] = result
                 self.snapshotLock.unlock()
-                if result != input { DispatchQueue.main.async { updates.forEach { $0() } } }
+                if result != input || (slot == "chatList" && !registrations.isEmpty) { DispatchQueue.main.async { updates.forEach { $0() } } }
             }
         }
-        return input
+        return nil
     }
 
     private func applyViewTransforms(_ registrations: [(String, DGPluginExecution, DGPluginRegisteredTransform)], index: Int, slot: String, input: DGPluginJSON, revision: UInt64, completion: @escaping (DGPluginJSON, Bool) -> Void) {
@@ -1190,7 +1203,7 @@ public final class DGPluginManager {
                 if !enabled { self.stop(id: id) }
                 self.coordinator.state.installations[index].accounts[self.accountKey] = account
                 do { try self.coordinator.persist() } catch {
-                    if enabled { self.coordinator.state.installations[index] = record }
+                    if enabled { self.coordinator.state.installations[index] = record } else { self.coordinator.scheduleSave() }
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "unable to save plugin state; execution has stopped")
                 }
@@ -1219,7 +1232,7 @@ public final class DGPluginManager {
             self.coordinator.state.globallyEnabled = enabled
             if !enabled { self.coordinator.stopAll() }
             do { try self.coordinator.persist(); self.coordinator.persistenceError = nil } catch {
-                if enabled { self.coordinator.state.globallyEnabled = previous }
+                if enabled { self.coordinator.state.globallyEnabled = previous } else { self.coordinator.scheduleSave() }
                 self.coordinator.persistenceError = "unable to save the global switch; execution remains stopped for this session"
                 self.coordinator.publishAll()
                 return
@@ -1335,6 +1348,11 @@ public final class DGPluginManager {
             restored.accounts[key]?.grants.removeAll { !retained.contains(DGPluginPolicy.permissionKey($0)) }
             restored.accounts[key]?.lastError = nil
         }
+        for (key, account) in current.accounts where restored.accounts[key] == nil {
+            if let denied = account.deniedSettingsPermissions, !denied.isEmpty {
+                restored.accounts[key] = DGPluginAccountRecord(deniedSettingsPermissions: denied, settings: DGPluginPolicy.settingsDefaults(restored.manifest))
+            }
+        }
         _ = try coordinator.package(restored)
         coordinator.state.installations[index] = restored
         do { try coordinator.persist() } catch { coordinator.state.installations[index] = current; throw error }
@@ -1363,7 +1381,7 @@ public final class DGPluginManager {
                     }
                 }
                 do { try self.coordinator.persist() } catch {
-                    if !revoked { self.coordinator.state.revokedPublishers = previous }
+                    if !revoked { self.coordinator.state.revokedPublishers = previous } else { self.coordinator.scheduleSave() }
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "publisher trust could not be saved")
                 }
@@ -1392,7 +1410,7 @@ public final class DGPluginManager {
                     if previous.accounts.isEmpty { self.coordinator.state.installations[index].updateUnconfirmed = nil }
                 }
                 do { try self.coordinator.persist() } catch {
-                    if !stop { self.coordinator.state.installations[index] = record }
+                    if !stop { self.coordinator.state.installations[index] = record } else { self.coordinator.scheduleSave() }
                     self.coordinator.publishAll()
                     throw DGPluginError(code: "storage_error", message: "unable to save plugin state; changes may not survive restart")
                 }
@@ -1593,17 +1611,20 @@ public final class DGPluginManager {
             let entry = ISO8601DateFormatter().string(from: Date()) + " " + message
             account.diagnostics = Array(((account.diagnostics ?? []) + [entry]).suffix(20))
             coordinator.state.installations[index].accounts[accountKey] = account
-            try? coordinator.persist()
+            do { try coordinator.persist() } catch { coordinator.scheduleSave() }
         }
         coordinator.publishAll()
     }
 
-    public func runCommand(installationId: String, commandId: String, input: DGPluginJSON = .null, chatRequest: DGPluginNativeRequest? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
+    public func runCommand(installationId: String, commandId: String, registrationId: UUID? = nil, input: DGPluginJSON = .null, chatRequest: DGPluginNativeRequest? = nil, commandCurrent: (() -> Bool)? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
+        let renderer = nativeRender
         coordinator.queue.async {
-            guard let execution = self.executions[installationId], execution.state == .running, !execution.busy, self.current(installationId, execution.generation), execution.commands.contains(where: { $0.id == commandId }) else { self.complete(completion, error: DGPluginError(code: "plugin_disabled", message: "command is no longer available or is already running")); return }
+            guard let execution = self.executions[installationId], execution.state == .running, !execution.busy, self.current(installationId, execution.generation), commandCurrent?() != false, execution.commands.contains(where: { $0.id == commandId && (registrationId == nil || $0.registrationId == registrationId) }) else { self.complete(completion, error: DGPluginError(code: "plugin_disabled", message: "command is no longer available or is already running")); return }
             execution.busy = true
             execution.commandEpoch = UUID()
             execution.chatCommandRequest = chatRequest
+            execution.commandRenderer = renderer
+            execution.commandCurrent = commandCurrent
             execution.gestureUntil = ProcessInfo.processInfo.systemUptime + 5
             let epoch = execution.commandEpoch
             do {
@@ -1614,6 +1635,8 @@ public final class DGPluginManager {
                         guard self.current(installationId, execution.generation), execution.commandEpoch == epoch else { self.complete(completion, error: DGPluginError(code: "cancelled", message: "command was cancelled")); return }
                         execution.gestureUntil = 0
                         execution.chatCommandRequest = nil
+                        execution.commandRenderer = nil
+                        execution.commandCurrent = nil
                         execution.busy = false
                         self.refreshDeferredViewModels()
                         self.drainEvents(id: installationId)
@@ -1629,7 +1652,7 @@ public final class DGPluginManager {
                         }
                     }
                 }
-            } catch { execution.busy = false; execution.gestureUntil = 0; execution.chatCommandRequest = nil; self.complete(completion, error: error) }
+            } catch { execution.busy = false; execution.gestureUntil = 0; execution.chatCommandRequest = nil; execution.commandRenderer = nil; execution.commandCurrent = nil; self.complete(completion, error: error) }
         }
     }
 
@@ -1698,7 +1721,8 @@ public final class DGPluginManager {
                 return
             }
             if method == "ui.render" {
-                guard let renderer = nativeRender, case let .object(page) = params, let pageId = page["id"]?.dgString, !pageId.isEmpty, pageId.utf8.count <= 64, !execution.pagesPending.contains(pageId), execution.contributions.isEmpty || execution.contributions[pageId] != nil else { throw DGPluginError(code: "feature_unavailable", message: "one plugin page may be open at a time") }
+                let commandCurrent = execution.commandCurrent
+                guard let renderer = (execution.chatCommandRequest == nil ? execution.commandRenderer ?? nativeRender : execution.commandRenderer), case let .object(page) = params, let pageId = page["id"]?.dgString, !pageId.isEmpty, pageId.utf8.count <= 64, !execution.pagesPending.contains(pageId), execution.contributions.isEmpty || execution.contributions[pageId] != nil else { throw DGPluginError(code: "feature_unavailable", message: "one plugin page may be open at a time") }
                 let previousToken = execution.pageTokens[pageId]
                 let pageToken = previousToken ?? UUID()
                 execution.pageTokens[pageId] = pageToken
@@ -1732,7 +1756,7 @@ public final class DGPluginManager {
                 let pageCurrent = { [weak self, weak execution] in
                     guard let self, let execution else { return false }
                     return self.coordinator.queue.sync {
-                        self.current(installationId, generation) && execution.pageTokens[pageId] == pageToken
+                        commandCurrent?() != false && self.current(installationId, generation) && execution.pageTokens[pageId] == pageToken
                     }
                 }
                 DispatchQueue.main.async {
@@ -1958,8 +1982,15 @@ public final class DGPluginManager {
         coordinator.stateBytes = totalBytes
         if let bytes = updatedStorageBytes { execution.storageBytes = bytes }
         coordinator.scheduleSave()
-        // Storage is not part of the published snapshot; settings are.
-        if method == "settings.set" { invalidateViewModels(); coordinator.publishAll() }
+        if method == "settings.set" {
+            invalidateViewModels()
+            coordinator.publishAll()
+        } else if execution.transforms.values.contains(where: { $0.slot != "outgoing" }),
+                  !execution.pendingTransforms.values.contains(where: { $0.slot != "outgoing" }),
+                  let key = arguments["key"]?.dgString, account.storage[key] != self.account(record).storage[key] {
+            invalidateViewModels()
+            publish()
+        }
         return .null
     }
 

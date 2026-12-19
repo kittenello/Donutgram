@@ -157,8 +157,8 @@ function host(method, params) {
       'ui.command.register': ['ui.contribute'], 'ui.command.unregister': ['ui.contribute'], 'ui.toast': ['ui.contribute'],
       'ui.transform.register': ['ui.transform'], 'ui.transform.unregister': ['ui.transform'], 'ui.transform.result': ['ui.transform']
     };
-    return Object.fromEntries(Object.entries(methods).map(([name, [capability]]) => [name,
-      !(fixture.unavailable || []).includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
+    return Object.fromEntries(Object.entries(methods).map(([name, [capability, scope]]) => [name,
+      !(fixture.unavailable || []).includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
     ]));
   }
   if (method === 'environment.get') return environment;

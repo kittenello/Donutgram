@@ -25,6 +25,16 @@ final class DGPluginNetworkTests: XCTestCase {
     }
 
     func testContentLengthAndIncrementalCompletion() throws {
+        let start = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Test: "
+        for offset in 0 ... 2 {
+            let header = start + String(repeating: "a", count: 16384 - offset - start.utf8.count)
+            for length in 1 ... 3 {
+                let partial = Data(header.utf8) + Data([13, 10, 13].prefix(length))
+                XCTAssertNil(try DGPluginHTTPResponse.parse(partial, method: "GET", endOfStream: false))
+                XCTAssertThrowsError(try DGPluginHTTPResponse.parse(partial, method: "GET", endOfStream: true))
+            }
+            XCTAssertEqual(try DGPluginHTTPResponse.parse(Data((header + "\r\n\r\n").utf8), method: "GET", endOfStream: false)?.status, 200)
+        }
         let prefix = Data("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/plain\r\nSet-Cookie: no=exposure\r\n\r\nhe".utf8)
         XCTAssertNil(try DGPluginHTTPResponse.parse(prefix, method: "GET", endOfStream: false))
         let response = try XCTUnwrap(DGPluginHTTPResponse.parse(prefix + Data("llo".utf8), method: "GET", endOfStream: false))

@@ -90,11 +90,11 @@ struct DGStaticJSONParser {
         guard self.consume(34) else { throw self.invalid() }
         let start = self.offset - 1
         var escaped = false
-        while self.offset < self.bytes.count, self.offset - start <= 16384 {
+        while self.offset < self.bytes.count, self.offset - start <= 6 * 16384 + 1 {
             let character = self.bytes[self.offset]
             self.offset += 1
             if character == 34 && !escaped {
-                guard let result = try? JSONDecoder().decode(String.self, from: Data(self.bytes[start ..< self.offset])), !result.unicodeScalars.contains(where: { $0.value == 0 }) else { throw self.invalid() }
+                guard let result = try? JSONDecoder().decode(String.self, from: Data(self.bytes[start ..< self.offset])), result.utf8.count <= 16384, !result.unicodeScalars.contains(where: { $0.value == 0 }) else { throw self.invalid() }
                 return result
             }
             if character == 92 { escaped = !escaped } else { escaped = false }

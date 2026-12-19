@@ -26,8 +26,10 @@ export default definePlugin({
         {type: "section", id: "controls", title: "параметры", children: [
           {type: "toggle", id: "enabled", title: "включено", value: settings.enabled, callbackId: callbacks.enabled.id},
           {type: "input", id: "label", title: "подпись", value: settings.label, callbackId: callbacks.label.id},
-          {type: "multiline", id: "note", title: "заметка", value: settings.note, callbackId: callbacks.note.id},
-          {type: "slider", id: "level", title: "уровень", value: settings.level, minimum: 0, maximum: 1, step: 0.1, callbackId: callbacks.level.id},
+          settings.note.length > 4096
+            ? {type: "text", id: "note", text: "Длинную заметку можно изменить в обычных настройках плагина."}
+            : {type: "multiline", id: "note", title: "заметка", value: settings.note, callbackId: callbacks.note.id},
+          {type: "slider", id: "level", title: "уровень", value: Math.round(settings.level * 10) / 10, minimum: 0, maximum: 1, step: 0.1, callbackId: callbacks.level.id},
           {type: "stepper", id: "count", title: "количество", value: settings.count, minimum: 0, maximum: 10, step: 1, callbackId: callbacks.count.id},
           {type: "select", id: "mode", title: "режим", value: settings.mode, options: [{title: "компактный", value: "compact"}, {title: "свободный", value: "comfortable"}], callbackId: callbacks.mode.id},
           {type: "select", id: "accent", title: "акцент своей страницы", value: settings.accent, options: [{title: "синий", value: "blue"}, {title: "зелёный", value: "green"}, {title: "фиолетовый", value: "purple"}, {title: "оранжевый", value: "orange"}], callbackId: callbacks.accent.id}

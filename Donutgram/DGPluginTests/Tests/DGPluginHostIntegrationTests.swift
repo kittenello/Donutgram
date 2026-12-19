@@ -691,6 +691,9 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let edit = DGPluginOutgoingMessage.replacementEdit(original: original, replacement: "é")
         XCTAssertEqual(edit.range, NSRange(location: 0, length: 2))
         XCTAssertEqual(Array(edit.text.utf16), [0xe9])
+        let blank = try DGPluginOutgoingMessage.input(" ")
+        XCTAssertEqual(try DGPluginOutgoingMessage.apply(input: blank, patch: .object([:])), blank)
+        XCTAssertEqual(try DGPluginOutgoingMessage.apply(input: blank, patch: .object(["text": .string(" ")])), blank)
         let input = try DGPluginOutgoingMessage.input(original)
         for value in [" ", "\t\n", " \u{200C}"] {
             XCTAssertThrowsError(try DGPluginOutgoingMessage.apply(input: input, patch: .object(["text": .string(value)])))
@@ -1203,6 +1206,32 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         self.wait(for: [updated], timeout: 3)
         XCTAssertEqual(self.manager.viewTransformState(slot: "profile").revision, revision)
         XCTAssertNotEqual(self.manager.transformedViewModel(slot: "profile", input: input, update: {}), input)
+    }
+
+    func testStaleCommandRegistrationIsRejectedAfterRestart() throws {
+        let grant = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings")
+        let plugin = try self.package(permissions: [grant], body: "await api.commands.register({id:'c',title:'settings',placement:'settings',run:()=>{}});")
+        let id = try self.install(plugin, permissions: [grant])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let old = try XCTUnwrap(self.manager.commands.first { $0.installationId == id })
+        try self.result { self.manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let current = try XCTUnwrap(self.manager.commands.first { $0.installationId == id })
+        XCTAssertNotEqual(old.registrationId, current.registrationId)
+        XCTAssertThrowsError(try self.result { self.manager.runCommand(installationId: id, commandId: old.id, registrationId: old.registrationId, completion: $0) }.get())
+        try self.result { self.manager.runCommand(installationId: id, commandId: current.id, registrationId: current.registrationId, completion: $0) }.get()
+    }
+
+    func testChatListIdentityNotifiesActiveAdapter() throws {
+        let grant = DGPluginPermission(capability: "ui.transform", scope: "chatList", reason: "list")
+        let plugin = try self.package(permissions: [grant], body: "await api.transforms.register({id:'c',slot:'chatList'},()=>({hidden:[],order:[]}));")
+        let id = try self.install(plugin, permissions: [grant])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let input: DGPluginJSON = .object(["items": .array([])])
+        let ready = self.expectation(description: "identity available")
+        _ = self.manager.resolvedViewModel(slot: "chatList", input: input) { ready.fulfill() }
+        self.wait(for: [ready], timeout: 3)
+        XCTAssertEqual(self.manager.resolvedViewModel(slot: "chatList", input: input, update: {}), input)
     }
 
     func testTransformRegistrationCannotWidenExactScope() throws {

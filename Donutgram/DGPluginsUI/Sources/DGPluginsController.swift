@@ -149,7 +149,7 @@ private final class DGPluginPage {
     private var settingDraftRevisions: [String: UUID] = [:]
     private var settingDraftCommittedValues: [String: DGPluginJSON] = [:]
     private var invalidNumericDrafts = Set<String>()
-    private var pendingSettingsCommand: String?
+    private var pendingSettingsCommand: DGPluginCommandDescriptor?
     private var savingDrafts: [String: UUID] = [:]
     private var settingDraftSaves: [String: DispatchWorkItem] = [:]
 
@@ -398,7 +398,7 @@ private final class DGPluginPage {
             guard let item = self.installation(id) else { break }
             let properties = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue ?? [:]
             let commands = self.manager.commands.filter { $0.installationId == id && $0.placement == "settings" }
-            for command in commands { add(0, .action, "command:" + command.id, command.title) }
+            for command in commands { add(0, .action, "command:" + command.registrationId.uuidString, command.title) }
             if commands.isEmpty && self.manager.pausedByPowerSaving && item.settingsGrants?.contains(where: { $0.capability == "ui.contribute" }) == true {
                 add(0, .text, "", self.tr("Команды плагина недоступны в режиме энергосбережения.", "Plugin commands are unavailable in Low Power Mode."))
             } else if properties.isEmpty && commands.isEmpty {
@@ -516,9 +516,12 @@ private final class DGPluginPage {
         guard !self.busy else { return }
         if key.hasPrefix("render:"), case let .rendered(state) = self.mode, let node = state.node(String(key.dropFirst(7))), state.validity() {
             if node.type == "select" {
-                self.presentChoices(title: node.title, titles: node.options.map { $0.title }) { [weak self, weak state] index in
-                    guard let self, let state, case let .rendered(current) = self.mode, current === state else { return }
-                    state.invoke(node, value: node.options[index].value)
+                self.presentChoices(title: node.title, titles: node.options.map { $0.title }) { [weak self] index in
+                    let choice = node.options[index]
+                    guard let self, case let .rendered(current) = self.mode, current.validity(),
+                          let selected = current.node(node.id), selected.type == "select", selected.callbackId == node.callbackId,
+                          selected.options.contains(where: { $0.value == choice.value && $0.title == choice.title }) else { return }
+                    current.invoke(selected, value: choice.value)
                     self.refresh()
                 }
             } else { state.invoke(node, value: .null) }
@@ -573,9 +576,11 @@ private final class DGPluginPage {
             self.confirm(title: revoked ? self.tr("Заблокировать издателя?", "Block publisher?") : self.tr("Разблокировать издателя?", "Unblock publisher?"), text: self.tr("Это изменит доверие ко всем плагинам этого ключа на устройстве. Блокировка немедленно остановит их.", "This changes trust for every plugin signed by this key on this device. Blocking stops them immediately."), destructive: revoked) { [weak self] in
                 self?.manager.setPublisherRevoked(identity, revoked: revoked) { [weak self] result in self?.complete(result) }
             }
-        } else if key.hasPrefix("command:"), case .settings = self.mode {
-            guard self.pendingSettingsCommand == nil else { return }
-            self.pendingSettingsCommand = String(key.dropFirst(8))
+        } else if key.hasPrefix("command:"), case let .settings(id) = self.mode {
+            guard self.pendingSettingsCommand == nil, let command = self.manager.commands.first(where: {
+                $0.installationId == id && $0.placement == "settings" && $0.registrationId.uuidString == String(key.dropFirst(8))
+            }) else { return }
+            self.pendingSettingsCommand = command
             for setting in Array(self.settingDraftRevisions.keys) {
                 self.settingDraftSaves[setting]?.cancel()
                 self.saveSettingDraft(setting)
@@ -726,7 +731,7 @@ private final class DGPluginPage {
         guard self.settingDraftRevisions.isEmpty, let command = self.pendingSettingsCommand, case let .settings(id) = self.mode else { return }
         self.pendingSettingsCommand = nil
         self.bindNativeHost()
-        self.manager.runCommand(installationId: id, commandId: command, input: .null) { [weak self] result in self?.complete(result) }
+        self.manager.runCommand(installationId: id, commandId: command.id, registrationId: command.registrationId, input: .null) { [weak self] result in self?.complete(result) }
     }
 
     private func share(_ id: String) {

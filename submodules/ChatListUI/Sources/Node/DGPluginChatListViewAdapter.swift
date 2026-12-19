@@ -105,11 +105,14 @@ final class DGPluginChatListViewAdapter {
         self.window = retainedIds
         self.lock.unlock()
         let input = DGPluginLocalChatProjection.input(rows)
-        let output = self.manager.transformedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.didChange?() })
-        guard output != input, let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else { return entries }
+        guard let output = self.manager.resolvedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.didChange?() }),
+              let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else { return entries }
         self.lock.lock()
+        let expand = self.hasHiddenRows && ordered.count == rows.count && !self.visible.isSubset(of: retainedIds)
         self.hasHiddenRows = ordered.count < rows.count
         self.lock.unlock()
+        if expand { DispatchQueue.main.async { [weak self] in self?.didChange?() } }
+        guard output != input else { return entries }
         let replacements = ordered.compactMap { original[$0] }.reversed()
         var result = entries
         let projected = replacements.map(ChatListNodeEntry.PeerEntry)

@@ -175,11 +175,13 @@ public struct DGPluginInstallation: Codable, Equatable {
 }
 
 public struct DGPluginCommandDescriptor: Codable, Equatable {
+    public let registrationId: UUID
     public let installationId: String
     public let id: String
     public let title: String
     public let placement: String
     public init(installationId: String, id: String, title: String, placement: String) {
+        self.registrationId = UUID()
         self.installationId = installationId; self.id = id; self.title = title; self.placement = placement
     }
 }

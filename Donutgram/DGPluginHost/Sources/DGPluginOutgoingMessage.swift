@@ -47,7 +47,7 @@ public enum DGPluginOutgoingMessage {
         let replacement = values["text"]?.stringValue ?? text
         guard values["text"] == nil || values["text"]?.stringValue != nil,
               replacement.utf16.count <= 4096,
-              replacement.unicodeScalars.contains(where: { $0 != " " && $0 != "\t" && $0 != "\n" && $0 != "\u{200C}" }) else { throw DGPluginError(code: "invalid_argument", message: "invalid outgoing message text") }
+              !textChanged(original: text, replacement: replacement) || replacement.unicodeScalars.contains(where: { $0 != " " && $0 != "\t" && $0 != "\n" && $0 != "\u{200C}" }) else { throw DGPluginError(code: "invalid_argument", message: "invalid outgoing message text") }
         return .object(["text": .string(replacement), "cancelled": .bool(original["cancelled"] == .bool(true) || values["cancel"] == .bool(true))])
     }
 }
