@@ -232,7 +232,9 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         } else if let installed, installed.digest != self.package.digest {
             self.descriptionLabel.text = self.tr("Этот файл отличается от установленного плагина. Показана установленная версия.", "This file differs from the installed plugin. The installed version is shown.") + "\n\n" + manifest.description
         } else {
-            self.descriptionLabel.text = update && !changelog.isEmpty ? changelog : manifest.description
+            let description = update && !changelog.isEmpty ? changelog : manifest.description
+            let notice = self.tr("Обновление действует для всех аккаунтов. На других аккаунтах плагин останется включённым, если ему хватает разрешений. Иначе включите его там заново и подтвердите доступ.", "This update applies to all accounts. On other accounts, enabled plugins stay on if they have all required permissions. Otherwise, enable the plugin again there and confirm access.")
+            self.descriptionLabel.text = update ? notice + "\n\n" + description : description
         }
         self.descriptionLabel.font = .systemFont(ofSize: 16 * scale)
         self.descriptionLabel.textColor = theme.list.itemPrimaryTextColor

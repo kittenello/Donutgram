@@ -54,6 +54,7 @@ private struct DGPluginRow: ItemListNodeEntry {
     var summary: String = ""
     var toggleEnabled: Bool = true
     var inputToken: UUID?
+    var settingsDigest: String?
 
     static func < (lhs: DGPluginRow, rhs: DGPluginRow) -> Bool { return lhs.index < rhs.index }
 
@@ -61,7 +62,7 @@ private struct DGPluginRow: ItemListNodeEntry {
         let page = arguments as! DGPluginPage
         let action = { if page.accepts(self.epoch) { page.action(self.key) } }
         let toggle: (Bool) -> Void = { if page.accepts(self.epoch) { page.toggle(self.key, $0) } }
-        let input: (String) -> Void = { if page.acceptsInput(self.epoch, self.key, self.inputToken) { page.input(self.key, $0) } }
+        let input: (String) -> Void = { if page.acceptsInput(self.epoch, self.key, self.inputToken) { page.input(self.key, $0, digest: self.settingsDigest) } }
         let liveText: () -> String? = {
             guard let token = self.inputToken, case let .rendered(state) = page.mode else { return nil }
             let id = String(self.key.dropFirst(7))
@@ -145,6 +146,7 @@ private final class DGPluginPage {
     private var enableRequests: [String: UUID] = [:]
     /// Text typed into a string setting, by setting key, shown until its delayed save completes: a snapshot published for
     /// an older keystroke must not replace what the user has typed since.
+    private var settingsDigest: String?
     private var settingDrafts: [String: String] = [:]
     private var settingDraftRevisions: [String: UUID] = [:]
     private var settingDraftCommittedValues: [String: DGPluginJSON] = [:]
@@ -166,11 +168,11 @@ private final class DGPluginPage {
 
     deinit {
         // Text still waiting for its delayed save is saved now; nothing created here may capture `self`.
-        if case let .settings(id) = self.mode, let item = self.manager.installations.first(where: { $0.id == id }) {
+        if case let .settings(id) = self.mode, let digest = self.settingsDigest, let item = self.manager.installations.first(where: { $0.id == id && $0.digest == digest }) {
             for (setting, save) in self.settingDraftSaves {
                 save.cancel()
                 if let text = self.settingDrafts[setting], let value = try? dgPluginSettingDraftValue(text, schema: item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]) {
-                    self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: item.digest) { _ in }
+                    self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: digest) { _ in }
                 }
             }
         }
@@ -396,6 +398,17 @@ private final class DGPluginPage {
             }
         case let .settings(id):
             guard let item = self.installation(id) else { break }
+            if self.settingsDigest != item.digest {
+                self.settingDraftSaves.values.forEach { $0.cancel() }
+                self.settingDraftSaves.removeAll()
+                self.settingDraftRevisions.removeAll()
+                self.savingDrafts.removeAll()
+                self.settingDrafts.removeAll()
+                self.settingDraftCommittedValues.removeAll()
+                self.invalidNumericDrafts.removeAll()
+                self.pendingSettingsCommand = nil
+                self.settingsDigest = item.digest
+            }
             let properties = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue ?? [:]
             let commands = self.manager.commands.filter { $0.installationId == id && $0.placement == "settings" }
             for command in commands { add(0, .action, "command:" + command.registrationId.uuidString, command.title) }
@@ -470,7 +483,7 @@ private final class DGPluginPage {
             }
             append(state.nodes)
         }
-        return rows.map { row in var row = row; row.epoch = self.sequence; return row }
+        return rows.map { row in var row = row; row.epoch = self.sequence; row.settingsDigest = self.settingsDigest; return row }
     }
 
     private func appendCard(manifest: DGPluginManifest, trust: String, iconKey: String, add: (Int32, DGPluginRow.Kind, String, String, String, Bool, Bool, String) -> Void) {
@@ -490,7 +503,7 @@ private final class DGPluginPage {
         case .starting: return self.tr("запускается", "starting")
         case .failed: return self.tr("ошибка выполнения", "execution failed")
         case .quarantined: return self.tr("изолирован после сбоя", "quarantined after failure")
-        case .permissionRequired: return self.tr("нужны разрешения", "permissions required")
+        case .permissionRequired: return self.tr("включите и подтвердите доступ", "enable and confirm access")
         case .incompatible: return self.tr("несовместим", "incompatible")
         case .updating: return self.tr("обновляется", "updating")
         case .removing: return self.tr("удаление не завершено, повторите удаление", "removal incomplete, retry deletion")
@@ -657,10 +670,10 @@ private final class DGPluginPage {
         }
     }
 
-    func input(_ key: String, _ value: String) {
+    func input(_ key: String, _ value: String, digest: String?) {
         if key.hasPrefix("render:"), case let .rendered(state) = self.mode, let node = state.node(String(key.dropFirst(7))), node.type == "input" || node.type == "multiline" { state.invoke(node, value: .string(String(value.prefix(4096)))); return }
         if key == "search" { self.query = String(value.prefix(128)); self.refresh(); return }
-        guard key.hasPrefix("setting:"), case .settings = self.mode else { return }
+        guard key.hasPrefix("setting:"), case let .settings(id) = self.mode, let digest, digest == self.settingsDigest, digest == self.installation(id)?.digest else { return }
         let setting = String(key.dropFirst(8))
         self.pendingSettingsCommand = nil
         self.settingDraftCommittedValues.removeValue(forKey: setting)
@@ -674,7 +687,7 @@ private final class DGPluginPage {
 
     private func saveSettingDraft(_ setting: String) {
         self.settingDraftSaves.removeValue(forKey: setting)
-        guard case let .settings(id) = self.mode, let item = self.installation(id), let text = self.settingDrafts[setting] else { return }
+        guard case let .settings(id) = self.mode, let digest = self.settingsDigest, let item = self.installation(id), item.digest == digest, let text = self.settingDrafts[setting] else { return }
         guard let revision = self.settingDraftRevisions[setting], self.savingDrafts[setting] != revision else { return }
         let schema = item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[setting]
         let value: DGPluginJSON
@@ -686,7 +699,7 @@ private final class DGPluginPage {
         }
         if self.invalidNumericDrafts.remove(setting) != nil { self.refresh() }
         self.savingDrafts[setting] = revision
-        self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: item.digest) { [weak self] result in
+        self.manager.updateSetting(id: id, key: setting, value: value, reviewedDigest: digest) { [weak self] result in
             guard let self, self.savingDrafts[setting] == revision else { return }
             self.savingDrafts.removeValue(forKey: setting)
             guard self.settingDraftRevisions[setting] == revision else { return }

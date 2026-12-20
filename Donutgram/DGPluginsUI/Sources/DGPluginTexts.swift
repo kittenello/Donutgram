@@ -86,6 +86,8 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
         return tr("Плагин остановился из-за ошибки.", "The plugin stopped because of an error.")
     case "plugin_disabled":
         return tr("Плагин выключен или ещё запускается.", "The plugin is turned off or still starting.")
+    case "ui_queue_full":
+        return tr("Плагин занят. Последнее действие не выполнено. Повторите его через несколько секунд.", "The plugin is busy. Your last action was not applied. Try again in a few seconds.")
     case "quota_exceeded":
         return tr("Плагин превысил лимит.", "The plugin exceeded a limit.")
     case "storage_error":

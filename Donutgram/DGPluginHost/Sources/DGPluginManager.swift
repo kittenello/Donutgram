@@ -6,6 +6,7 @@ import DGPluginNetwork
 
 private struct DGPluginAccountRecord: Codable {
     var enabled = false
+    var needsUpdateConsent: Bool?
     var grants: [DGPluginPermission] = []
     var deniedSettingsPermissions: Set<String>?
     var settings: [String: DGPluginJSON] = [:]
@@ -83,6 +84,8 @@ private final class DGPluginExecution {
     var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, String)] = []
     var uiCallbacks: [DGPluginPendingUICallback] = []
+    var activeUIEdit: DGPluginPendingUICallback?
+    var finishingSettings = false
     var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
     /// Outgoing-message handler failures in a row (a rejection or no result); three stop the plugin.
@@ -100,6 +103,7 @@ private struct DGPluginPendingUICallback {
     let pageToken: UUID
     let callbackId: String
     let value: DGPluginJSON
+    let isEdit: Bool
     let coalescible: Bool
     let onError: (DGPluginError) -> Void
     /// When the user acted: a callback's native gesture is counted from here, not from its delivery.
@@ -666,6 +670,11 @@ public final class DGPluginManager {
             deliverUICallback(installationId: id, generation: execution.generation, callback: callback)
             return
         }
+        if let execution = executions[id], execution.finishingSettings, !execution.busy {
+            stop(id: id)
+            coordinator.publishAll()
+            return
+        }
         guard let execution = executions[id], execution.state == .running, !execution.busy, !execution.events.isEmpty, current(id, execution.generation) else { return }
         let (name, event) = execution.events.removeFirst()
         guard execution.subscriptions.contains(name) else { drainEvents(id: id); return }
@@ -1049,7 +1058,7 @@ public final class DGPluginManager {
             if record.removing { state = .removing }
             else if account.failures >= 3 { state = .quarantined }
             else if let execution = executions[record.id], !execution.settingsOnly { state = execution.state }
-            else if !requiredGranted(record, account) && account.enabled { state = .permissionRequired }
+            else if !requiredGranted(record, account) && (account.enabled || account.needsUpdateConsent == true) { state = .permissionRequired }
             else if account.lastError != nil { state = .failed }
             else { state = .installedDisabled }
             icons[record.id] = coordinator.icon(record)
@@ -1137,13 +1146,16 @@ public final class DGPluginManager {
                     record.updateUnconfirmed = true
                     let allowed = Set((package.manifest.permissions + package.manifest.optionalPermissions).map(DGPluginPolicy.permissionKey))
                     for key in record.accounts.keys {
-                        record.accounts[key]?.enabled = false
-                        record.accounts[key]?.grants.removeAll { !allowed.contains(DGPluginPolicy.permissionKey($0)) }
-                        record.accounts[key]?.lastError = nil
-                        record.accounts[key]?.failures = 0
-                        if let settings = record.accounts[key]?.settings {
-                            record.accounts[key]?.settings = try DGPluginPolicy.migratedSettings(settings, manifest: package.manifest)
-                        }
+                        guard var account = record.accounts[key] else { continue }
+                        account.grants.removeAll { !allowed.contains(DGPluginPolicy.permissionKey($0)) }
+                        let granted = Set(account.grants.map(DGPluginPolicy.permissionKey))
+                        let missing = package.manifest.permissions.contains { !granted.contains(DGPluginPolicy.permissionKey($0)) }
+                        account.needsUpdateConsent = key != self.accountKey && missing && (account.enabled || account.needsUpdateConsent == true) ? true : nil
+                        account.enabled = key != self.accountKey && account.enabled && !missing
+                        account.lastError = nil
+                        account.failures = 0
+                        account.settings = try DGPluginPolicy.migratedSettings(account.settings, manifest: package.manifest)
+                        record.accounts[key] = account
                     }
                     record.manifest = package.manifest; record.digest = package.digest; record.trust = package.trust; record.fileName = package.fileName
                 } else {
@@ -1215,6 +1227,7 @@ public final class DGPluginManager {
                     account.lastError = nil
                 }
                 account.enabled = enabled
+                account.needsUpdateConsent = nil
                 if !enabled { self.stop(id: id) }
                 self.coordinator.state.installations[index].accounts[self.accountKey] = account
                 do { try self.coordinator.persist() } catch {
@@ -1338,7 +1351,7 @@ public final class DGPluginManager {
 
     public func resetData(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         mutate(id: id, clearPrevious: true, completion: completion) { record, account in
-            account.storage = [:]; account.settings = DGPluginPolicy.settingsDefaults(record.manifest); account.enabled = false; account.diagnostics = nil
+            account.storage = [:]; account.needsUpdateConsent = nil; account.settings = DGPluginPolicy.settingsDefaults(record.manifest); account.enabled = false; account.diagnostics = nil
         }
     }
 
@@ -1499,7 +1512,7 @@ public final class DGPluginManager {
 
     private func current(_ id: String, _ generation: UUID) -> Bool {
         guard coordinator.startupError == nil, coordinator.foreground, !coordinator.powerSaving, coordinator.activeAccountKey == accountKey, let execution = executions[id], execution.generation == generation, let record = coordinator.state.installations.first(where: { $0.id == id && !$0.removing }), !(coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) else { return false }
-        return execution.settingsOnly ? !(settingsOwners[id] ?? []).isEmpty : coordinator.state.globallyEnabled && account(record).enabled
+        return execution.settingsOnly ? (execution.finishingSettings || !(settingsOwners[id] ?? []).isEmpty) : coordinator.state.globallyEnabled && account(record).enabled
     }
 
     public func prepareSettings(id: String, owner: UUID, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
@@ -1510,6 +1523,7 @@ public final class DGPluginManager {
             // needs a settings session at the next reconcile.
             self.settingsOwners[id, default: []].insert(owner)
             if let execution = self.executions[id], self.current(id, execution.generation) {
+                execution.finishingSettings = false
                 DispatchQueue.main.async { completion(.success(())) }
                 return
             }
@@ -1523,6 +1537,12 @@ public final class DGPluginManager {
             guard self.settingsOwners[id]?.isEmpty ?? true else { return }
             self.settingsOwners.removeValue(forKey: id)
             guard let execution = self.executions[id], execution.settingsOnly else { return }
+            if execution.activeUIEdit != nil || execution.uiCallbacks.contains(where: { $0.isEdit }) {
+                execution.finishingSettings = true
+                execution.gestureUntil = 0
+                execution.uiCallbacks.removeAll { !$0.isEdit }
+                return
+            }
             self.stop(id: id)
             self.coordinator.publishAll()
         }
@@ -1686,6 +1706,15 @@ public final class DGPluginManager {
             guard execution.requests <= 600 else { throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded") }
             let record = coordinator.state.installations[index]
             let account = self.account(record)
+            if execution.finishingSettings || execution.activeUIEdit.map({ execution.pageTokens[$0.pageId] != $0.pageToken }) == true {
+                if method == "ui.render" || method == "ui.dispose" {
+                    respond(.success(method == "ui.render" ? params.dgObject?["id"] ?? .null : .null), reply)
+                    return
+                }
+                guard Self.settingsMethods.contains(method), !method.hasPrefix("ui.") else {
+                    throw DGPluginError(code: "cancelled", message: "plugin page closed")
+                }
+            }
             if execution.settingsOnly {
                 if ["ui.transform.register", "messages.interceptor.register"].contains(method) {
                     respond(.success(.string(params.dgObject?["id"]?.dgString ?? "settings-inactive")), reply); return
@@ -1774,14 +1803,15 @@ public final class DGPluginManager {
                         commandCurrent?() != false && self.current(installationId, generation) && execution.pageTokens[pageId] == pageToken
                     }
                 }
-                DispatchQueue.main.async {
-                    guard pageCurrent() else {
-                        self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply)
-                        return
+                DispatchQueue.main.async { [self] in
+                    let result: Result<() -> Void, DGPluginError>
+                    if pageCurrent() {
+                        result = renderer(installationId, nativePage, pluginName, pageCurrent, assetProvider, { [weak self] callbackId, value in
+                            self?.dispatchUICallback(installationId: installationId, generation: generation, pageId: pageId, pageToken: pageToken, page: nativePage, callbackId: callbackId, value: value, onError: { error in reportCallbackError?(installationId, pageId, error) })
+                        }, closed)
+                    } else {
+                        result = .failure(DGPluginError(code: "cancelled", message: "page cancelled"))
                     }
-                    let result = renderer(installationId, nativePage, pluginName, pageCurrent, assetProvider, { [weak self] callbackId, value in
-                        self?.dispatchUICallback(installationId: installationId, generation: generation, pageId: pageId, pageToken: pageToken, page: nativePage, callbackId: callbackId, value: value, onError: { error in reportCallbackError?(installationId, pageId, error) })
-                    }, closed)
                     self.coordinator.queue.async {
                         guard self.current(installationId, generation), execution.pageTokens[pageId] == pageToken else {
                             if case let .success(cleanup) = result { DispatchQueue.main.async { cleanup() } }
@@ -2034,7 +2064,7 @@ public final class DGPluginManager {
     private func dispatchUICallback(installationId: String, generation: UUID, pageId: String, pageToken: UUID, page: DGPluginJSON, callbackId: String, value: DGPluginJSON, onError: @escaping (DGPluginError) -> Void) {
         let tappedAt = ProcessInfo.processInfo.systemUptime
         coordinator.queue.async {
-            guard self.current(installationId, generation), let execution = self.executions[installationId], execution.pageTokens[pageId] == pageToken, callbackId.utf8.count <= 64 else { return }
+            guard self.current(installationId, generation), let execution = self.executions[installationId], !execution.finishingSettings, execution.pageTokens[pageId] == pageToken, callbackId.utf8.count <= 64 else { return }
             guard let encoded = try? JSONEncoder().encode(value), encoded.count <= 65000 else { return }
             func callbackTypes(_ node: DGPluginJSON) -> [String] {
                 if case let .array(children) = node { return children.flatMap(callbackTypes) }
@@ -2043,15 +2073,16 @@ public final class DGPluginManager {
                 return own + object.values.flatMap(callbackTypes)
             }
             let types = callbackTypes(page)
-            let coalescible = types.count == 1 && types.allSatisfy { ["input", "multiline", "toggle", "slider", "stepper", "select"].contains($0) }
-            let callback = DGPluginPendingUICallback(pageId: pageId, pageToken: pageToken, callbackId: callbackId, value: value, coalescible: coalescible, onError: onError, tappedAt: tappedAt)
+            let isEdit = !types.isEmpty && types.allSatisfy { ["input", "multiline", "toggle", "slider", "stepper", "select"].contains($0) }
+            let callback = DGPluginPendingUICallback(pageId: pageId, pageToken: pageToken, callbackId: callbackId, value: value, isEdit: isEdit, coalescible: isEdit && types.count == 1, onError: onError, tappedAt: tappedAt)
             if execution.busy || !execution.uiCallbacks.isEmpty {
                 if callback.coalescible, let last = execution.uiCallbacks.last, last.coalescible, last.pageToken == pageToken, last.callbackId == callbackId {
                     execution.uiCallbacks[execution.uiCallbacks.count - 1] = callback
                 } else {
-                    // A full queue drops the new callback, as a busy plugin always did. It fills from the user's taps
-                    // while a handler waits (on the network, say), which is no reason to turn the plugin off.
-                    guard execution.uiCallbacks.count < 64 else { return }
+                    guard execution.uiCallbacks.count < 64 else {
+                        DispatchQueue.main.async { onError(DGPluginError(code: "ui_queue_full", message: "plugin is busy, retry the change")) }
+                        return
+                    }
                     execution.uiCallbacks.append(callback)
                 }
                 self.drainEvents(id: installationId)
@@ -2063,19 +2094,22 @@ public final class DGPluginManager {
 
     private func deliverUICallback(installationId: String, generation: UUID, callback: DGPluginPendingUICallback) {
         guard self.current(installationId, generation), let execution = executions[installationId], !execution.busy else { return }
-        guard execution.pageTokens[callback.pageId] == callback.pageToken else { drainEvents(id: installationId); return }
+        let visible = !execution.finishingSettings && execution.pageTokens[callback.pageId] == callback.pageToken
+        guard visible || callback.isEdit else { drainEvents(id: installationId); return }
         execution.busy = true
         execution.commandEpoch = UUID()
         // Five seconds from the tap: a callback that waited in the queue behind slow work does not open the
         // gesture-only methods (draft, selection, file chooser) long after the user acted.
-        execution.gestureUntil = callback.tappedAt + 5
+        execution.gestureUntil = visible ? callback.tappedAt + 5 : 0
         let payload = DGPluginJSON.object(["id": .string(callback.callbackId), "value": callback.value])
         guard let data = try? JSONEncoder().encode(payload), data.count <= 65536, let json = String(data: data, encoding: .utf8) else { execution.busy = false; execution.gestureUntil = 0; drainEvents(id: installationId); return }
+        execution.activeUIEdit = callback.isEdit ? callback : nil
         execution.lastUIEvent = (callback.pageToken, callback.tappedAt)
         execution.runtime?.dispatch(kind: "ui", payloadJSON: json) { result in
             self.coordinator.queue.async {
                 guard self.current(installationId, generation) else { return }
                 execution.busy = false; execution.gestureUntil = 0
+                execution.activeUIEdit = nil
                 if case let .failure(error) = result, error.code == "runtime_busy" {
                     execution.uiCallbacks.insert(callback, at: 0)
                 }

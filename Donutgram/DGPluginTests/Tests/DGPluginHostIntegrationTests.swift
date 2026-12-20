@@ -823,6 +823,26 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testCancelledRenderReleasesPageReservation() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
+        let package = try self.package(permissions: [ui], body: """
+            await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[]})});
+            """)
+        let id = try self.install(package, permissions: [ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        var shown = 0
+        self.manager.nativeRender = { _, _, _, _, _, _, _ in shown += 1; return .success({}) }
+        var checks = 0
+        let cancelled = self.result { self.manager.runCommand(installationId: id, commandId: "show", commandCurrent: {
+            checks += 1
+            return checks == 1
+        }, completion: $0) }
+        XCTAssertThrowsError(try cancelled.get())
+        XCTAssertEqual(shown, 0)
+        try self.result { self.manager.runCommand(installationId: id, commandId: "show", completion: $0) }.get()
+        XCTAssertEqual(shown, 1)
+    }
+
     func testUICallbackErrorUsesOriginalReporterAfterItsPageCloses() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "callback errors")
         let package = try self.package(permissions: [ui], body: """
@@ -1358,6 +1378,24 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertThrowsError(try self.result { self.manager.install(equal, completion: $0) }.get())
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.digest, first.digest)
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.manifest.version, "1.0.0+first")
+    }
+
+    func testUpdateKeepsOtherAccountsEnabledOnlyWithRequiredGrants() throws {
+        let pluginId = "dev.example.accounts-" + UUID().uuidString.lowercased()
+        let first = try self.package(id: pluginId, signed: true, body: "")
+        let id = try self.install(first)
+        let other = DGPluginManager.shared(accountKey: UUID().uuidString)
+        try self.result { other.setEnabled(id: id, enabled: true, reviewedDigest: first.digest, completion: $0) }.get()
+        let second = try self.package(id: pluginId, version: "2.0.0", signed: true, body: "")
+        _ = try self.result { self.manager.install(second, completion: $0) }.get()
+        XCTAssertEqual(other.installations.first { $0.id == id }?.enabled, true)
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
+        let third = try self.package(id: pluginId, version: "3.0.0", permissions: [ui], signed: true, body: "")
+        _ = try self.result { self.manager.install(third, completion: $0) }.get()
+        let item = try XCTUnwrap(other.installations.first { $0.id == id })
+        XCTAssertFalse(item.enabled)
+        XCTAssertTrue(item.grants.isEmpty)
+        XCTAssertEqual(item.state, .permissionRequired)
     }
 
     func testUpdateMigratesCompatibleSettingsAcrossAccounts() throws {
