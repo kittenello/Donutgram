@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import RadialStatusNode
+import AvatarNode
 import ProfileModel
 
 /// A contact's custom avatar uploading over the header's avatar (slice 3b; today's `PeerInfoEditingAvatarOverlayNode`):
@@ -35,9 +36,18 @@ final class ProfileAvatarUploadView: UIView {
 
     /// `size`: the avatar's at rest; the header scales this view with the avatar. `cornerFraction`: the avatar's shape
     /// (0.5 round, 0.25 a forum's rounded square, which `AvatarNode` draws at a whole-point radius).
-    func update(image: UIImage?, overlay: ProfileAvatarUploadOverlay?, size: CGSize, cornerFraction: CGFloat) {
+    func update(image: UIImage?, overlay: ProfileAvatarUploadOverlay?, size: CGSize, cornerFraction: CGFloat, shape: DGAvatarShape) {
         self.bounds = CGRect(origin: CGPoint(), size: size)
-        self.layer.cornerRadius = cornerFraction >= 0.5 ? size.width / 2.0 : floor(size.width * cornerFraction)
+        if shape == .circle {
+            self.layer.mask = nil
+            self.layer.cornerRadius = cornerFraction >= 0.5 ? size.width / 2.0 : floor(size.width * cornerFraction)
+        } else {
+            self.layer.cornerRadius = 0
+            let mask = (self.layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+            mask.frame = self.bounds
+            mask.path = shape.path(in: mask.bounds)
+            self.layer.mask = mask
+        }
         self.imageView.frame = self.bounds
         self.dimView.frame = self.bounds
         let ring = ProfileAvatarUploadView.ringSide

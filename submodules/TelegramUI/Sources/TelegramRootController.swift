@@ -104,7 +104,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private var appliedTabs: DGTabBarLayout?
     private var profileController: ViewController?
     private var profileSettingsDisposable: Disposable?
-    private var profileV2Enabled: Bool
+    private var shouldUseProfileV2: Bool
     private var profileUsesV2 = false
     private var profileAvatarDisposable: Disposable?
     private var donutgramTabsObserver: NSObjectProtocol?
@@ -120,7 +120,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
     public init(context: AccountContext) {
         self.context = context
-        self.profileV2Enabled = context.sharedContext.immediateExperimentalUISettings.profileV2
+        self.shouldUseProfileV2 = ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: { key in
+            context.getAppConfigValue(key)
+        })
         
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         
@@ -224,12 +226,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
-    private var shouldUseProfileV2: Bool {
-        ProfileV2Killswitch.opensProfileV2(debugFlag: self.profileV2Enabled, botHasProfileWidget: false, appConfigurationValue: { key in
-            self.context.getAppConfigValue(key)
-        })
-    }
-
     private func bindProfileTab(_ profile: ViewController) {
         self.profileAvatarDisposable?.dispose()
         profile.tabBarItem.title = dgLocalized("Профиль", languageCode: self.presentationData.strings.primaryComponent.languageCode)
@@ -362,14 +358,21 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.rootTabController = tabBarController
         self.pushViewController(tabBarController, animated: false)
         self.profileSettingsDisposable?.dispose()
-        self.profileSettingsDisposable = (self.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.experimentalUISettings])
+        let profileFlag = self.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.experimentalUISettings])
         |> map { data in
             data.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self)?.profileV2 ?? false
         }
         |> distinctUntilChanged
+        self.profileSettingsDisposable = (combineLatest(profileFlag, getAppConfiguration(engine: self.context.engine))
+        |> map { flag, configuration -> Bool in
+            ProfileV2Killswitch.opensProfileV2(debugFlag: flag, botHasProfileWidget: false, appConfigurationValue: { key in
+                configuration.data?[key]
+            })
+        }
+        |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] enabled in
             guard let self else { return }
-            self.profileV2Enabled = enabled
+            self.shouldUseProfileV2 = enabled
             if DGSimpleSettings.shared.showProfileTab && self.profileUsesV2 != self.shouldUseProfileV2 {
                 self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
             }

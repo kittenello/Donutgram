@@ -5,6 +5,16 @@ import CoreGraphics
 /// match one for one, so the mask must have the same elements at every radius, 0 included (the open spring's overshoot
 /// reaches a bottom radius of 0): plan 3's final review, Important 7.
 final class ProfilePhotoMaskPathTests: XCTestCase {
+    func testCustomShapeRevealClampsSpringOvershootAndReverses() {
+        XCTAssertEqual(profilePhotoShapeReveal(expand: -0.1), 0)
+        XCTAssertEqual(profilePhotoShapeReveal(expand: 0), 0)
+        XCTAssertEqual(profilePhotoShapeReveal(expand: 0.275), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(profilePhotoShapeReveal(expand: 0.55), 1)
+        XCTAssertEqual(profilePhotoShapeReveal(expand: 1.1), 1)
+        let opening = (0 ... 100).map { profilePhotoShapeReveal(expand: CGFloat($0) / 100) }
+        XCTAssertEqual(opening, opening.sorted())
+    }
+
     private func elementTypes(_ path: CGPath) -> [CGPathElementType] {
         var types: [CGPathElementType] = []
         path.applyWithBlock { element in

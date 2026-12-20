@@ -72,7 +72,7 @@ final class ProfileHeaderView: UIView {
     private let softCopyRevealView = UIView()
     private var softCopyPeer: EnginePeer?
     private var softCopyIsValid = false
-    private var avatarShape: DGAvatarShape = .circle
+    private(set) var avatarShape: DGAvatarShape = .circle
     /// The island's black bridge and the photo's darkening (`ProfileSuctionView`), over the avatar.
     let suctionView = ProfileSuctionView()
     var showsIslandBackdrop = false
@@ -967,7 +967,7 @@ final class ProfileHeaderView: UIView {
             }
             self.avatarUploadView = view
         }
-        view.update(image: image, overlay: overlay, size: self.rest.avatarFrame.size, cornerFraction: self.avatarCornerFraction)
+        view.update(image: image, overlay: overlay, size: self.rest.avatarFrame.size, cornerFraction: self.avatarCornerFraction, shape: self.avatarShape)
     }
 
     /// The name block at rest, in the header's coordinates (edit mode's fields take its top, slice 3a).

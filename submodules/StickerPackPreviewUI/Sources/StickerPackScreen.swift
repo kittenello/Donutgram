@@ -501,20 +501,19 @@ private final class StickerPackContainer: ASDisplayNode {
         self.ownerButton.isHidden = true
         self.titleNode.maximumNumberOfLines = 2
         guard let info, !info.flags.contains(.isEmoji) else { return }
-        let id = verified ? self.context.account.peerId.id._internalGetInt64Value() : Int64(UInt64(bitPattern: info.id.id) >> 32)
         if !verified, let marker = info.shortName.range(of: "_by_", options: [.caseInsensitive, .backwards]) {
             let bot = String(info.shortName[marker.upperBound...])
             if bot.count >= 5, bot.count <= 32, bot.lowercased().hasSuffix("bot"), bot.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) {
                 self.ownerBot = bot
             }
         }
-        guard id > 0 else {
+        guard verified else {
             self.updateOwnerTitle()
             return
         }
-        self.ownerId = id
+        let peerId = self.context.account.peerId
+        self.ownerId = peerId.id._internalGetInt64Value()
         self.updateOwnerTitle()
-        let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(id))
         self.ownerLookup.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
         |> deliverOnMainQueue).start(next: { [weak self] peer in
             guard let self, self.ownerPackId == info.id.id, self.ownerVerified == verified else { return }
@@ -529,11 +528,11 @@ private final class StickerPackContainer: ASDisplayNode {
     private func updateOwnerTitle() {
         let label: String
         let value: String
-        if let bot = self.ownerBot, self.ownerPeer?.addressName == nil {
+        if let bot = self.ownerBot {
             label = self.ownerRussian ? "Бот набора: " : "Pack bot: "
             value = "@" + bot
         } else if let id = self.ownerId {
-            label = self.ownerVerified ? (self.ownerRussian ? "Владелец: " : "Owner: ") : (self.ownerRussian ? "Владелец (?): " : "Owner (?): ")
+            label = self.ownerRussian ? "Владелец: " : "Owner: "
             value = self.ownerPeer?.addressName.map { "@" + $0 } ?? String(id)
         } else {
             return
