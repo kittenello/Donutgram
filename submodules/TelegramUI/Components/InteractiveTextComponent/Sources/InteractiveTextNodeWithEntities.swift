@@ -225,8 +225,6 @@ private final class MentionAvatarView: UIView {
         self.avatarNode = AvatarNode(font: Font.regular(max(8.0, item.avatarSize * 0.5)))
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
-        self.avatarNode.clipsToBounds = true
-        self.avatarNode.cornerRadius = item.avatarSize * 0.5
         self.addSubview(self.avatarNode.view)
         self.avatarNode.setPeer(context: context, theme: context.sharedContext.currentPresentationData.with { $0 }.theme, peer: item.peer, synchronousLoad: synchronousLoad, displayDimensions: CGSize(width: item.avatarSize, height: item.avatarSize))
     }

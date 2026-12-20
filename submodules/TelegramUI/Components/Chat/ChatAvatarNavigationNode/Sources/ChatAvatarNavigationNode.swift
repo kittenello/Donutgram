@@ -80,20 +80,10 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         }
         
         self.containerNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: 44.0, height: 44.0))
-        self.avatarNode.frame = self.avatarFrame
-        self.avatarNode.onAvatarShapeChanged = { [weak self] shape in
-            guard let self else { return }
-            let frame = self.avatarFrame
-            let inset = frame.width * (1.0 - shape.inscribedScale) * 0.5
-            self.avatarNode.frame = frame.insetBy(dx: inset, dy: inset)
-            self.updateVideoVisibility()
-        }
+        self.avatarNode.fitsCircularContainer = true
+        self.avatarNode.frame = self.containerNode.bounds.insetBy(dx: 3.0, dy: 3.0)
     }
 
-    private var avatarFrame: CGRect {
-        self.containerNode.bounds.insetBy(dx: 3.0, dy: 3.0)
-    }
-    
     deinit {
         self.cachedDataDisposable.dispose()
     }
@@ -343,13 +333,13 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
                     counters: nil
                 )),
                 environment: {},
-                containerSize: self.avatarFrame.insetBy(dx: 2.0, dy: 2.0).size
+                containerSize: self.avatarNode.bounds.insetBy(dx: 2.0, dy: 2.0).size
             )
             if let avatarStoryComponentView = avatarStoryView.view {
                 if avatarStoryComponentView.superview == nil {
                     self.containerNode.view.insertSubview(avatarStoryComponentView, at: 0)
                 }
-                avatarStoryComponentView.frame = self.avatarFrame
+                avatarStoryComponentView.frame = self.avatarNode.frame
             }
         } else {
             if let avatarStoryView = self.avatarStoryView {

@@ -1268,7 +1268,8 @@ public final class AvatarNode: ASDisplayNode {
         self.layer.shadowOffset = .zero
         self.layer.shadowRadius = min(12.0, self.bounds.width * 0.18)
         self.layer.shadowOpacity = enabled ? 0.8 : 0.0
-        self.layer.shadowPath = enabled ? self.currentShape.path(in: self.bounds) : nil
+        let inset = self.bounds.width * (1.0 - self.contentScale) * 0.5
+        self.layer.shadowPath = enabled ? (self.storyPresentationParams?.avatarShape ?? self.currentShape).path(in: self.bounds.insetBy(dx: inset, dy: inset)) : nil
     }
     private var storyIndicator: ComponentView<Empty>?
     public private(set) var storyPresentationParams: StoryPresentationParams?
@@ -1425,14 +1426,16 @@ public final class AvatarNode: ASDisplayNode {
     private var nativeClipStyle: AvatarNodeClipStyle = .round
     private var appliedClipStyle: AvatarNodeClipStyle = .round
     private var avatarCategory: DGSimpleSettings.AvatarCategory?
-    public var onAvatarShapeChanged: ((DGAvatarShape) -> Void)?
-    private var currentShape: DGAvatarShape = .circle {
+    public var fitsCircularContainer = false {
         didSet {
-            if oldValue != self.currentShape {
-                self.onAvatarShapeChanged?(self.currentShape)
+            if oldValue != self.fitsCircularContainer {
+                self.updateStoryIndicator(transition: .immediate)
             }
         }
     }
+    private var currentShape: DGAvatarShape = .circle
+    private var displayedShape: DGAvatarShape = .circle
+    private var contentScale: CGFloat = 1.0
     private var avatarMask: CAShapeLayer?
 
     private func configureAvatarShape(peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, style: AvatarNodeClipStyle, load: @escaping (AvatarNodeClipStyle) -> Void) {
@@ -1476,6 +1479,11 @@ public final class AvatarNode: ASDisplayNode {
         if !Thread.isMainThread {
             Queue.mainQueue().async { [weak self] in self?.updateAvatarMask() }
             return
+        }
+        if self.displayedShape != self.currentShape {
+            self.displayedShape = self.currentShape
+            self.updateStoryIndicator(transition: .immediate)
+            self.updateGlow()
         }
         if self.currentShape == .circle {
             if let mask = self.avatarMask, self.contentNode.layer.mask === mask {
@@ -1602,7 +1610,11 @@ public final class AvatarNode: ASDisplayNode {
     public func setStoryStats(storyStats: StoryStats?, presentationParams: StoryPresentationParams, transition: ComponentTransition) {
         if self.storyStats != storyStats || self.storyPresentationParams != presentationParams {
             self.storyStats = storyStats
+            let shapeChanged = self.storyPresentationParams?.avatarShape != presentationParams.avatarShape
             self.storyPresentationParams = presentationParams
+            if shapeChanged {
+                self.updateGlow()
+            }
             
             self.updateStoryIndicator(transition: transition)
         }
@@ -1635,17 +1647,20 @@ public final class AvatarNode: ASDisplayNode {
         public var lineWidth: CGFloat
         public var inactiveLineWidth: CGFloat
         public var forceRoundedRect: Bool
+        public var avatarShape: DGAvatarShape?
         
         public init(
             colors: Colors,
             lineWidth: CGFloat,
             inactiveLineWidth: CGFloat,
-            forceRoundedRect: Bool =  false
+            forceRoundedRect: Bool = false,
+            avatarShape: DGAvatarShape? = nil
         ) {
             self.colors = colors
             self.lineWidth = lineWidth
             self.inactiveLineWidth = inactiveLineWidth
             self.forceRoundedRect = forceRoundedRect
+            self.avatarShape = avatarShape
         }
     }
     
@@ -1655,6 +1670,15 @@ public final class AvatarNode: ASDisplayNode {
         }
         if self.bounds.isEmpty {
             return
+        }
+        let shape = self.storyPresentationParams?.avatarShape ?? self.currentShape
+        let fitScale = self.fitsCircularContainer || self.storyStats != nil ? shape.inscribedScale : 1.0
+        let ringInset = self.storyStats == nil ? 0.0 : (self.storyPresentationParams?.lineWidth ?? 0.0) * 4.0
+        let scale = fitScale * max(0.0, self.bounds.width - ringInset) / self.bounds.width
+        if self.contentScale != scale {
+            self.contentScale = scale
+            transition.setScale(view: self.contentNode.view, scale: scale)
+            self.updateGlow()
         }
         guard let storyPresentationParams = self.storyPresentationParams else {
             return
@@ -1666,7 +1690,6 @@ public final class AvatarNode: ASDisplayNode {
             let activeLineWidth = storyPresentationParams.lineWidth
             let inactiveLineWidth = storyPresentationParams.inactiveLineWidth
             let indicatorSize = CGSize(width: size.width - activeLineWidth * 4.0, height: size.height - activeLineWidth * 4.0)
-            let avatarScale = (size.width - activeLineWidth * 4.0) / size.width
             
             let storyIndicator: ComponentView<Empty>
             var indicatorTransition = transition
@@ -1712,9 +1735,7 @@ public final class AvatarNode: ASDisplayNode {
                 }
                 indicatorTransition.setFrame(view: storyIndicatorView, frame: CGRect(origin: CGPoint(x: (size.width - indicatorSize.width) * 0.5, y: (size.height - indicatorSize.height) * 0.5), size: indicatorSize))
             }
-            transition.setScale(view: self.contentNode.view, scale: avatarScale)
         } else {
-            transition.setScale(view: self.contentNode.view, scale: 1.0)
             if let storyIndicator = self.storyIndicator {
                 self.storyIndicator = nil
                 if let storyIndicatorView = storyIndicator.view {

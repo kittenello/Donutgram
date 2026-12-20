@@ -53,6 +53,7 @@ private final class AvatarComponent: Component {
             // The user's own photo with a story ring, an illustration: not read by VoiceOver.
             self.accessibilityElementsHidden = true
             
+            self.avatarNode.fitsCircularContainer = true
             self.addSubnode(self.avatarNode)
         }
         

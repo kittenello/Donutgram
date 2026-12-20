@@ -718,6 +718,7 @@ public final class StoryPeerListItemComponent: Component {
             } else {
                 avatarNode = AvatarNode(font: avatarPlaceholderFont(size: 26.0))
                 self.avatarNode = avatarNode
+                avatarNode.fitsCircularContainer = true
                 avatarNode.layer.mask = self.avatarShapeLayer
                 avatarNode.isUserInteractionEnabled = false
                 self.avatarContainer.addSubview(avatarNode.view)

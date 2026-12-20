@@ -478,8 +478,11 @@ final class StatsMessageItemNode: ListViewItemNode, ItemListItemNode {
                         avatarNode.setPeer(context: item.context, theme: item.presentationData.theme, peer: item.peer)
                         
                         if case .story = item.item {
+                            avatarNode.fitsCircularContainer = true
                             contentImageInset += 3.0
                             contentImageSize = CGSize(width: 34.0, height: 34.0)
+                        } else {
+                            avatarNode.fitsCircularContainer = false
                         }
                     } else {
                         strongSelf.avatarNode?.removeFromSupernode()

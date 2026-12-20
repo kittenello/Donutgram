@@ -1176,7 +1176,7 @@ final class ProfileHeaderView: UIView {
             return
         }
         let side = ProfileStoryRingMetrics.indicatorSide(avatarSide: avatarSide)
-        self.storyRingScale = ProfileStoryRingMetrics.avatarScale(avatarSide: avatarSide)
+        self.storyRingScale = ProfileStoryRingMetrics.avatarScale(avatarSide: avatarSide) * self.avatarShape.inscribedScale
         let ringView: ComponentView<Empty>
         var ringTransition = transition
         if let current = self.storyRingView {
@@ -1198,7 +1198,7 @@ final class ProfileHeaderView: UIView {
                 counters: AvatarStoryIndicatorComponent.Counters(totalCount: ring.totalCount, unseenCount: ring.unseenCount),
                 progress: isLoading ? .indefinite : nil,
                 // A forum's ring is its avatar's rounded square (today's `forceRoundedRect`).
-                isRoundedRect: self.avatarCornerFraction < 0.5
+                isRoundedRect: self.avatarShape == .circle && self.avatarCornerFraction < 0.5
             )),
             environment: {},
             containerSize: CGSize(width: side, height: side)
