@@ -163,7 +163,7 @@ func runRestartChild(mode: String) throws {
         XCTAssertNil(item.lastError)
         return
     }
-    if mode == "rollback" {
+    if mode == "rollback" || mode == "confirm-update" {
         let id = UUID().uuidString.lowercased()
         let directory = root.appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -177,10 +177,32 @@ func runRestartChild(mode: String) throws {
         current["id"] = id
         current["removing"] = false
         current["previous"] = try record(version: "1.0.0")
+        if mode == "confirm-update" { current["updateUnconfirmed"] = true }
         let state: [String: Any] = ["schemaVersion": 1, "globallyEnabled": true, "installations": [current]]
         try JSONSerialization.data(withJSONObject: state).write(to: root.appendingPathComponent("state.json"))
         let manager = DGPluginManager.shared(accountKey: "rollback-fixture-account")
         manager.setAccountActive(true)
+        if mode == "confirm-update" {
+            manager.setForegroundActive(false)
+            try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+            let stateURL = root.appendingPathComponent("state.json")
+            func pending() throws -> Bool {
+                let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as! [String: Any]
+                let records = saved["installations"] as! [[String: Any]]
+                return records[0]["updateUnconfirmed"] as? Bool == true
+            }
+            XCTAssertTrue(try pending())
+            portableFault("persist")
+            manager.setForegroundActive(true)
+            let deadline = ProcessInfo.processInfo.systemUptime + 5
+            while try pending() {
+                if ProcessInfo.processInfo.systemUptime >= deadline { break }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            XCTAssertFalse(try pending())
+            XCTAssertEqual(manager.installations.first?.state, .running)
+            return
+        }
         try portableResult { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
         let scope = try XCTUnwrap(manager.nativeScope(installationId: id))
         portableFault("persist")
@@ -239,7 +261,7 @@ func runDurableRemovalRestartTests() throws {
     let base = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["DG_PLUGIN_TEST_ROOT"]), isDirectory: true)
     let childRoot = base.appendingPathComponent("restart-child-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: childRoot, withIntermediateDirectories: true)
-    for mode in ["create", "verify", "create", "retry", "rollback", "revoked"] {
+    for mode in ["create", "verify", "create", "retry", "rollback", "confirm-update", "revoked"] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = [CommandLine.arguments[1]]

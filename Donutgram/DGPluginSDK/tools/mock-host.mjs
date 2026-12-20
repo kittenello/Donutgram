@@ -11,6 +11,8 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const bootstrap = fs.readFileSync(path.resolve(root, '../../DGPluginRuntime/Sources/bootstrap.js'), 'utf8');
 const grants = snapshot.manifest.permissions;
 const environment = {clientVersion: '13.2', locale: 'en', appearance: 'light', lowPowerMode: false, executionMode: 'normal', ...fixture.environment};
+const pluginEnvironment = {...environment};
+if (!grants.some(grant => grant.capability === 'theme.read' && grant.scope === 'currentTheme')) delete pluginEnvironment.appearance;
 const registered = new Map();
 const storage = new Map();
 const toasts = [];
@@ -161,7 +163,7 @@ function host(method, params) {
       !(fixture.unavailable || []).includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
     ]));
   }
-  if (method === 'environment.get') return environment;
+  if (method === 'environment.get') return pluginEnvironment;
   if (method === 'theme.get') return {appearance: environment.appearance};
   if (method === 'events.subscribe') { requireHost(eventNames.has(params.name), 'feature_unavailable'); return null; }
   if (method === 'events.unsubscribe') return null;
@@ -177,7 +179,7 @@ context.__dgNative = (json) => {
   vm.runInContext(`__dgReply(${JSON.stringify(envelope.id)}, JSON.parse(${JSON.stringify(responseJSON)}))`, context, {timeout: 250});
 };
 vm.runInContext(bootstrap, context, {timeout: 250});
-vm.runInContext(`__dgConfigure(${JSON.stringify(environment)})`, context, {timeout: 250});
+vm.runInContext(`__dgConfigure(${JSON.stringify(pluginEnvironment)})`, context, {timeout: 250});
 const modules = new Map();
 async function load(name) {
   assert(typeof name === 'string' && !name.startsWith('/') && !name.split('/').includes('..') && Object.hasOwn(snapshot.files, name), 'module_not_found');

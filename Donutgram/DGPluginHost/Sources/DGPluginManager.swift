@@ -81,7 +81,7 @@ private final class DGPluginExecution {
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
     var transformFailures = 0
     var lastTransformSettingsWrite: TimeInterval?
-    var events: [(String, DGPluginJSON)] = []
+    var events: [(String, String)] = []
     var uiCallbacks: [DGPluginPendingUICallback] = []
     var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
@@ -619,20 +619,37 @@ public final class DGPluginManager {
     public func emitNativeEvent(name: String, payload: DGPluginJSON, installationId: String? = nil) {
         guard let rule = Self.eventRules[name] else { return }
         coordinator.queue.async {
-            var validated = false
+            var encoded: String?
             for (id, execution) in self.executions where installationId == nil || id == installationId {
                 guard execution.state == .running, execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
                 if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
-                if !validated {
-                    guard (try? payload.validateLimits(maximumDepth: 8, maximumNodes: 1024)) != nil, let encoded = try? JSONEncoder().encode(payload), encoded.count <= 16384 else { return }
-                    validated = true
-                }
-                let event = DGPluginJSON.object(["id": .string(UUID().uuidString.lowercased()), "timestamp": .number(Date().timeIntervalSince1970), "version": .number(1), "data": payload])
+                if encoded == nil { encoded = Self.encodeEvent(name: name, payload: payload) }
+                guard let event = encoded else { return }
                 execution.events.removeAll { $0.0 == name }
                 if execution.events.count < 16 { execution.events.append((name, event)) }
                 self.drainEvents(id: id)
             }
         }
+    }
+
+    private static func encodeEvent(name: String, payload: DGPluginJSON) -> String? {
+        guard (try? payload.validateLimits(maximumDepth: 8, maximumNodes: 1024)) != nil else { return nil }
+        if name != "message.observed" {
+            guard let data = try? payload.encodedReply(), data.count <= 16384 else { return nil }
+        }
+        let id = UUID().uuidString.lowercased()
+        let timestamp = Date().timeIntervalSince1970
+        func encode(_ value: DGPluginJSON) -> String? {
+            let event = DGPluginJSON.object(["id": .string(id), "timestamp": .number(timestamp), "version": .number(1), "data": value])
+            let envelope = DGPluginJSON.object(["name": .string(name), "payload": event])
+            guard let bytes = try? envelope.encodedReply(), bytes.count <= DGPluginJSON.replyByteLimit else { return nil }
+            return String(data: bytes, encoding: .utf8)
+        }
+        if let json = encode(payload) { return json }
+        guard name == "message.observed", var fields = payload.objectValue, let text = fields["text"]?.stringValue else { return nil }
+        fields["text"] = .string(String(decoding: text.utf16.prefix(8192), as: UTF16.self))
+        fields["textTruncated"] = .bool(true)
+        return encode(.object(fields))
     }
 
     private static let eventRules: [String: (String?, String?)] = [
@@ -654,9 +671,7 @@ public final class DGPluginManager {
         guard execution.subscriptions.contains(name) else { drainEvents(id: id); return }
         execution.busy = true
         execution.gestureUntil = 0
-        let payload = DGPluginJSON.object(["name": .string(name), "payload": event])
-        guard let bytes = try? JSONEncoder().encode(payload), let json = String(data: bytes, encoding: .utf8) else { execution.busy = false; return }
-        execution.runtime?.dispatch(kind: "event", payloadJSON: json) { outcome in
+        execution.runtime?.dispatch(kind: "event", payloadJSON: event) { outcome in
             self.coordinator.queue.async {
                 guard self.current(id, execution.generation) else { return }
                 execution.busy = false
@@ -1532,9 +1547,8 @@ public final class DGPluginManager {
             if !execution.settingsOnly { try coordinator.markRunning(DGPluginRunningMarker(account: accountKey, installation: id)) }
             execution.assetFiles = package.files.filter { $0.key.hasPrefix("assets/") }
             executions[id] = execution
-            var runtimeEnvironment = environment
-            runtimeEnvironment["lowPowerMode"] = .bool(coordinator.powerSaving)
-            runtimeEnvironment["executionMode"] = .string(execution.settingsOnly ? "settings" : "normal")
+            let grants = settings ? settingsPermissions(record) : account(record).grants
+            let runtimeEnvironment = pluginEnvironment(grants: grants, settingsOnly: settings)
             let environmentJSON = String(data: try JSONEncoder().encode(DGPluginJSON.object(runtimeEnvironment)), encoding: .utf8) ?? "{}"
             let runtime = try DGPluginRuntime(files: package.files.filter { $0.key.hasSuffix(".js") }, entry: package.manifest.entry, environmentJSON: environmentJSON, log: { [weak self, weak execution] line in
                 guard let self, let execution else { return }
@@ -1566,7 +1580,8 @@ public final class DGPluginManager {
                         // The updated version has started once: a later failed activation no longer rolls it back.
                         if !execution.settingsOnly, let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id }), self.coordinator.state.installations[index].updateUnconfirmed == true {
                             self.coordinator.state.installations[index].updateUnconfirmed = nil
-                            try? self.coordinator.persist()
+                            do { try self.coordinator.persist() }
+                            catch { self.coordinator.scheduleSave() }
                         }
                         self.coordinator.publishAll()
                         // Ten seconds cover activate() and the events delivered right after it; a crash later is not
@@ -1832,6 +1847,16 @@ public final class DGPluginManager {
         if rule.requiresGesture && !allowNativeWait && ProcessInfo.processInfo.systemUptime > execution.gestureUntil { throw DGPluginError(code: "permission_denied", message: "this operation requires a current native user action") }
     }
 
+    private func pluginEnvironment(grants: [DGPluginPermission], settingsOnly: Bool) -> [String: DGPluginJSON] {
+        var result = environment
+        if !grants.contains(where: { $0.capability == "theme.read" && $0.scope == "currentTheme" }) {
+            result.removeValue(forKey: "appearance")
+        }
+        result["lowPowerMode"] = .bool(coordinator.powerSaving)
+        result["executionMode"] = .string(settingsOnly ? "settings" : "normal")
+        return result
+    }
+
     private func local(method: String, params: DGPluginJSON, index: Int, execution: DGPluginExecution) throws -> DGPluginJSON? {
         let arguments = params.dgObject ?? [:]
         let record = coordinator.state.installations[index]
@@ -1841,10 +1866,7 @@ public final class DGPluginManager {
         var updatedStorageBytes: Int?
         switch method {
         case "environment.get":
-            var currentEnvironment = environment
-            currentEnvironment["lowPowerMode"] = .bool(coordinator.powerSaving)
-            currentEnvironment["executionMode"] = .string(execution.settingsOnly ? "settings" : "normal")
-            return .object(currentEnvironment)
+            return .object(pluginEnvironment(grants: grants, settingsOnly: execution.settingsOnly))
         case "settings.get": return .object(account.settings)
         case "settings.set":
             guard let values = arguments["values"]?.dgObject else { throw DGPluginError(code: "invalid_argument", message: "expected settings values") }

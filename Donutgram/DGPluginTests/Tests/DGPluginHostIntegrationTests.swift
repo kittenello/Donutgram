@@ -1422,6 +1422,44 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testEnvironmentTracksThemeGrantAndRevocation() throws {
+        let theme = DGPluginPermission(capability: "theme.read", scope: "currentTheme", reason: "read appearance")
+        self.manager.updateEnvironment(locale: "ru", appearance: "dark")
+        let package = try self.package(optionalPermissions: [theme], body: """
+            const env = await api.environment.get();
+            const granted = await api.capabilities.has('theme.read');
+            if (env.locale !== 'ru' || (granted ? env.appearance !== 'dark' : 'appearance' in env)) throw Error('incorrect environment');
+            """)
+        let id = try self.install(package)
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        for granted in [true, false] {
+            try self.result { self.manager.setGrant(id: id, permission: theme, granted: granted, reviewedDigest: package.digest, completion: $0) }.get()
+            XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
+        }
+    }
+
+    func testObservedMessageUsesEncodedEventLimit() throws {
+        let read = DGPluginPermission(capability: "messages.read", scope: "selectedChats", reason: "read selection")
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "report delivery")
+        let package = try self.package(permissions: [read, ui], body: """
+            await api.events.on('message.observed', async ({data}) => {
+                if (data.handle === 'full' && data.text === '文'.repeat(16384) && !data.textTruncated) await api.ui.toast('full');
+                if (data.handle === 'short' && data.textTruncated === true && data.text.length > 0 && data.text.length < 16384) await api.ui.toast('short');
+            });
+            """)
+        let id = try self.install(package, permissions: [read, ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        for (handle, character) in [("full", "文"), ("short", "\u{0001}")] {
+            let delivered = self.expectation(description: handle)
+            self.manager.nativeRequest = { _, method, params, _, completion in
+                if method == "ui.toast", params.objectValue?["text"] == .string(handle) { delivered.fulfill() }
+                completion(.success(.null))
+            }
+            self.manager.emitNativeEvent(name: "message.observed", payload: .object(["handle": .string(handle), "text": .string(String(repeating: character, count: 16384))]), installationId: id)
+            self.wait(for: [delivered], timeout: 3)
+        }
+    }
+
     func testEventsRequireTheirOwnExactGrantAndNeverCreateGesture() throws {
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "event counters")
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "event check command")

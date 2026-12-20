@@ -39,6 +39,23 @@ class SDKTests(unittest.TestCase):
                 (plugin / "main.js").write_text('const _plugin = "donutgram";\ndefinePlugin({async activate(api){if((await api.environment.get()).executionMode!=="' + mode + '")throw Error("wrong mode")}});')
                 self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_environment_theme_permission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary) / "plugin"
+            fixture = Path(temporary) / "fixture.json"
+            tool.create(plugin, "dev.example.theme")
+            path = plugin / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            for granted in (False, True):
+                if granted:
+                    manifest["permissions"].append({"capability": "theme.read", "scope": "currentTheme", "reason": "read appearance"})
+                    path.write_text(json.dumps(manifest))
+                check = "env.appearance !== 'dark'" if granted else "'appearance' in env"
+                (plugin / "main.js").write_text('const _plugin="donutgram"; definePlugin({async activate(api){const env=await api.environment.get();if(' + check + ')throw Error("wrong appearance")}});')
+                for mode in ("normal", "settings"):
+                    fixture.write_text(json.dumps({"environment": {"executionMode": mode, "appearance": "dark"}}))
+                    self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
+
     def test_manifest_size_before_and_after_pack(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
