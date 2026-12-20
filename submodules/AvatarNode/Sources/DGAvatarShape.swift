@@ -33,6 +33,23 @@ public enum DGAvatarShape: Int, CaseIterable {
 
     private static let paths = allCases.map { $0.unitPath() }
 
+    private static let circleScales: [CGFloat] = allCases.map { shape in
+        if shape == .circle { return 1.0 }
+        let path = shape.path(in: CGRect(x: -1, y: -1, width: 2, height: 2))
+        let step = CGFloat.pi / 16.0
+        var extent: CGFloat = 1.0
+        for index in 0 ..< 8 {
+            var rotation = CGAffineTransform(rotationAngle: CGFloat(index) * step)
+            guard let bounds = path.copy(using: &rotation)?.boundingBoxOfPath else { return 1.0 / sqrt(2.0) }
+            extent = max(extent, abs(bounds.minX), abs(bounds.maxX), abs(bounds.minY), abs(bounds.maxY))
+        }
+        return cos(step * 0.5) / extent
+    }
+
+    public var inscribedScale: CGFloat {
+        Self.circleScales[self.rawValue]
+    }
+
     public func path(in rect: CGRect) -> CGPath {
         var transform = CGAffineTransform(a: rect.width, b: 0, c: 0, d: rect.height, tx: rect.minX, ty: rect.minY)
         let path = Self.paths[self.rawValue]

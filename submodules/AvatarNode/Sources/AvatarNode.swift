@@ -1425,7 +1425,14 @@ public final class AvatarNode: ASDisplayNode {
     private var nativeClipStyle: AvatarNodeClipStyle = .round
     private var appliedClipStyle: AvatarNodeClipStyle = .round
     private var avatarCategory: DGSimpleSettings.AvatarCategory?
-    private var currentShape: DGAvatarShape = .circle
+    public var onAvatarShapeChanged: ((DGAvatarShape) -> Void)?
+    private var currentShape: DGAvatarShape = .circle {
+        didSet {
+            if oldValue != self.currentShape {
+                self.onAvatarShapeChanged?(self.currentShape)
+            }
+        }
+    }
     private var avatarMask: CAShapeLayer?
 
     private func configureAvatarShape(peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, style: AvatarNodeClipStyle, load: @escaping (AvatarNodeClipStyle) -> Void) {

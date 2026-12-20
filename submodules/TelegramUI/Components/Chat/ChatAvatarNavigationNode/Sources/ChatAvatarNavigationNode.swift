@@ -80,7 +80,18 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         }
         
         self.containerNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: 44.0, height: 44.0))
-        self.avatarNode.frame = self.containerNode.bounds.insetBy(dx: 3.0, dy: 3.0)
+        self.avatarNode.frame = self.avatarFrame
+        self.avatarNode.onAvatarShapeChanged = { [weak self] shape in
+            guard let self else { return }
+            let frame = self.avatarFrame
+            let inset = frame.width * (1.0 - shape.inscribedScale) * 0.5
+            self.avatarNode.frame = frame.insetBy(dx: inset, dy: inset)
+            self.updateVideoVisibility()
+        }
+    }
+
+    private var avatarFrame: CGRect {
+        self.containerNode.bounds.insetBy(dx: 3.0, dy: 3.0)
     }
     
     deinit {
@@ -332,13 +343,13 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
                     counters: nil
                 )),
                 environment: {},
-                containerSize: self.avatarNode.bounds.insetBy(dx: 2.0, dy: 2.0).size
+                containerSize: self.avatarFrame.insetBy(dx: 2.0, dy: 2.0).size
             )
             if let avatarStoryComponentView = avatarStoryView.view {
                 if avatarStoryComponentView.superview == nil {
                     self.containerNode.view.insertSubview(avatarStoryComponentView, at: 0)
                 }
-                avatarStoryComponentView.frame = self.avatarNode.frame
+                avatarStoryComponentView.frame = self.avatarFrame
             }
         } else {
             if let avatarStoryView = self.avatarStoryView {
@@ -382,7 +393,7 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         self.statusView.view?.layer.animateScale(from: 0.1, to: 1.0, duration: 0.4, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: true)
 
         if let snapshotView = snapshotState.snapshotView {
-            snapshotView.frame = self.frame
+            snapshotView.center = CGPoint(x: self.containerNode.bounds.midX, y: self.containerNode.bounds.midY)
             self.containerNode.view.insertSubview(snapshotView, at: 0)
 
             snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak snapshotView] _ in
