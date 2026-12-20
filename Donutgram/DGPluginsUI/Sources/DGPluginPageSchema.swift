@@ -225,12 +225,12 @@ final class DGPluginRenderedState {
     }
 
     func invoke(_ node: DGPluginRenderNode, value: DGPluginJSON) {
-        guard self.active, self.validity(), let callbackId = node.callbackId else { return }
+        guard self.active, self.validity(), node.callbackId != nil else { return }
         if node.type == "input" || node.type == "multiline" {
             self.inputTimes[node.id] = ProcessInfo.processInfo.systemUptime
         }
         self.values[node.id] = value
-        self.callback(callbackId, value)
+        self.callback(node.id, value)
     }
 
     func close() {

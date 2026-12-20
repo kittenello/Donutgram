@@ -53,7 +53,9 @@ def prepare():
     row = controller[controller.index("private struct DGPluginRow:"):controller.index("    func item(presentationData:")]
     contents.append("typealias ItemListSectionId = Int32\n" + row.replace(": ItemListNodeEntry", ": Comparable") + "}\n")
     input_callback = next(line.strip() for line in controller.splitlines() if "let input: (String) -> Void =" in line)
-    input_search = next(line.strip() for line in block(controller, "func input(").splitlines() if 'if key == "search"' in line)
+    input_method = block(controller, "func input(")
+    input_signature = input_method.split("{", 1)[0]
+    input_search = next(line.strip() for line in input_method.splitlines() if 'if key == "search"' in line)
     input_methods = block(controller, "func refresh()") + "\n" + block(controller, "func accepts(")
     input_methods += "\n" + block(controller, "func acceptsInput(")
     contents.append("""
@@ -64,7 +66,7 @@ private final class DGPluginInputFixture {
     var busy = false
     var sequence = 0
     let revision = ValuePromise<Int>(0, ignoreRepeated: false)
-""" + input_methods + "\nfunc input(_ key: String, _ value: String) { " + input_search + " }\n}")
+""" + input_methods + "\n" + input_signature + "{ " + input_search + " }\n}")
     contents.append("extension DGPluginRow { func inputCallback(page: DGPluginInputFixture) -> (String) -> Void { " + input_callback + "; return input } }")
     rows = block(controller, "func rows()")
     list_rows = rows.split("        switch self.mode {", 1)[0]

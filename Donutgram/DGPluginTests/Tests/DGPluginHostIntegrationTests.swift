@@ -302,7 +302,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let id = try self.install(package, permissions: [ui])
         let delivered = self.expectation(description: "callback delivered after activation")
         self.manager.nativeRender = { _, page, _, _, _, callback, _ in
-            guard case let .array(nodes)? = page.objectValue?["nodes"], let button = nodes.first?.objectValue?["callbackId"]?.stringValue else {
+            guard case let .array(nodes)? = page.objectValue?["nodes"], let button = nodes.first?.objectValue?["id"]?.stringValue else {
                 return .failure(DGPluginError(code: "invalid_argument", message: "missing test callback"))
             }
             callback(button, .null)
@@ -342,7 +342,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
             if node["value"] == .string("") {
                 XCTAssertEqual(time, 0)
                 invoke = callback
-                field = node["callbackId"]?.stringValue ?? ""
+                field = node["id"]?.stringValue ?? ""
             } else {
                 XCTAssertTrue(time >= start)
                 updated.fulfill()
@@ -394,14 +394,14 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.prepareSettings(id: id, owner: secondOwner, completion: $0) }.get()
         self.manager.closeSettings(id: id, owner: firstOwner)
         var invoke: ((String, DGPluginJSON) -> Void)?
-        var callbackId: String?
+        var nodeId: String?
         var validity: (() -> Bool)?
         let closed = self.expectation(description: "settings page cleaned up")
         self.manager.nativeRender = { _, page, _, valid, _, callback, _ in
             XCTAssertTrue(valid())
             validity = valid
             invoke = callback
-            if case let .object(values) = page, case let .array(nodes)? = values["nodes"], case let .object(button)? = nodes.first, case let .string(value)? = button["callbackId"] { callbackId = value }
+            if case let .object(values) = page, case let .array(nodes)? = values["nodes"], case let .object(button)? = nodes.first, case let .string(value)? = button["id"] { nodeId = value }
             return .success { closed.fulfill() }
         }
         let saved = self.expectation(description: "settings callback saved local data")
@@ -413,7 +413,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         }
         try self.result { self.manager.runCommand(installationId: id, commandId: "show", completion: $0) }.get()
         let callback = try XCTUnwrap(invoke)
-        callback(try XCTUnwrap(callbackId), .null)
+        callback(try XCTUnwrap(nodeId), .null)
         self.wait(for: [saved], timeout: 5)
         self.manager.closeSettings(id: id, owner: secondOwner)
         self.wait(for: [closed], timeout: 5)
@@ -795,10 +795,10 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let id = try self.install(package, permissions: [ui])
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
         var invoke: ((String, DGPluginJSON) -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         self.manager.nativeRender = { _, page, _, _, _, callback, _ in
             invoke = callback
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         let reported = self.expectation(description: "callback error reported")
@@ -815,9 +815,9 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         }
         try self.result { self.manager.runCommand(installationId: id, commandId: "show", completion: $0) }.get()
         let callback = try XCTUnwrap(invoke)
-        callback(callbackId, .string("cancelled"))
-        callback(callbackId, .string("revision_conflict"))
-        callback(callbackId, .string("missing"))
+        callback(nodeId, .string("cancelled"))
+        callback(nodeId, .string("revision_conflict"))
+        callback(nodeId, .string("missing"))
         self.wait(for: [reported], timeout: 4)
         XCTAssertEqual(codes, ["revision_conflict", "plugin_error"])
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
@@ -853,11 +853,11 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
         var invoke: ((String, DGPluginJSON) -> Void)?
         var onClose: (() -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         self.manager.nativeRender = { _, page, _, _, _, callback, closed in
             invoke = callback
             onClose = closed
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         let reported = self.expectation(description: "closed page callback error reported")
@@ -869,7 +869,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let requested = self.expectation(description: "callback awaits native request")
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         self.manager.nativeRequest = { _, _, _, _, completion in reply = completion; requested.fulfill() }
-        try XCTUnwrap(invoke)(callbackId, .null)
+        try XCTUnwrap(invoke)(nodeId, .null)
         self.wait(for: [requested], timeout: 2)
         onClose?()
         self.manager.nativeCallbackError = { _, _, _ in XCTFail("callback was routed to a different host") }

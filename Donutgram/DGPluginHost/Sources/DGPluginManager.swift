@@ -86,6 +86,10 @@ private final class DGPluginExecution {
     var uiCallbacks: [DGPluginPendingUICallback] = []
     var activeUIEdit: DGPluginPendingUICallback?
     var finishingSettings = false
+    var editingClosedPage: Bool {
+        guard let edit = activeUIEdit else { return false }
+        return finishingSettings || pageTokens[edit.pageId] != edit.pageToken
+    }
     var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
     /// Outgoing-message handler failures in a row (a rejection or no result); three stop the plugin.
@@ -104,7 +108,7 @@ private struct DGPluginPendingUICallback {
     let callbackId: String
     let value: DGPluginJSON
     let isEdit: Bool
-    let coalescible: Bool
+    let nodeId: String
     let onError: (DGPluginError) -> Void
     /// When the user acted: a callback's native gesture is counted from here, not from its delivery.
     let tappedAt: TimeInterval
@@ -1706,8 +1710,8 @@ public final class DGPluginManager {
             guard execution.requests <= 600 else { throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded") }
             let record = coordinator.state.installations[index]
             let account = self.account(record)
-            if execution.finishingSettings || execution.activeUIEdit.map({ execution.pageTokens[$0.pageId] != $0.pageToken }) == true {
-                if method == "ui.render" || method == "ui.dispose" {
+            if execution.finishingSettings || execution.editingClosedPage {
+                if method == "ui.render" || method == "ui.dispose" || method == "ui.toast" {
                     respond(.success(method == "ui.render" ? params.dgObject?["id"] ?? .null : .null), reply)
                     return
                 }
@@ -1806,8 +1810,8 @@ public final class DGPluginManager {
                 DispatchQueue.main.async { [self] in
                     let result: Result<() -> Void, DGPluginError>
                     if pageCurrent() {
-                        result = renderer(installationId, nativePage, pluginName, pageCurrent, assetProvider, { [weak self] callbackId, value in
-                            self?.dispatchUICallback(installationId: installationId, generation: generation, pageId: pageId, pageToken: pageToken, page: nativePage, callbackId: callbackId, value: value, onError: { error in reportCallbackError?(installationId, pageId, error) })
+                        result = renderer(installationId, nativePage, pluginName, pageCurrent, assetProvider, { [weak self] nodeId, value in
+                            self?.dispatchUICallback(installationId: installationId, generation: generation, pageId: pageId, pageToken: pageToken, page: nativePage, nodeId: nodeId, value: value, onError: { error in reportCallbackError?(installationId, pageId, error) })
                         }, closed)
                     } else {
                         result = .failure(DGPluginError(code: "cancelled", message: "page cancelled"))
@@ -1845,7 +1849,11 @@ public final class DGPluginManager {
                             guard let currentRecord = self.coordinator.state.installations.first(where: { $0.id == installationId }) else { throw DGPluginError(code: "stale_handle", message: "installation removed") }
                             guard !rule.requiresGesture || execution.commandEpoch == epoch else { throw DGPluginError(code: "cancelled", message: "native action no longer belongs to this gesture") }
                             try self.authorize(rule, record: currentRecord, account: self.account(currentRecord), execution: execution, allowNativeWait: waitsForUser || method == "messages.send")
-                            self.respond(result, reply)
+                            if method == "ui.toast", execution.editingClosedPage, case let .failure(error) = result, error.code == "cancelled" {
+                                self.respond(.success(.null), reply)
+                            } else {
+                                self.respond(result, reply)
+                            }
                         } catch { self.respond(.failure(self.pluginError(error)), reply) }
                     }
                 }
@@ -2061,22 +2069,26 @@ public final class DGPluginManager {
         reply(value)
     }
 
-    private func dispatchUICallback(installationId: String, generation: UUID, pageId: String, pageToken: UUID, page: DGPluginJSON, callbackId: String, value: DGPluginJSON, onError: @escaping (DGPluginError) -> Void) {
+    private func dispatchUICallback(installationId: String, generation: UUID, pageId: String, pageToken: UUID, page: DGPluginJSON, nodeId: String, value: DGPluginJSON, onError: @escaping (DGPluginError) -> Void) {
         let tappedAt = ProcessInfo.processInfo.systemUptime
         coordinator.queue.async {
-            guard self.current(installationId, generation), let execution = self.executions[installationId], !execution.finishingSettings, execution.pageTokens[pageId] == pageToken, callbackId.utf8.count <= 64 else { return }
+            guard self.current(installationId, generation), let execution = self.executions[installationId], !execution.finishingSettings, execution.pageTokens[pageId] == pageToken, nodeId.utf8.count <= 64 else { return }
             guard let encoded = try? JSONEncoder().encode(value), encoded.count <= 65000 else { return }
-            func callbackTypes(_ node: DGPluginJSON) -> [String] {
-                if case let .array(children) = node { return children.flatMap(callbackTypes) }
-                guard let object = node.dgObject else { return [] }
-                let own = object["callbackId"]?.dgString == callbackId ? [object["type"]?.dgString ?? ""] : []
-                return own + object.values.flatMap(callbackTypes)
+            func findNode(_ nodes: DGPluginJSON?) -> [String: DGPluginJSON]? {
+                guard case let .array(items)? = nodes else { return nil }
+                for item in items {
+                    guard let node = item.dgObject else { continue }
+                    if node["id"]?.dgString == nodeId { return node }
+                    if let child = findNode(node["children"]) { return child }
+                }
+                return nil
             }
-            let types = callbackTypes(page)
-            let isEdit = !types.isEmpty && types.allSatisfy { ["input", "multiline", "toggle", "slider", "stepper", "select"].contains($0) }
-            let callback = DGPluginPendingUICallback(pageId: pageId, pageToken: pageToken, callbackId: callbackId, value: value, isEdit: isEdit, coalescible: isEdit && types.count == 1, onError: onError, tappedAt: tappedAt)
+            guard let node = findNode(page.dgObject?["nodes"]), let type = node["type"]?.dgString,
+                  let callbackId = node["callbackId"]?.dgString, callbackId.utf8.count <= 64 else { return }
+            let isEdit = ["input", "multiline", "toggle", "slider", "stepper", "select"].contains(type)
+            let callback = DGPluginPendingUICallback(pageId: pageId, pageToken: pageToken, callbackId: callbackId, value: value, isEdit: isEdit, nodeId: nodeId, onError: onError, tappedAt: tappedAt)
             if execution.busy || !execution.uiCallbacks.isEmpty {
-                if callback.coalescible, let last = execution.uiCallbacks.last, last.coalescible, last.pageToken == pageToken, last.callbackId == callbackId {
+                if isEdit, let last = execution.uiCallbacks.last, last.isEdit, last.pageToken == pageToken, last.nodeId == nodeId, last.callbackId == callbackId {
                     execution.uiCallbacks[execution.uiCallbacks.count - 1] = callback
                 } else {
                     guard execution.uiCallbacks.count < 64 else {

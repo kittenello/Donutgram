@@ -177,6 +177,14 @@ struct DGPluginPageSchemaTests {
         var active = true
         var callbacks = 0
         var closed = 0
+        var sources: [String] = []
+        let shared = try DGPluginRenderedState(page: page([
+            node("input", id: "field", fields: ["callbackId": .string("callback.shared"), "value": .string("")]),
+            node("button", id: "save", fields: ["callbackId": .string("callback.shared")])
+        ]), pluginName: "host", validity: { true }, callback: { id, _ in sources.append(id) })
+        shared.invoke(shared.nodes[0], value: .string("text"))
+        shared.invoke(shared.nodes[1], value: .null)
+        precondition(sources == ["field", "save"])
         let live = try DGPluginRenderedState(page: page([node("toggle", fields: ["value": .bool(false), "callbackId": .string("callback.1")])]), pluginName: "host", validity: { active }, onClose: { closed += 1 }, callback: { _, _ in callbacks += 1 })
         let control = live.node("node")!
         live.invoke(control, value: .bool(true))

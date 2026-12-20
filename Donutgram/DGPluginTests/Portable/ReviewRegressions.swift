@@ -56,24 +56,24 @@ private enum DGPluginReviewRegressions {
     static func callbacksProbe() throws {
         let m = manager("callbacks")
         var invoke: ((String,DGPluginJSON) -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var actionId = ""
         var reply: ((Result<DGPluginJSON,DGPluginError>) -> Void)?
         var toasts = 0
         let first = DispatchSemaphore(value: 0)
         m.nativeRender = { _,page,_,_,_,callback,_ in
             invoke = callback
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? ""; actionId = nodes[1].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? ""; actionId = nodes[1].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _,_,_,_,completion in toasts += 1; if toasts == 1 { reply = completion; first.signal() } else { completion(.success(.null)) } }
         let id = try install(m, package("let seen=[];const page=()=>({id:'page',title:'page',nodes:[{id:'input',type:'input',title:'input',callbackId:cb.id,value:''},{id:'action',type:'button',title:'action',callbackId:action.id}]});const cb=api.ui.callback(async v=>{seen.push(v);await api.ui.toast('wait');await api.ui.render(page())});const action=api.ui.callback(v=>{seen.push(v)});await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render(page())});await api.commands.register({id:'verify',title:'verify',placement:'settings',run:()=>{if(seen.join(',')!=='a,value99,action1,value101')throw Error('unexpected values')}});",permissions:[ui]))
         try result { m.runCommand(installationId: id, commandId: "show", completion: $0) }
-        invoke?(callbackId, .string("a"))
+        invoke?(nodeId, .string("a"))
         guard first.wait(timeout: .now() + 4) == .success else { throw DGPluginError(code:"test_timeout",message:"callback not run") }
-        for index in 0..<100 { invoke?(callbackId, .string("value\(index)")) }
+        for index in 0..<100 { invoke?(nodeId, .string("value\(index)")) }
         invoke?(actionId, .string("action1"))
-        invoke?(callbackId, .string("value101"))
+        invoke?(nodeId, .string("value101"))
         Thread.sleep(forTimeInterval: 0.1)
         reply?(.success(.null))
         Thread.sleep(forTimeInterval: 0.15)
@@ -84,14 +84,14 @@ private enum DGPluginReviewRegressions {
     static func transformInvalidationDrainProbe() throws {
         let m = manager("transform-drain")
         var invoke: ((String, DGPluginJSON) -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         var requests = 0
         let entered = DispatchSemaphore(value:0)
         let delivered = DispatchSemaphore(value:0)
         m.nativeRender = { _, page, _, _, _, callback, _ in
             invoke = callback
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in
@@ -103,7 +103,7 @@ private enum DGPluginReviewRegressions {
         try result { m.runCommand(installationId:id,commandId:"show",completion:$0) }
         _ = m.transformedViewModel(slot:"profile",input:.object(["panes":.array([])]),update:{})
         guard entered.wait(timeout:.now() + 4) == .success else { throw DGPluginError(code:"regression",message:"transform not entered") }
-        invoke?(callbackId,.null)
+        invoke?(nodeId,.null)
         m.emitNativeEvent(name:"locale.changed",payload:.object([:]),installationId:id)
         Thread.sleep(forTimeInterval:0.05)
         reply?(.success(.null))
@@ -116,20 +116,22 @@ private enum DGPluginReviewRegressions {
     static func sharedCallbackProbe() throws {
         let m = manager("shared-callback")
         var invoke: ((String, DGPluginJSON) -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         let entered = DispatchSemaphore(value:0)
         m.nativeRender = { _, page, _, _, _, callback, _ in
             invoke = callback
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in reply = completion; entered.signal() }
         let id = try install(m, package("let seen=[];const cb=api.ui.callback(async v=>{seen.push(v);if(v==='a')await api.ui.toast('wait')});await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[{id:'one',type:'input',title:'one',callbackId:cb.id,value:''},{id:'two',type:'input',title:'two',callbackId:cb.id,value:''}]})});await api.commands.register({id:'verify',title:'verify',placement:'settings',run:()=>{if(seen.join(',')!=='a,one,two,one-again')throw Error(seen.join(','))}});", permissions:[ui]))
         try result { m.runCommand(installationId:id,commandId:"show",completion:$0) }
-        invoke?(callbackId,.string("a"))
+        invoke?(nodeId,.string("a"))
         guard entered.wait(timeout:.now() + 4) == .success else { throw DGPluginError(code:"regression",message:"shared callback not entered") }
-        for value in ["one", "two", "one-again"] { invoke?(callbackId,.string(value)) }
+        invoke?("one", .string("one"))
+        invoke?("two", .string("two"))
+        invoke?("one", .string("one-again"))
         Thread.sleep(forTimeInterval:0.05)
         reply?(.success(.null))
         Thread.sleep(forTimeInterval:0.15)
@@ -141,27 +143,27 @@ private enum DGPluginReviewRegressions {
         let m = manager("page-lifetime")
         var invoke: ((String, DGPluginJSON) -> Void)?
         var closed: (() -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         let entered = DispatchSemaphore(value: 0)
         m.nativeRender = { _, page, _, _, _, callback, onClose in
             invoke = callback; closed = onClose
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in reply = completion; entered.signal() }
         let id = try install(m, package("let seen=[];const cb=api.ui.callback(async v=>{seen.push(v);if(v==='a')await api.ui.toast('wait')});await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[{id:'input',type:'input',title:'input',callbackId:cb.id,value:''}]})});await api.commands.register({id:'verify',title:'verify',placement:'settings',run:()=>{if(seen.join(',')!=='a,queued-old,fresh')throw Error(seen.join(','))}});", permissions:[ui]))
         try result { m.runCommand(installationId:id, commandId:"show", completion:$0) }
         let oldInvoke = invoke
-        invoke?(callbackId, .string("a"))
+        invoke?(nodeId, .string("a"))
         guard entered.wait(timeout:.now() + 4) == .success else { throw DGPluginError(code:"regression",message:"callback not entered") }
-        invoke?(callbackId, .string("queued-old"))
+        invoke?(nodeId, .string("queued-old"))
         closed?()
         reply?(.success(.null))
         Thread.sleep(forTimeInterval:0.15)
         try result { m.runCommand(installationId:id, commandId:"show", completion:$0) }
-        oldInvoke?(callbackId, .string("late-old"))
-        invoke?(callbackId, .string("fresh"))
+        oldInvoke?(nodeId, .string("late-old"))
+        invoke?(nodeId, .string("fresh"))
         Thread.sleep(forTimeInterval:0.15)
         try result { m.runCommand(installationId:id, commandId:"verify", completion:$0) }
         try result { m.remove(id:id, completion:$0) }
@@ -172,11 +174,12 @@ private enum DGPluginReviewRegressions {
         let schema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["label": .object(["title": .string("Label"), "type": .string("string")])])])
         let package = try package("""
             const cb=api.ui.callback(async label=>{
-                if(label==='first')await api.ui.toast('hold');
-                await api.settings.set({label});
+                await api.ui.toast('hold');
+                const saved = await api.settings.get();
+                await api.settings.set({label:(saved.label || '') + label});
                 await show();
             });
-            function show(){return api.ui.render({id:'page',title:'page',nodes:[{id:'input',type:'input',title:'input',callbackId:cb.id,value:''}]})}
+            function show(){return api.ui.render({id:'page',title:'page',nodes:[{id:'input',type:'input',title:'input',callbackId:cb.id,value:''},{id:'save',type:'button',title:'save',callbackId:cb.id}]})}
             await api.commands.register({id:'show',title:'show',placement:'settings',run:show});
             """, permissions: [ui], schema: schema)
         let id = try result { m.install(package, completion: $0) }
@@ -184,7 +187,7 @@ private enum DGPluginReviewRegressions {
         try result { m.prepareSettings(id: id, owner: owner, completion: $0) }
         var invoke: ((String, DGPluginJSON) -> Void)?
         var close: (() -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var renders = 0
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         let entered = DispatchSemaphore(value: 0)
@@ -192,24 +195,25 @@ private enum DGPluginReviewRegressions {
             renders += 1
             invoke = callback
             close = closed
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in reply = completion; entered.signal() }
         try result { m.runCommand(installationId: id, commandId: "show", completion: $0) }
-        invoke?(callbackId, .string("first"))
+        invoke?(nodeId, .string("first"))
         guard entered.wait(timeout: .now() + 4) == .success else { throw DGPluginError(code: "regression", message: "edit did not start") }
-        invoke?(callbackId, .string("second"))
-        invoke?(callbackId, .string("final"))
+        invoke?(nodeId, .string("second"))
+        invoke?(nodeId, .string("final"))
+        invoke?("save", .string("button"))
         close?()
         m.closeSettings(id: id, owner: owner)
-        reply?(.success(.null))
+        reply?(.failure(DGPluginError(code: "cancelled", message: "page closed")))
         for _ in 0..<200 {
             if !m.commands.contains(where: { $0.installationId == id }) { break }
             Thread.sleep(forTimeInterval: 0.01)
         }
         XCTAssertFalse(m.commands.contains { $0.installationId == id })
-        XCTAssertEqual(m.installations.first { $0.id == id }?.settings["label"], .string("final"))
+        XCTAssertEqual(m.installations.first { $0.id == id }?.settings["label"], .string("firstfinal"))
         XCTAssertEqual(renders, 1)
         try result { m.remove(id: id, completion: $0) }
         log("closed settings edits passed")
@@ -219,20 +223,20 @@ private enum DGPluginReviewRegressions {
         let overflow = DispatchSemaphore(value: 0)
         m.nativeCallbackError = { _, _, error in if error.code == "ui_queue_full" { overflow.signal() } }
         var invoke: ((String, DGPluginJSON) -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
         let entered = DispatchSemaphore(value: 0)
         m.nativeRender = { _, page, _, _, _, callback, _ in
             invoke = callback
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in reply = completion; entered.signal() }
         let id = try install(m, package("let taps=0;const cb=api.ui.callback(async()=>{if(++taps===1)await api.ui.toast('wait')});await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[{id:'button',type:'button',title:'button',callbackId:cb.id}]})});await api.commands.register({id:'verify',title:'verify',placement:'settings',run:()=>{if(taps!==65)throw Error(String(taps))}});", permissions:[ui]))
         try result { m.runCommand(installationId:id, commandId:"show", completion:$0) }
-        invoke?(callbackId, .null)
+        invoke?(nodeId, .null)
         guard entered.wait(timeout:.now() + 4) == .success else { throw DGPluginError(code:"regression",message:"first tap not delivered") }
-        for _ in 0..<80 { invoke?(callbackId, .null) }
+        for _ in 0..<80 { invoke?(nodeId, .null) }
         guard overflow.wait(timeout: .now() + 2) == .success else { throw DGPluginError(code: "regression", message: "queue overflow not reported") }
         reply?(.success(.null))
         Thread.sleep(forTimeInterval:1.0)
@@ -245,7 +249,7 @@ private enum DGPluginReviewRegressions {
         let m = manager("render-after-close")
         var invoke: ((String, DGPluginJSON) -> Void)?
         var closeShown: (() -> Void)?
-        var callbackId = ""
+        var nodeId = ""
         var renders = 0
         let tapped = DispatchSemaphore(value: 0)
         m.nativeRender = { _, page, _, _, _, callback, onClose in
@@ -254,14 +258,14 @@ private enum DGPluginReviewRegressions {
             // host first, and the renderer shows a new page.
             if renders == 2 { closeShown?() }
             invoke = callback; closeShown = onClose
-            if case let .array(nodes)? = page.objectValue?["nodes"] { callbackId = nodes[0].objectValue?["callbackId"]?.stringValue ?? "" }
+            if case let .array(nodes)? = page.objectValue?["nodes"] { nodeId = nodes[0].objectValue?["id"]?.stringValue ?? "" }
             return .success({})
         }
         m.nativeRequest = { _, _, _, _, completion in completion(.success(.null)); tapped.signal() }
         let id = try install(m, package("const cb=api.ui.callback(()=>api.ui.toast('tap'));const page={id:'page',title:'page',nodes:[{id:'button',type:'button',title:'button',callbackId:cb.id}]};await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render(page)});", permissions:[ui]))
         try result { m.runCommand(installationId:id, commandId:"show", completion:$0) }
         try result { m.runCommand(installationId:id, commandId:"show", completion:$0) }
-        invoke?(callbackId, .null)
+        invoke?(nodeId, .null)
         guard tapped.wait(timeout:.now() + 4) == .success else { throw DGPluginError(code:"regression",message:"a page shown after a close lost its callbacks") }
         try result { m.remove(id:id, completion:$0) }
         log("render after close passed")
