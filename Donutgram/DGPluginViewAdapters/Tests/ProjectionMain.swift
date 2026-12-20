@@ -73,7 +73,27 @@ struct DGPluginViewAdapterChecks {
         print("passed notification retention, pending quota and close/add race checks")
     }
 
+    static func viewportChecks() throws {
+        func ids(_ rows: [Int], _ first: Int, _ last: Int) -> Set<Int> {
+            return DGPluginLocalChatProjection.visibleIds(first: first, last: last, count: rows.count) { rows[$0] }
+        }
+        let rows = [1, 2, 3, 4]
+        try require(ids(rows, 0, 1) == [4, 3], "last visible peer missing")
+        try require(ids([1, 3, 4, 2], 0, 1) == [2, 4], "same range kept old peers")
+        try require(ids(rows, 2, 2) == [2], "single visible peer missing")
+        try require(ids(rows, 1, 3) == [3, 2, 1], "offscreen peer included")
+        try require(ids(rows, -1, 8) == Set(rows), "range was not clipped")
+        try require(ids(rows, 2, 1).isEmpty && ids([], 0, 0).isEmpty, "empty range produced peers")
+        try require(ids(Array(0..<50), 0, 49) == Set(10..<50), "visible window exceeded its limit")
+        let oldList = NSObject()
+        let newList = NSObject()
+        try require(DGPluginLocalChatProjection.deferTransform(scrollRequested: true, previousList: oldList, currentList: newList), "scroll target was transformed before navigation")
+        try require(!DGPluginLocalChatProjection.deferTransform(scrollRequested: true, previousList: newList, currentList: newList), "replayed scroll blocked transforms")
+        try require(!DGPluginLocalChatProjection.deferTransform(scrollRequested: false, previousList: oldList, currentList: newList), "ordinary update deferred transforms")
+    }
+
     static func main() throws {
+        try viewportChecks()
         let start = Set(0..<10)
         let next = Set(5..<15)
         try require(DGPluginLocalChatProjection.window(visible: next, retained: start, hasHiddenRows: false) == Set(0..<15), "scroll dropped newly visible rows")
@@ -159,6 +179,6 @@ struct DGPluginViewAdapterChecks {
                 transitions += 1
             }
         }
-        print("passed 28 native projection/confirmation checks and \(transitions) real stable-merge transitions")
+        print("passed viewport and native projection/confirmation checks and \(transitions) real stable-merge transitions")
     }
 }

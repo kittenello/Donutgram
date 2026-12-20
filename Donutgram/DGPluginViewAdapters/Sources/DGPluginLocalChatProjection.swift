@@ -20,6 +20,21 @@ public struct DGPluginLocalChatRow: Equatable {
 }
 
 public enum DGPluginLocalChatProjection {
+    public static func deferTransform(scrollRequested: Bool, previousList: AnyObject?, currentList: AnyObject) -> Bool {
+        return scrollRequested && previousList !== currentList
+    }
+
+    public static func displayIndices(first: Int, last: Int, count: Int) -> Range<Int> {
+        let start = max(0, first)
+        guard start < count, start <= last else { return 0..<0 }
+        return start..<(min(count - 1, last) + 1)
+    }
+
+    public static func visibleIds<ID: Hashable>(first: Int, last: Int, count: Int, idAt: (Int) -> ID?) -> Set<ID> {
+        let indices = displayIndices(first: first, last: last, count: count)
+        return Set(indices.prefix(40).compactMap { idAt(count - 1 - $0) })
+    }
+
     public static func window<ID: Hashable>(visible: Set<ID>, retained: Set<ID>, hasHiddenRows: Bool) -> Set<ID> {
         guard !retained.isDisjoint(with: visible) else { return visible }
         let expanded = retained.union(visible)

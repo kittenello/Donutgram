@@ -1,4 +1,5 @@
 import Foundation
+import DGPluginViewAdapters
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -2854,11 +2855,15 @@ public final class ChatListNode: ListViewImpl {
             if isEmpty {
                 entries = [.HeaderEntry]
             }
-            if innerIsMainTab, filter == nil, !isSideList, !state.editing, !isLoading, update.scrollPosition == nil, case .chatList = mode {
-                entries = pluginViewAdapter.apply(entries)
+            var resumePluginTransform = false
+            if innerIsMainTab, filter == nil, !isSideList, !state.editing, !isLoading, case .chatList = mode {
+                resumePluginTransform = DGPluginLocalChatProjection.deferTransform(scrollRequested: update.scrollPosition != nil, previousList: previousView.with { $0?.originalList }, currentList: update.list)
+                if !resumePluginTransform {
+                    entries = pluginViewAdapter.apply(entries)
+                }
             }
             
-            let processedView = ChatListNodeView(originalList: update.list, filteredEntries: entries, isLoading: isLoading, filter: filter)
+            let processedView = ChatListNodeView(originalList: update.list, resumePluginTransform: resumePluginTransform, filteredEntries: entries, isLoading: isLoading, filter: filter)
             let previousView = previousView.swap(processedView)
             let previousState = previousState.swap(state)
             
@@ -3062,13 +3067,12 @@ public final class ChatListNode: ListViewImpl {
                     if chatListView.filteredEntries.contains(where: { if case let .PeerEntry(row) = $0 { return row.pluginLocalRank != nil }; return false }) {
                         var nativeIndices: [Int] = []
                         let filteredCount = chatListView.filteredEntries.count
-                        let upper = max(0, min(filteredCount, range.lastIndex))
-                        for displayIndex in min(upper, max(0, range.firstIndex))..<upper {
+                        for displayIndex in DGPluginLocalChatProjection.displayIndices(first: range.firstIndex, last: range.lastIndex, count: filteredCount) {
                             guard case let .PeerEntry(row) = chatListView.filteredEntries[filteredCount - displayIndex - 1], let sourceIndex = originalList.items.firstIndex(where: { $0.index == row.index }) else { continue }
                             nativeIndices.append(originalList.items.count - sourceIndex - 1)
                         }
                         nativeFirstIndex = nativeIndices.min() ?? nativeFirstIndex
-                        nativeLastIndex = nativeIndices.max().map { $0 + 1 } ?? nativeLastIndex
+                        nativeLastIndex = nativeIndices.max() ?? nativeLastIndex
                     }
                     var location: ChatListNodeLocation?
                     if nativeFirstIndex < 5, let lastItem = originalList.items.last, originalList.hasLater {
@@ -3090,13 +3094,12 @@ public final class ChatListNode: ListViewImpl {
                 var messageCounterThreads: [(peerId: EnginePeer.Id, threadId: Int64?)] = []
                 if let range = range.visibleRange {
                     let entryCount = chatListView.filteredEntries.count
-                    var pluginVisibleEntries: [ChatListNodeEntry] = []
+                    strongSelf.pluginViewAdapter.updateVisible(chatListView.filteredEntries, first: range.firstIndex, last: range.lastIndex)
                     for i in max(0, range.firstIndex - 1) ..< range.lastIndex {
                         if i < 0 || i >= entryCount {
                             assertionFailure()
                             continue
                         }
-                        if pluginVisibleEntries.count < 40 { pluginVisibleEntries.append(chatListView.filteredEntries[entryCount - i - 1]) }
                         switch chatListView.filteredEntries[entryCount - i - 1] {
                             case let .PeerEntry(peerEntry):
                                 let threadInfo = peerEntry.threadInfo
@@ -3122,7 +3125,6 @@ public final class ChatListNode: ListViewImpl {
                                 break
                         }
                     }
-                    strongSelf.pluginViewAdapter.updateVisible(pluginVisibleEntries)
                 }
                 if !isHiddenItemVisible && strongSelf.currentState.hiddenItemShouldBeTemporaryRevealed {
                     strongSelf.updateState { state in
@@ -3802,6 +3804,8 @@ public final class ChatListNode: ListViewImpl {
             let completion: (ListViewDisplayedItemRange) -> Void = { [weak self] visibleRange in
                 if let strongSelf = self {
                     strongSelf.chatListView = transition.chatListView
+                    let range = visibleRange.visibleRange
+                    strongSelf.pluginViewAdapter.updateVisible(transition.chatListView.filteredEntries, first: range?.firstIndex ?? 0, last: range?.lastIndex ?? -1, resumeAfterScroll: transition.chatListView.resumePluginTransform)
                     
                     if strongSelf.fillPreloadItems {
                         let filteredEntries = transition.chatListView.filteredEntries

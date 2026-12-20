@@ -49,14 +49,16 @@ final class DGPluginChatListViewAdapter {
         return true
     }
 
-    func updateVisible(_ entries: [ChatListNodeEntry]) {
-        let ids = Set(entries.prefix(40).compactMap { self.eligible($0)?.peer.peerId })
+    func updateVisible(_ entries: [ChatListNodeEntry], first: Int, last: Int, resumeAfterScroll: Bool = false) {
+        let ids = DGPluginLocalChatProjection.visibleIds(first: first, last: last, count: entries.count) {
+            self.eligible(entries[$0])?.peer.peerId
+        }
         self.lock.lock()
         let changed = self.visible != ids
         self.visible = ids
         self.lock.unlock()
         // The visible window only matters to an active transform; without one, scrolling must not rebuild the list.
-        if changed && self.manager.viewTransformState(slot: "chatList").active { self.didChange?() }
+        if (changed || resumeAfterScroll) && self.manager.viewTransformState(slot: "chatList").active { self.didChange?() }
     }
 
     func apply(_ entries: [ChatListNodeEntry]) -> [ChatListNodeEntry] {
