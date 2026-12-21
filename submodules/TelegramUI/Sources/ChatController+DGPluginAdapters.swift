@@ -115,7 +115,7 @@ private final class DGPluginTextPicker: NSObject, UIDocumentPickerDelegate {
 
 extension ChatControllerImpl {
     func dgPluginChatOpened() {
-        guard !dgPluginChatState.announcedOpen, dgPluginChatState.lifetime.snapshot()(), dgPluginSafeComposer() else { return }
+        guard !dgPluginChatState.announcedOpen, dgPluginChatState.lifetime.snapshot()(), dgPluginSafeChat() else { return }
         dgPluginChatState.announcedOpen = true
         DGPluginManager.shared(accountKey: String(context.account.id.int64)).emitNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]))
     }
