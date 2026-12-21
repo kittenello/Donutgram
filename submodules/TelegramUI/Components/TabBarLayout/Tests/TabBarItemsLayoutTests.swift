@@ -4,6 +4,30 @@ import Display
 import TabBarLayout
 
 final class TabBarItemsLayoutTests: XCTestCase {
+    func testWideSystemBarFillsAvailableWidth() {
+        for count in 2 ... 6 {
+            let widths = Array(repeating: CGFloat(48), count: count)
+            let normal = tabBarSystemItemsLayout(fittedItemWidths: widths, availableLength: 360, hasAccessory: false)
+            let wide = tabBarSystemItemsLayout(fittedItemWidths: widths, availableLength: 382, hasAccessory: false, fillWidth: true)
+            XCTAssertEqual(wide.size.width, 382)
+            XCTAssertGreaterThan(wide.size.width, normal.size.width)
+            XCTAssertEqual(wide.itemFrames.count, count)
+            for (index, frame) in wide.itemFrames.enumerated() {
+                XCTAssertEqual(tabBarItemIndex(at: CGPoint(x: frame.midX, y: frame.midY), axis: .horizontal, itemFrames: wide.itemFrames), index)
+            }
+        }
+    }
+
+    func testWideCompactBarOnlyExpandsHorizontally() {
+        let widths: [CGFloat] = [48, 48, 48]
+        let wide = tabBarItemsLayout(axis: .horizontal, isCompact: true, unboundItemWidths: widths, availableLength: 800, fillWidth: true)
+        XCTAssertEqual(wide.size.width, 800)
+        let side = tabBarItemsLayout(axis: .vertical, isCompact: true, unboundItemWidths: widths, availableLength: 800)
+        let wideSide = tabBarItemsLayout(axis: .vertical, isCompact: true, unboundItemWidths: widths, availableLength: 800, fillWidth: true)
+        XCTAssertEqual(side.itemFrames, wideSide.itemFrames)
+        XCTAssertEqual(side.size, wideSide.size)
+    }
+
     // Horizontal regular: today's algorithm, pinned before TabBarComponent switches to it.
 
     func test_horizontalRegular_equalLengthsWhenEveryItemFits() {

@@ -80,9 +80,10 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         }
         
         self.containerNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: 44.0, height: 44.0))
+        self.avatarNode.fitsCircularContainer = true
         self.avatarNode.frame = self.containerNode.bounds.insetBy(dx: 3.0, dy: 3.0)
     }
-    
+
     deinit {
         self.cachedDataDisposable.dispose()
     }
@@ -259,6 +260,9 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
                         } else {
                             videoNode = AvatarVideoNode(context: context)
                             strongSelf.avatarNode.contentNode.addSubnode(videoNode)
+                            strongSelf.avatarNode.onVideoShapeChanged = { [weak videoNode] size, radius in
+                                videoNode?.updateLayout(size: size, cornerRadius: radius, transition: .immediate)
+                            }
                             strongSelf.avatarVideoNode = videoNode
                         }
                         videoNode.update(peer: peer, photo: photo, size: CGSize(width: 37.0, height: 37.0))
@@ -379,7 +383,7 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         self.statusView.view?.layer.animateScale(from: 0.1, to: 1.0, duration: 0.4, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: true)
 
         if let snapshotView = snapshotState.snapshotView {
-            snapshotView.frame = self.frame
+            snapshotView.center = CGPoint(x: self.containerNode.bounds.midX, y: self.containerNode.bounds.midY)
             self.containerNode.view.insertSubview(snapshotView, at: 0)
 
             snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak snapshotView] _ in
@@ -403,7 +407,7 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {
-            videoNode.updateLayout(size: self.avatarNode.frame.size, cornerRadius: self.avatarNode.frame.size.width / 2.0, transition: .immediate)
+            videoNode.updateLayout(size: self.avatarNode.frame.size, cornerRadius: self.avatarNode.videoCornerRadius, transition: .immediate)
             videoNode.frame = self.avatarNode.bounds
         }
     }

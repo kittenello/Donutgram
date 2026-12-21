@@ -7,6 +7,7 @@ import TelegramPresentationData
 import AccountContext
 import AvatarComponent
 import AvatarNode
+import DGSimpleSettings
 import EmojiStatusComponent
 import ChatTitleView
 import PeerInfoRatingComponent
@@ -71,6 +72,7 @@ final class ProfileHeaderView: UIView {
     private let softCopyRevealView = UIView()
     private var softCopyPeer: EnginePeer?
     private var softCopyIsValid = false
+    private(set) var avatarShape: DGAvatarShape = .circle
     /// The island's black bridge and the photo's darkening (`ProfileSuctionView`), over the avatar.
     let suctionView = ProfileSuctionView()
     var showsIslandBackdrop = false
@@ -456,14 +458,18 @@ final class ProfileHeaderView: UIView {
         self.rest = Rest()
         self.rest.bandMidX = bandMinX + bandWidth / 2.0
 
-        // Avatar. A forum's (or a monoforum's) is a rounded square, by the peer shown, as today's
-        // (`PeerInfoAvatarTransformContainerNode.swift:409`): a forum's Saved sub-chat too, whose page has no group.
-        var isForumShape = false
-        if case let .channel(channel) = peer, channel.isForumOrMonoForum {
-            isForumShape = true
+        let avatarOverride = ProfileHeaderView.avatarOverride(snapshot)
+        let customShape = DGSimpleSettings.shared.avatarShapesEnabled && avatarOverride == nil
+        let avatarShape: DGAvatarShape = customShape ? .selected(for: peer) : .circle
+        let nativeForum: Bool
+        if !customShape, case let .channel(channel) = peer {
+            nativeForum = channel.isForumOrMonoForum
+        } else {
+            nativeForum = false
         }
-        let cornerFraction: CGFloat = isForumShape ? 0.25 : 0.5
-        if cornerFraction != self.avatarCornerFraction {
+        let cornerFraction: CGFloat = nativeForum || avatarShape != .circle ? 0.25 : 0.5
+        if cornerFraction != self.avatarCornerFraction || avatarShape != self.avatarShape {
+            self.avatarShape = avatarShape
             // The soft copy is clipped to the avatar's shape.
             self.softCopyIsValid = false
         }
@@ -471,8 +477,7 @@ final class ProfileHeaderView: UIView {
         let avatarSize = self.avatar.update(
             transition: transition,
             // A deleted account has no letters: today's ghost icon, as `PeerInfoAvatarTransformContainerNode`.
-            // A forum's avatar is a rounded rect, as today's (`PeerInfoHeaderNode.swift:735-738`).
-            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: isForumShape ? .roundedRect : .round, overrideImage: ProfileHeaderView.avatarOverride(snapshot), size: layout.avatarFrame.size)),
+            component: AnyComponent(AvatarComponent(context: context, theme: theme, peer: peer, clipStyle: nativeForum ? .roundedRect : .round, avatarShape: avatarShape, overrideImage: avatarOverride, size: layout.avatarFrame.size)),
             environment: {},
             containerSize: layout.avatarFrame.size
         )
@@ -962,7 +967,7 @@ final class ProfileHeaderView: UIView {
             }
             self.avatarUploadView = view
         }
-        view.update(image: image, overlay: overlay, size: self.rest.avatarFrame.size, cornerFraction: self.avatarCornerFraction)
+        view.update(image: image, overlay: overlay, size: self.rest.avatarFrame.size, cornerFraction: self.avatarCornerFraction, shape: self.avatarShape)
     }
 
     /// The name block at rest, in the header's coordinates (edit mode's fields take its top, slice 3a).
@@ -1171,7 +1176,7 @@ final class ProfileHeaderView: UIView {
             return
         }
         let side = ProfileStoryRingMetrics.indicatorSide(avatarSide: avatarSide)
-        self.storyRingScale = ProfileStoryRingMetrics.avatarScale(avatarSide: avatarSide)
+        self.storyRingScale = ProfileStoryRingMetrics.avatarScale(avatarSide: avatarSide) * self.avatarShape.inscribedScale
         let ringView: ComponentView<Empty>
         var ringTransition = transition
         if let current = self.storyRingView {
@@ -1193,7 +1198,7 @@ final class ProfileHeaderView: UIView {
                 counters: AvatarStoryIndicatorComponent.Counters(totalCount: ring.totalCount, unseenCount: ring.unseenCount),
                 progress: isLoading ? .indefinite : nil,
                 // A forum's ring is its avatar's rounded square (today's `forceRoundedRect`).
-                isRoundedRect: self.avatarCornerFraction < 0.5
+                isRoundedRect: self.avatarShape == .circle && self.avatarCornerFraction < 0.5
             )),
             environment: {},
             containerSize: CGSize(width: side, height: side)
@@ -1292,7 +1297,9 @@ final class ProfileHeaderView: UIView {
         }
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let bounds = CGRect(origin: CGPoint(), size: size)
-            if self.avatarCornerFraction >= 0.5 {
+            if self.avatarShape != .circle {
+                context.cgContext.addPath(self.avatarShape.path(in: bounds))
+            } else if self.avatarCornerFraction >= 0.5 {
                 context.cgContext.addEllipse(in: bounds)
             } else {
                 context.cgContext.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: floor(size.width * self.avatarCornerFraction)).cgPath)

@@ -21,18 +21,10 @@ extension ChatControllerImpl {
         return channel.participationStatus != .member
     }
 
-    func donutgramPresentReactionConfirmation(confirmsUnjoinedChat: Bool, apply: @escaping () -> Void) {
-        guard confirmsUnjoinedChat else {
-            self.donutgramConfirmOnlineAction(apply)
-            return
-        }
+    func donutgramPresentReactionConfirmation(apply: @escaping () -> Void) {
         let presentationData = self.presentationData
         let languageCode = presentationData.strings.primaryComponent.languageCode
-        var text = dgLocalized("Вы точно хотите поставить реакцию в чате, в который еще не вступили?", languageCode: languageCode)
-        if let disclosure = donutgramGhostOnlineDisclosure(languageCode: languageCode) {
-            text += "\n\n" + disclosure
-        }
-        self.present(textAlertController(context: self.context, title: nil, text: text, actions: [
+        self.present(textAlertController(context: self.context, title: nil, text: dgLocalized("Вы точно хотите поставить реакцию в чате, в который еще не вступили?", languageCode: languageCode), actions: [
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_No, action: {}),
             TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Yes, action: apply)
         ]), in: .window(.root))

@@ -1187,9 +1187,12 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
         // The ring around the dot is a hole in the avatar rather than a painted border,
         // so it shows the wallpaper under any theme.
         let avatarBounds = CGRect(origin: CGPoint(), size: CGSize(width: avatarHeaderSize(), height: avatarHeaderSize()))
-        let presenceCutoutPath = UIBezierPath(rect: avatarBounds)
+        let maskBounds = avatarBounds.insetBy(dx: -avatarBounds.width, dy: -avatarBounds.height)
+        let presenceCutoutPath = UIBezierPath(rect: maskBounds)
         presenceCutoutPath.append(UIBezierPath(ovalIn: presenceCutoutFrame()))
-        self.presenceCutoutLayer.frame = avatarBounds
+        presenceCutoutPath.append(UIBezierPath(ovalIn: presenceCutoutFrame().insetBy(dx: 2.0, dy: 2.0)))
+        self.presenceCutoutLayer.bounds = maskBounds
+        self.presenceCutoutLayer.position = avatarBounds.center
         self.presenceCutoutLayer.fillColor = UIColor.white.cgColor
         self.presenceCutoutLayer.fillRule = .evenOdd
         self.presenceCutoutLayer.path = presenceCutoutPath.cgPath
@@ -1303,7 +1306,7 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
         if self.isPresenceIndicatorVisible != isVisible {
             self.isPresenceIndicatorVisible = isVisible
             self.presenceIndicatorNode.isHidden = !isVisible
-            self.avatarNode.contentNode.layer.mask = isVisible ? self.presenceCutoutLayer : nil
+            self.avatarNode.layer.mask = isVisible ? self.presenceCutoutLayer : nil
         }
     }
 
@@ -1379,6 +1382,9 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
                         } else {
                             videoNode = AvatarVideoNode(context: context)
                             strongSelf.avatarNode.contentNode.addSubnode(videoNode)
+                            strongSelf.avatarNode.onVideoShapeChanged = { [weak videoNode] size, radius in
+                                videoNode?.updateLayout(size: size, cornerRadius: radius, transition: .immediate)
+                            }
                             strongSelf.avatarVideoNode = videoNode
                         }
                         videoNode.update(peer: enginePeer, photo: photo, size: CGSize(width: avatarHeaderSize(), height: avatarHeaderSize()))
@@ -1584,7 +1590,7 @@ public final class ChatMessageAvatarHeaderNodeImpl: ListViewItemHeaderNode, Chat
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {
-            videoNode.updateLayout(size: self.avatarNode.bounds.size, cornerRadius: self.avatarNode.bounds.size.width / 2.0, transition: .immediate)
+            videoNode.updateLayout(size: self.avatarNode.bounds.size, cornerRadius: self.avatarNode.videoCornerRadius, transition: .immediate)
             videoNode.frame = self.avatarNode.bounds
         }
     }

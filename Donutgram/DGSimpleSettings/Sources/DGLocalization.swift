@@ -27,6 +27,8 @@ public func dgLocalized(_ text: String, languageCode: String) -> String {
 }
 
 private let dgEnglishStrings: [String: String] = [
+    "Форма фото профиля": "Profile Photo Shape",
+    "Фигура": "Shape",
     "Блюр сообщений": "Message Bubble Blur",
     "Блюр сообщений, работает только с кастомными обоями": "Message bubble blur, works only with custom wallpapers",
     "Фон сообщений": "Message Backgrounds",
@@ -144,8 +146,6 @@ private let dgEnglishStrings: [String: String] = [
     "Отключить кастомные фоны": "Disable Custom Backgrounds",
     "Отключить камеру по свайпу": "Disable Swipe to Story Camera",
     "Вкладки": "Tabs",
-    "Скрыть панель вкладок": "Hide Tab Bar",
-    "Панель вкладок скрыта в чатах": "Tab Bar Is Hidden in Chats",
     "Звонки": "Calls",
     "Показывать дата-центр (DC)": "Show Data Center (DC)",
     "Показывать дату регистрации": "Show Registration Date",
@@ -382,7 +382,9 @@ private let dgEnglishStrings: [String: String] = [
     "Скрыть архив из списка чатов": "Hide Archive from Chat List",
     "Скрыть истории": "Hide Stories",
     "Индикатор онлайна — точка «в сети» у аватарок в списке чатов и в группах.": "The online indicator is the dot on avatars in the chat list and in groups.",
-    "Скрыть ленту новостей": "Hide News Feed Tab",
+    "Вкладка «Лента»": "Feed Tab",
+    "Вкладка «Профиль»": "Profile Tab",
+    "Профиль": "Profile",
     "Вкладка «Контакты»": "Contacts Tab",
     "Вкладка «Звонки»": "Calls Tab",
     "Широкая панель вкладок": "Wide Tab Bar",

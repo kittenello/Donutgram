@@ -1,5 +1,10 @@
 import CoreGraphics
 
+func profilePhotoShapeReveal(expand: CGFloat) -> CGFloat {
+    let fraction = min(1.0, max(0.0, expand / 0.55))
+    return fraction * fraction * (3.0 - 2.0 * fraction)
+}
+
 /// A rectangle with its own top and bottom corner radii (the photo's: it meets the screen's corners at the top while its
 /// bottom squares off).
 func profilePhotoMaskPath(size: CGSize, topRadius: CGFloat, bottomRadius: CGFloat) -> CGPath {

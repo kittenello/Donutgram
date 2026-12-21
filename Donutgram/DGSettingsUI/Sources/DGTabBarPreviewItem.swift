@@ -11,6 +11,27 @@ import TabBarComponent
 import UIKitRuntimeUtils
 import NewsFeedSupport
 import DGSimpleSettings
+import AvatarNode
+import TelegramCore
+
+public func dgBindProfileTab(_ item: UITabBarItem, context: AccountContext) -> Disposable {
+    let fallback = UIImage(systemName: "person.crop.circle.fill")
+    item.image = fallback
+    item.selectedImage = fallback
+    item.ringSelection = true
+    let account = context.account
+    return (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
+    |> distinctUntilChanged
+    |> mapToSignal { peer -> Signal<UIImage?, NoError> in
+        guard let peer else { return .single(nil) }
+        return peerAvatarCompleteImage(account: account, peer: peer, size: CGSize(width: 25.0, height: 25.0))
+    }
+    |> deliverOnMainQueue).start(next: { [weak item] image in
+        let icon = image?.withRenderingMode(.alwaysOriginal) ?? fallback
+        item?.image = icon
+        item?.selectedImage = icon
+    })
+}
 
 final class DGTabBarPreviewItem: ListViewItem, ItemListItem {
     let context: AccountContext
@@ -53,8 +74,14 @@ final class DGTabBarPreviewItem: ListViewItem, ItemListItem {
 private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode {
     var tag: ItemListItemTag? { DGSettingItemTag(key: "tabBarPreview") }
     private let block = UIView()
-    private let hiddenLabel = UILabel()
     private let tabBar = ComponentView<Empty>()
+    private let profileItem = UITabBarItem(title: nil, image: nil, selectedImage: nil)
+    private var avatarDisposable: Disposable?
+
+    deinit {
+        self.avatarDisposable?.dispose()
+    }
+
     private var tabs: [UITabBarItem] = []
 
     init() {
@@ -64,15 +91,10 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
     override func didLoad() {
         super.didLoad()
         self.view.addSubview(self.block)
-        self.block.addSubview(self.hiddenLabel)
         self.block.isUserInteractionEnabled = false
         self.block.layer.cornerRadius = 22.0
         self.block.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         self.block.clipsToBounds = true
-        self.hiddenLabel.font = .systemFont(ofSize: 14.0)
-        self.hiddenLabel.textAlignment = .center
-        self.hiddenLabel.numberOfLines = 0
-        self.hiddenLabel.isAccessibilityElement = true
     }
 
     func displayHighlight() {
@@ -120,7 +142,18 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
         if item.layout.news && isNewsFeedEnabled(appConfiguration: item.context.currentAppConfiguration.with { $0 }, isPremium: item.context.isServerPremium) {
             visibleTabs.append(self.tabs[2])
         }
-        visibleTabs.append(contentsOf: [self.tabs[3], self.tabs[4]])
+        visibleTabs.append(self.tabs[3])
+        if item.layout.profile {
+            self.profileItem.title = dgLocalized("Профиль", languageCode: languageCode)
+            if self.avatarDisposable == nil {
+                self.avatarDisposable = dgBindProfileTab(self.profileItem, context: item.context)
+            }
+            visibleTabs.append(self.profileItem)
+        } else {
+            self.avatarDisposable?.dispose()
+            self.avatarDisposable = nil
+        }
+        visibleTabs.append(self.tabs[4])
         let size = self.tabBar.update(
             transition: ComponentTransition(transition),
             component: AnyComponent(TabBarComponent(
@@ -136,18 +169,12 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
                 layout: item.layout
             )),
             environment: {},
-            containerSize: CGSize(width: max(1.0, width - 24.0), height: 64.0)
+            containerSize: CGSize(width: max(1.0, width - (item.layout.wide ? 8.0 : 24.0)), height: 64.0)
         )
         if let tabBarView = self.tabBar.view {
             if tabBarView.superview == nil { self.block.addSubview(tabBarView) }
             transition.updateFrame(view: tabBarView, frame: CGRect(x: (width - size.width) * 0.5, y: 24.0, width: size.width, height: size.height))
-            ComponentTransition(transition).setAlpha(view: tabBarView, alpha: item.layout.hidden ? 0.0 : 1.0)
             tabBarView.accessibilityElementsHidden = true
         }
-        self.hiddenLabel.text = dgLocalized("Панель вкладок скрыта в чатах", languageCode: languageCode)
-        self.hiddenLabel.textColor = item.theme.list.itemSecondaryTextColor
-        transition.updateFrame(view: self.hiddenLabel, frame: CGRect(x: 20.0, y: 24.0, width: max(1.0, width - 40.0), height: 64.0))
-        ComponentTransition(transition).setAlpha(view: self.hiddenLabel, alpha: item.layout.hidden ? 1.0 : 0.0)
-        self.hiddenLabel.accessibilityElementsHidden = !item.layout.hidden
     }
 }

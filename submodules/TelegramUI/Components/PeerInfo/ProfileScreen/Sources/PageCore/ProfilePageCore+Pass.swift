@@ -224,7 +224,7 @@ extension ProfilePageCore {
             isHidden: self.isEditing || isSearching || self.isSelecting,
             suction: collapse.suction,
             scroll: input.scroll,
-            avatarCircle: expand < 0.02 ? CGRect(x: collapse.avatarCenter.x - collapse.avatarRadius, y: collapse.avatarCenter.y - collapse.avatarRadius, width: collapse.avatarRadius * 2.0, height: collapse.avatarRadius * 2.0) : nil,
+            avatarCircle: self.headerView.avatarCornerFraction == 0.5 && expand < 0.02 ? CGRect(x: collapse.avatarCenter.x - collapse.avatarRadius, y: collapse.avatarCenter.y - collapse.avatarRadius, width: collapse.avatarRadius * 2.0, height: collapse.avatarRadius * 2.0) : nil,
             // The action buttons' glass (the bar's keys are the navigation bar's: no glints there yet).
             // From the layout at the state, not through the content host's model (parked at a baked motion's
             // destination): the page's content at `(origin.x, origin.y + shift − offset)` on screen, where the

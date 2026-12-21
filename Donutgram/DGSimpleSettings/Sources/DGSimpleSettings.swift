@@ -88,14 +88,14 @@ public struct DGVisualUsername: Codable, Equatable {
 
 /// One snapshot shared by the real tab bar and its settings preview.
 public struct DGTabBarLayout: Equatable {
-    public let hidden: Bool
+    public let profile: Bool
     public let contacts: Bool
     public let calls: Bool
     public let news: Bool
     public let wide: Bool
 
-    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
-        self.hidden = hidden
+    public init(profile: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
+        self.profile = profile
         self.contacts = contacts
         self.calls = calls
         self.news = news
@@ -177,6 +177,7 @@ public final class DGSimpleSettings {
     }
 
     private enum Key {
+        static let avatarShapesEnabled = "donutgram.appearance.avatarShapesEnabled"
         static let wideChannelPosts = "donutgram.channels.widePosts"
         static let channelBottomButton = "donutgram.channels.bottomButton"
         static let channelJoinAction = "donutgram.channels.joinAction"
@@ -217,7 +218,7 @@ public final class DGSimpleSettings {
         static let visualPhoneEnabled = "donutgram.profile.visualPhoneEnabled"
         static let visualPhoneNumber = "donutgram.profile.visualPhoneNumber"
 
-        static let hideTabBar = "donutgram.appearance.hideTabBar"
+        static let showProfileTab = "donutgram.appearance.showProfileTab"
         static let showContactsTab = "donutgram.appearance.showContactsTab"
         static let hideNewsTab = "donutgram.appearance.hideNewsTab"
         static let showCallsTab = "donutgram.appearance.showCallsTab"
@@ -332,6 +333,13 @@ public final class DGSimpleSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
+        if defaults.object(forKey: Key.avatarShapesEnabled) == nil {
+            let configured = defaults.object(forKey: "donutgram.appearance.avatarShape") != nil
+                || AvatarCategory.allCases.contains { defaults.object(forKey: $0.key) != nil }
+                || defaults.bool(forKey: "donutgram.appearance.showAvatarInShapePicker")
+            defaults.set(configured, forKey: Key.avatarShapesEnabled)
+        }
+
         if defaults.bool(forKey: Key.approximateLastSeen) && defaults.object(forKey: Key.approximateLastSeenStartedAt) == nil {
             defaults.set(Int32(Date().timeIntervalSince1970), forKey: Key.approximateLastSeenStartedAt)
         }
@@ -434,6 +442,52 @@ public final class DGSimpleSettings {
         set { setBool(newValue, Key.saveProtectedStories) }
     }
 
+    public enum AvatarCategory: String, CaseIterable {
+        case people, bots, groups, channels, forums
+
+        fileprivate var key: String {
+            "donutgram.appearance.avatarShape." + self.rawValue
+        }
+    }
+
+    public func avatarShape(for category: AvatarCategory) -> Int {
+        if let value = self.defaults.object(forKey: category.key) as? Int {
+            return value
+        }
+        if category == .forums && self.defaults.object(forKey: "donutgram.appearance.avatarShape") == nil {
+            return 2
+        }
+        return self.avatarShape
+    }
+
+    public func setAvatarShape(_ value: Int, for category: AvatarCategory) {
+        self.setInteger(value, category.key)
+    }
+
+    public var avatarShapesEnabled: Bool {
+        get { bool(Key.avatarShapesEnabled) }
+        set { setBool(newValue, Key.avatarShapesEnabled) }
+    }
+
+    public var showAvatarInShapePicker: Bool {
+        get { bool("donutgram.appearance.showAvatarInShapePicker") }
+        set { setBool(newValue, "donutgram.appearance.showAvatarInShapePicker") }
+    }
+
+    public func resetAvatarShapes() {
+        self.defaults.set(false, forKey: Key.avatarShapesEnabled)
+        for category in AvatarCategory.allCases {
+            self.defaults.removeObject(forKey: category.key)
+        }
+        self.defaults.removeObject(forKey: "donutgram.appearance.avatarShape")
+        self.defaults.removeObject(forKey: "donutgram.appearance.showAvatarInShapePicker")
+        NotificationCenter.default.post(name: DGSimpleSettings.didChangeNotification, object: self)
+    }
+
+    public var avatarShape: Int {
+        get { integer("donutgram.appearance.avatarShape") }
+        set { setInteger(newValue, "donutgram.appearance.avatarShape") }
+    }
     public var avatarGlow: Bool {
         get { bool("donutgram.appearance.avatarGlow") }
         set { setBool(newValue, "donutgram.appearance.avatarGlow") }
@@ -770,9 +824,9 @@ public final class DGSimpleSettings {
         NotificationCenter.default.post(name: DGSimpleSettings.didChangeNotification, object: self)
     }
 
-    public var hideTabBar: Bool { get { bool(Key.hideTabBar) } set { setBool(newValue, Key.hideTabBar) } }
+    public var showProfileTab: Bool { get { bool(Key.showProfileTab) } set { setBool(newValue, Key.showProfileTab) } }
     public var showContactsTab: Bool { get { bool(Key.showContactsTab) } set { setBool(newValue, Key.showContactsTab) } }
-    public var hideNewsTab: Bool { get { bool(Key.hideNewsTab) } set { setBool(newValue, Key.hideNewsTab) } }
+    public var showNewsTab: Bool { get { !bool(Key.hideNewsTab) } set { setBool(!newValue, Key.hideNewsTab) } }
     public var showCallsTab: Bool { get { bool(Key.showCallsTab) } set { setBool(newValue, Key.showCallsTab) } }
     public var wideChannelPosts: Bool { get { bool(Key.wideChannelPosts) } set { setBool(newValue, Key.wideChannelPosts) } }
     public var channelJoinAction: ChannelJoinAction {
@@ -784,7 +838,7 @@ public final class DGSimpleSettings {
         set { setInteger(newValue.rawValue, Key.channelBottomButton) }
     }
     public var tabBarLayout: DGTabBarLayout {
-        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: !hideNewsTab)
+        return DGTabBarLayout(profile: showProfileTab, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: showNewsTab)
     }
     public var wideTabBar: Bool { get { bool(Key.wideTabBar) } set { setBool(newValue, Key.wideTabBar) } }
     public var showProfileId: Bool { get { bool(Key.showProfileId) } set { setBool(newValue, Key.showProfileId) } }

@@ -34,6 +34,22 @@ if mode == "write" {
     settings.setVisualWalletBalanceText("0", accountId: 1002)
     check(settings.visualWalletBalance(accountId: 1001) == 123_456_789_012, "visual wallet balance preserves exact nanograms")
     check(settings.visualWalletBalance(accountId: 1002) == 0, "another account can have its own zero balance")
+    check(settings.avatarShape == 0, "avatars must start with the original shape")
+    check(settings.avatarShape(for: .forums) == 2, "forums start with a rounded square")
+    check(!settings.showAvatarInShapePicker, "photo previews are opt-in")
+    check(!settings.avatarShapesEnabled, "new installs use native avatars")
+    settings.avatarShape = 13
+    let migrated = DGSimpleSettings(defaults: defaults)
+    check(migrated.avatarShapesEnabled, "existing custom shapes stay enabled on upgrade")
+    settings.showAvatarInShapePicker = true
+    for category in DGSimpleSettings.AvatarCategory.allCases {
+        check(settings.avatarShape(for: category) == 13, "existing shape carries over to every category")
+    }
+    settings.setAvatarShape(0, for: .forums)
+    settings.setAvatarShape(23, for: .bots)
+    settings.setAvatarShape(15, for: .channels)
+    settings.setAvatarShape(4, for: .groups)
+    check(settings.avatarShape(for: .people) == 13, "other choices leave people untouched")
     check(!settings.disableMediaAutoplay && settings.disabledAutoplayMediaTypes == 3, "existing sequential playback must remain enabled by default")
     check(!settings.hidePaidReactions && !settings.hideViaBot && !settings.hideBirthdayNotifications, "hiding must be opt-in")
     check(!settings.hideServiceMessages && !settings.confirmReactionsInUnjoinedChats && !settings.confirmTelegramLinks && !settings.confirmChatPreviewEntry, "safety switches must be opt-in")
@@ -139,6 +155,10 @@ if mode == "write" {
     defaults.synchronize()
     print("settings behavior checks passed")
 } else if mode == "read" {
+    check(settings.avatarShape == 13, "the avatar shape must persist across launches")
+    check(settings.avatarShape(for: .people) == 13 && settings.avatarShape(for: .bots) == 23, "people and bots have separate shapes")
+    check(settings.avatarShape(for: .groups) == 4 && settings.avatarShape(for: .channels) == 15, "groups and channels have separate shapes")
+    check(settings.avatarShape(for: .forums) == 0, "an explicit circle survives relaunch")
     check(settings.channelJoinAction == .subscribe, "the channel join action survives process restart")
     check(settings.channelBottomButton == .discuss, "the joined-channel action survives changing the join action and restarting")
     check(!settings.showMediaTransferSpeed && !settings.showVideoProcessingProgress, "disabled transfer indicators survive process restart")
@@ -183,6 +203,22 @@ if mode == "write" {
     check(!settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "switch off restores normal autoplay after a restart")
     settings.disableMediaAutoplay = true
     check(settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "re-enabling the stop switch restores its selection")
+    check(settings.showAvatarInShapePicker, "preview choice survives restart")
+    check(settings.avatarShapesEnabled, "master switch persists")
+    settings.avatarShapesEnabled = false
+    let disabled = DGSimpleSettings(defaults: defaults)
+    check(!disabled.avatarShapesEnabled && disabled.avatarShape(for: .bots) == 23 && disabled.showAvatarInShapePicker, "switching off preserves choices across launches")
+    disabled.avatarShapesEnabled = true
+    check(settings.avatarShapesEnabled && settings.avatarShape(for: .groups) == 4, "switching on restores category choices")
+    settings.avatarGlow = true
+    settings.setAvatarShape(9, for: .people)
+    settings.resetAvatarShapes()
+    check(!settings.avatarShapesEnabled, "reset turns off custom shapes")
+    check(!settings.showAvatarInShapePicker && settings.avatarShape == 0, "reset clears preview and legacy shape")
+    for category in DGSimpleSettings.AvatarCategory.allCases {
+        check(settings.avatarShape(for: category) == (category == .forums ? 2 : 0), "reset restores each default")
+    }
+    check(settings.avatarGlow, "shape reset leaves unrelated preferences alone")
     defaults.removePersistentDomain(forName: suiteName)
     print("settings process-restart checks passed")
 } else {

@@ -74,6 +74,7 @@ public final class AvatarComponent: Component {
     let theme: PresentationTheme
     let peer: EnginePeer?
     let clipStyle: ClipStyle
+    let avatarShape: DGAvatarShape
     let overrideImage: AvatarNodeImageOverride?
     let icon: AnyComponent<Empty>?
     let size: CGSize?
@@ -86,6 +87,7 @@ public final class AvatarComponent: Component {
         theme: PresentationTheme,
         peer: EnginePeer?,
         clipStyle: ClipStyle = .round,
+        avatarShape: DGAvatarShape = .circle,
         overrideImage: AvatarNodeImageOverride? = nil,
         icon: AnyComponent<Empty>? = nil,
         size: CGSize? = nil,
@@ -95,6 +97,7 @@ public final class AvatarComponent: Component {
         self.theme = theme
         self.peer = peer
         self.clipStyle = clipStyle
+        self.avatarShape = avatarShape
         self.overrideImage = overrideImage
         self.icon = icon
         self.size = size
@@ -111,7 +114,7 @@ public final class AvatarComponent: Component {
         if lhs.peer != rhs.peer {
             return false
         }
-        if lhs.clipStyle != rhs.clipStyle {
+        if lhs.clipStyle != rhs.clipStyle || lhs.avatarShape != rhs.avatarShape {
             return false
         }
         if lhs.overrideImage != rhs.overrideImage {
@@ -180,6 +183,7 @@ public final class AvatarComponent: Component {
                 self.font = font
             }
 
+            let shapeChanged = self.component?.avatarShape != component.avatarShape
             self.component = component
             self.state = state
 
@@ -209,7 +213,18 @@ public final class AvatarComponent: Component {
             }
 
             var clipStyle: AvatarNodeClipStyle = .round
-            if case .roundedRect = component.clipStyle {
+            if component.avatarShape != .circle {
+                clipStyle = .none
+                if shapeChanged || self.contentView.layer.mask?.bounds.size != size {
+                    let mask = CAShapeLayer()
+                    mask.frame = CGRect(origin: .zero, size: size)
+                    mask.path = component.avatarShape.path(in: mask.bounds)
+                    self.contentView.layer.mask = mask
+                }
+            } else if shapeChanged {
+                self.contentView.layer.mask = nil
+            }
+            if component.avatarShape == .circle, case .roundedRect = component.clipStyle {
                 clipStyle = .roundedRect
             }
 
