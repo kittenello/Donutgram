@@ -2855,6 +2855,7 @@ public final class ChatListNode: ListViewImpl {
             if isEmpty {
                 entries = [.HeaderEntry]
             }
+            let unfilteredCount = entries.count
             var resumePluginTransform = false
             if innerIsMainTab, filter == nil, !isSideList, !state.editing, !isLoading, case .chatList = mode {
                 resumePluginTransform = DGPluginLocalChatProjection.deferTransform(scrollRequested: update.scrollPosition != nil, previousList: previousView.with { $0?.originalList }, currentList: update.list)
@@ -2863,7 +2864,7 @@ public final class ChatListNode: ListViewImpl {
                 }
             }
             
-            let processedView = ChatListNodeView(originalList: update.list, resumePluginTransform: resumePluginTransform, filteredEntries: entries, isLoading: isLoading, filter: filter)
+            let processedView = ChatListNodeView(originalList: update.list, pluginRowsHidden: entries.count < unfilteredCount, resumePluginTransform: resumePluginTransform, filteredEntries: entries, isLoading: isLoading, filter: filter)
             let previousView = previousView.swap(processedView)
             let previousState = previousState.swap(state)
             
@@ -3064,20 +3065,28 @@ public final class ChatListNode: ListViewImpl {
                 if let range = range.loadedRange {
                     var nativeFirstIndex = range.firstIndex
                     var nativeLastIndex = range.lastIndex
-                    if chatListView.filteredEntries.contains(where: { if case let .PeerEntry(row) = $0 { return row.pluginLocalRank != nil }; return false }) {
+                    if chatListView.pluginRowsHidden || chatListView.filteredEntries.contains(where: { if case let .PeerEntry(row) = $0 { return row.pluginLocalRank != nil }; return false }) {
                         var nativeIndices: [Int] = []
                         let filteredCount = chatListView.filteredEntries.count
-                        for displayIndex in DGPluginLocalChatProjection.displayIndices(first: range.firstIndex, last: range.lastIndex, count: filteredCount) {
+                        let loaded = DGPluginLocalChatProjection.displayIndices(first: range.firstIndex, last: range.lastIndex, count: filteredCount)
+                        for displayIndex in loaded {
                             guard case let .PeerEntry(row) = chatListView.filteredEntries[filteredCount - displayIndex - 1], let sourceIndex = originalList.items.firstIndex(where: { $0.index == row.index }) else { continue }
                             nativeIndices.append(originalList.items.count - sourceIndex - 1)
                         }
-                        nativeFirstIndex = nativeIndices.min() ?? nativeFirstIndex
-                        nativeLastIndex = nativeIndices.max() ?? nativeLastIndex
+                        let isPeer: (ChatListNodeEntry) -> Bool = { if case .PeerEntry = $0 { return true }; return false }
+                        if let first = nativeIndices.min(), let last = nativeIndices.max(),
+                           let lower = chatListView.filteredEntries.firstIndex(where: isPeer),
+                           let upper = chatListView.filteredEntries.lastIndex(where: isPeer) {
+                            let peers = (filteredCount - upper - 1)...(filteredCount - lower - 1)
+                            let bounds = DGPluginLocalChatProjection.paginationRange(loaded: loaded, peers: peers, native: first...last, count: originalList.items.count)
+                            nativeFirstIndex = bounds.lowerBound
+                            nativeLastIndex = bounds.upperBound
+                        }
                     }
                     var location: ChatListNodeLocation?
                     if nativeFirstIndex < 5, let lastItem = originalList.items.last, originalList.hasLater {
                         location = .navigation(index: lastItem.index, filter: strongSelf.chatListFilter)
-                    } else if nativeFirstIndex >= 5, nativeLastIndex >= originalList.items.count - 5, originalList.hasEarlier, let firstItem = originalList.items.first {
+                    } else if nativeFirstIndex >= 5 || (chatListView.pluginRowsHidden && !originalList.hasLater), nativeLastIndex >= originalList.items.count - 5, originalList.hasEarlier, let firstItem = originalList.items.first {
                         location = .navigation(index: firstItem.index, filter: strongSelf.chatListFilter)
                     }
                     

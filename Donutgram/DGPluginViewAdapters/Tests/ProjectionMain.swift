@@ -85,6 +85,10 @@ struct DGPluginViewAdapterChecks {
         try require(ids(rows, -1, 8) == Set(rows), "range was not clipped")
         try require(ids(rows, 2, 1).isEmpty && ids([], 0, 0).isEmpty, "empty range produced peers")
         try require(ids(Array(0..<50), 0, 49) == Set(10..<50), "visible window exceeded its limit")
+        let peers = 2...41
+        try require(DGPluginLocalChatProjection.paginationRange(loaded: 32..<42, peers: peers, native: 30...39, count: 50) == 30...49, "hidden tail blocked earlier chats")
+        try require(DGPluginLocalChatProjection.paginationRange(loaded: 2..<12, peers: peers, native: 10...19, count: 50) == 0...19, "hidden head blocked later chats")
+        try require(DGPluginLocalChatProjection.paginationRange(loaded: 3..<41, peers: peers, native: 6...44, count: 50) == 6...44, "interior rows triggered pagination")
         let oldList = NSObject()
         let newList = NSObject()
         try require(DGPluginLocalChatProjection.deferTransform(scrollRequested: true, previousList: oldList, currentList: newList), "scroll target was transformed before navigation")

@@ -30,6 +30,13 @@ public enum DGPluginLocalChatProjection {
         return start..<(min(count - 1, last) + 1)
     }
 
+    public static func paginationRange(loaded: Range<Int>, peers: ClosedRange<Int>, native: ClosedRange<Int>, count: Int) -> ClosedRange<Int> {
+        guard count > 0, !loaded.isEmpty, loaded.overlaps(peers) else { return native }
+        let first = loaded.lowerBound <= peers.lowerBound ? 0 : native.lowerBound
+        let last = loaded.upperBound > peers.upperBound ? count - 1 : native.upperBound
+        return first...last
+    }
+
     public static func visibleIds<ID: Hashable>(first: Int, last: Int, count: Int, idAt: (Int) -> ID?) -> Set<ID> {
         let indices = displayIndices(first: first, last: last, count: count)
         return Set(indices.prefix(40).compactMap { idAt(count - 1 - $0) })
