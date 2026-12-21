@@ -2300,18 +2300,11 @@ extension ChatControllerImpl {
                         finishEditing()
                         return
                     }
-                    let applyEdit: () -> Void = { [weak strongSelf] in
-                        guard let strongSelf, strongSelf.presentationInterfaceState.interfaceState.editMessage?.messageId == editMessage.messageId else {
-                            return
-                        }
-                        strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
-                        finishEditing()
+                    guard strongSelf.presentationInterfaceState.interfaceState.editMessage?.messageId == editMessage.messageId else {
+                        return
                     }
-                    if Namespaces.Message.allScheduled.contains(currentMessage.id.namespace) {
-                        applyEdit()
-                    } else {
-                        strongSelf.donutgramConfirmOnlineAction(applyEdit)
-                    }
+                    strongSelf.context.account.pendingUpdateMessageManager.add(messageId: editMessage.messageId, text: richText != nil ? "" : text.string, media: media, entities: richText != nil ? nil : entitiesAttribute, richText: richText, inlineStickers: inlineStickers, webpagePreviewAttribute: webpagePreviewAttribute, invertMediaAttribute: invertedMediaAttribute, disableUrlPreview: disableUrlPreview)
+                    finishEditing()
                 })
             })
         }, beginMessageSearch: { [weak self] domain, query in
@@ -3732,57 +3725,52 @@ extension ChatControllerImpl {
                 return
             }
             
-            strongSelf.donutgramConfirmOnlineAction { [weak self] in
-                guard let strongSelf = self else {
+            var signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: [])
+            let disposables: DisposableDict<EngineMessage.Id>
+            if let current = strongSelf.selectMessagePollOptionDisposables {
+                disposables = current
+            } else {
+                disposables = DisposableDict()
+                strongSelf.selectMessagePollOptionDisposables = disposables
+            }
+
+            var cancelImpl: (() -> Void)?
+            let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+            let progressSignal = Signal<Never, NoError> { subscriber in
+                let controller = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: {
+                    cancelImpl?()
+                }))
+                //strongSelf.present(controller, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+                return ActionDisposable { [weak controller] in
+                    Queue.mainQueue().async() {
+                        controller?.dismiss()
+                    }
+                }
+            }
+            |> runOn(Queue.mainQueue())
+            |> delay(0.3, queue: Queue.mainQueue())
+            let progressDisposable = progressSignal.startStrict()
+
+            signal = signal
+            |> afterDisposed {
+                Queue.mainQueue().async {
+                    progressDisposable.dispose()
+                }
+            }
+            cancelImpl = {
+                disposables.set(nil, forKey: id)
+            }
+
+            disposables.set((signal
+            |> deliverOnMainQueue).startStrict(completed: { [weak self] in
+                guard let self else {
                     return
                 }
-                var signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: [])
-                let disposables: DisposableDict<EngineMessage.Id>
-                if let current = strongSelf.selectMessagePollOptionDisposables {
-                    disposables = current
-                } else {
-                    disposables = DisposableDict()
-                    strongSelf.selectMessagePollOptionDisposables = disposables
+                if self.selectPollOptionFeedback == nil {
+                    self.selectPollOptionFeedback = HapticFeedback()
                 }
-            
-                var cancelImpl: (() -> Void)?
-                let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
-                let progressSignal = Signal<Never, NoError> { subscriber in
-                    let controller = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: {
-                        cancelImpl?()
-                    }))
-                    //strongSelf.present(controller, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-                    return ActionDisposable { [weak controller] in
-                        Queue.mainQueue().async() {
-                            controller?.dismiss()
-                        }
-                    }
-                }
-                |> runOn(Queue.mainQueue())
-                |> delay(0.3, queue: Queue.mainQueue())
-                let progressDisposable = progressSignal.startStrict()
-            
-                signal = signal
-                |> afterDisposed {
-                    Queue.mainQueue().async {
-                        progressDisposable.dispose()
-                    }
-                }
-                cancelImpl = {
-                    disposables.set(nil, forKey: id)
-                }
-
-                disposables.set((signal
-                |> deliverOnMainQueue).startStrict(completed: { [weak self] in
-                    guard let self else {
-                        return
-                    }
-                    if self.selectPollOptionFeedback == nil {
-                        self.selectPollOptionFeedback = HapticFeedback()
-                    }
-                    self.selectPollOptionFeedback?.success()
-                }), forKey: id)
-            }
+                self.selectPollOptionFeedback?.success()
+            }), forKey: id)
         }, requestStopPollInMessage: { [weak self] id in
             guard let strongSelf = self, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage() else {
                 return
