@@ -169,7 +169,7 @@ private final class DGTabBarPreviewItemNode: ListViewItemNode, ItemListItemNode 
                 layout: item.layout
             )),
             environment: {},
-            containerSize: CGSize(width: max(1.0, width - 24.0), height: 64.0)
+            containerSize: CGSize(width: max(1.0, width - (item.layout.wide ? 8.0 : 24.0)), height: 64.0)
         )
         if let tabBarView = self.tabBar.view {
             if tabBarView.superview == nil { self.block.addSubview(tabBarView) }
