@@ -42,11 +42,10 @@ public enum DGPluginLocalChatProjection {
         return Set(indices.prefix(40).compactMap { idAt(count - 1 - $0) })
     }
 
-    public static func window<ID: Hashable>(visible: Set<ID>, retained: Set<ID>, hasHiddenRows: Bool) -> Set<ID> {
+    public static func window<ID: Hashable>(visible: Set<ID>, retained: Set<ID>) -> Set<ID> {
         guard !retained.isDisjoint(with: visible) else { return visible }
         let expanded = retained.union(visible)
-        if expanded.count <= 40 { return expanded }
-        return hasHiddenRows ? retained : visible
+        return expanded.count <= 40 ? expanded : visible
     }
 
     public static func input(_ rows: [DGPluginLocalChatRow]) -> DGPluginJSON { return .object(["items": .array(rows.map { $0.json })]) }

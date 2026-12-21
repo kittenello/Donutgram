@@ -10,7 +10,7 @@ final class DGPluginChatListViewAdapter {
     private let lock = NSLock()
     private var visible = Set<EnginePeer.Id>()
     private var window = Set<EnginePeer.Id>()
-    private var hasHiddenRows = false
+    private var hidden: [EnginePeer.Id: DGPluginLocalChatRow] = [:]
     private var handles: [EnginePeer.Id: String] = [:]
     private var observer: UUID?
     private var transformState: DGPluginViewTransformState?
@@ -29,7 +29,7 @@ final class DGPluginChatListViewAdapter {
         let changed = state.requiresUpdate(from: self.transformState)
         if changed {
             self.window.removeAll()
-            self.hasHiddenRows = false
+            self.hidden.removeAll()
         }
         self.transformState = state
         self.lock.unlock()
@@ -61,13 +61,37 @@ final class DGPluginChatListViewAdapter {
         if (changed || resumeAfterScroll) && self.manager.viewTransformState(slot: "chatList").active { self.didChange?() }
     }
 
-    func apply(_ entries: [ChatListNodeEntry]) -> [ChatListNodeEntry] {
-        guard self.manager.viewTransformState(slot: "chatList").active else { return entries }
+    private func snapshot(_ row: ChatListNodeEntry.PeerEntryData, handle: String) -> DGPluginLocalChatRow {
+        let unread = max(Int(row.readState?.count ?? 0), row.readState?.markedUnread == true ? 1 : 0)
+        return DGPluginLocalChatRow(handle: handle, title: row.peer.chatMainPeer?.compactDisplayTitle ?? "", unread: unread, pinned: self.isPinned(row))
+    }
+
+    func apply(_ source: [ChatListNodeEntry]) -> [ChatListNodeEntry] {
+        let state = self.manager.viewTransformState(slot: "chatList")
+        guard state.active else { return source }
         self.lock.lock()
         let visible = self.visible
-        let wanted = DGPluginLocalChatProjection.window(visible: visible, retained: self.window, hasHiddenRows: self.hasHiddenRows)
+        let wanted = DGPluginLocalChatProjection.window(visible: visible, retained: self.window)
+        let previous = self.transformState == state ? self.hidden : [:]
         self.lock.unlock()
-        guard !visible.isEmpty else { return entries }
+        guard !visible.isEmpty else { return source }
+        var hidden: [EnginePeer.Id: DGPluginLocalChatRow] = [:]
+        if !previous.isEmpty {
+            for entry in source {
+                guard let row = self.eligible(entry), let old = previous[row.peer.peerId], self.snapshot(row, handle: old.handle) == old else { continue }
+                hidden[row.peer.peerId] = old
+            }
+        }
+        if !hidden.isEmpty {
+            let peers = source.compactMap { self.eligible($0) }.filter { !self.isPinned($0) }
+            if let anchor = peers.last, peers.allSatisfy({ hidden[$0.peer.peerId] != nil }) {
+                hidden.removeValue(forKey: anchor.peer.peerId)
+            }
+        }
+        let entries = hidden.isEmpty ? source : source.filter { entry in
+            guard let row = self.eligible(entry) else { return true }
+            return wanted.contains(row.peer.peerId) || hidden[row.peer.peerId] == nil
+        }
         var runs: [[Int]] = []
         var run: [Int] = []
         var pinned: [Int] = []
@@ -81,7 +105,21 @@ final class DGPluginChatListViewAdapter {
             } else if !run.isEmpty { runs.append(run); run = [] }
         }
         if !run.isEmpty { runs.append(run) }
-        guard let candidate = runs.max(by: { $0.count < $1.count }) else { return entries }
+        func retainingShown(_ entries: [ChatListNodeEntry]) -> [ChatListNodeEntry] {
+            guard !hidden.isEmpty else { return entries }
+            return entries.filter { entry in
+                guard let row = self.eligible(entry) else { return true }
+                return hidden[row.peer.peerId] == nil
+            }
+        }
+        func priority(_ run: [Int]) -> (Int, Int) {
+            let count = run.reduce(0) { count, index in
+                guard let id = self.eligible(entries[index])?.peer.peerId, visible.contains(id), hidden[id] == nil else { return count }
+                return count + 1
+            }
+            return (count, run.count)
+        }
+        guard let candidate = runs.max(by: { priority($0) < priority($1) }) else { return retainingShown(entries) }
         let pinnedIndices = Array(pinned.reversed().prefix(12))
         let selected = Array(candidate.suffix(40 - pinnedIndices.count))
         guard let first = selected.first, let last = selected.last else { return entries }
@@ -94,27 +132,30 @@ final class DGPluginChatListViewAdapter {
         if self.handles.count > 128 { self.handles = self.handles.filter { wanted.contains($0.key) || visible.contains($0.key) } }
         var retainedIds = Set<EnginePeer.Id>()
         for index in indices {
-            guard let row = self.eligible(entries[index]), let peer = row.peer.chatMainPeer else { continue }
+            guard let row = self.eligible(entries[index]) else { continue }
             let handle = self.handles[row.peer.peerId] ?? UUID().uuidString.lowercased()
             self.handles[row.peer.peerId] = handle
             retainedIds.insert(row.peer.peerId)
-            let pinned = self.isPinned(row)
-            let unread = max(Int(row.readState?.count ?? 0), row.readState?.markedUnread == true ? 1 : 0)
-            rows.append(DGPluginLocalChatRow(handle: handle, title: peer.compactDisplayTitle, unread: unread, pinned: pinned))
-            if !pinned { original[handle] = row }
+            let snapshot = self.snapshot(row, handle: handle)
+            rows.append(snapshot)
+            if !snapshot.pinned { original[handle] = row }
         }
-        if self.window != retainedIds { self.hasHiddenRows = false }
         self.window = retainedIds
         self.lock.unlock()
         let input = DGPluginLocalChatProjection.input(rows)
         guard let output = self.manager.resolvedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.didChange?() }),
-              let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else { return entries }
+              let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else {
+            return retainingShown(entries)
+        }
+        let shown = Set(ordered)
+        for row in rows {
+            guard let id = original[row.handle]?.peer.peerId else { continue }
+            hidden[id] = shown.contains(row.handle) ? nil : row
+        }
         self.lock.lock()
-        let expand = self.hasHiddenRows && ordered.count == rows.count && !self.visible.isSubset(of: retainedIds)
-        self.hasHiddenRows = ordered.count < rows.count
+        if self.transformState == state { self.hidden = hidden }
         self.lock.unlock()
-        if expand { DispatchQueue.main.async { [weak self] in self?.didChange?() } }
-        guard output != input else { return entries }
+        guard output != input else { return retainingShown(entries) }
         let replacements = ordered.compactMap { original[$0] }.reversed()
         var result = entries
         let projected = replacements.map(ChatListNodeEntry.PeerEntry)
@@ -122,6 +163,6 @@ final class DGPluginChatListViewAdapter {
         for index in first..<(first + projected.count) {
             if case var .PeerEntry(row) = result[index] { row.pluginLocalRank = index; result[index] = .PeerEntry(row) }
         }
-        return result
+        return retainingShown(result)
     }
 }
