@@ -81,6 +81,7 @@ private final class DGPluginExecution {
     var transforms: [String: DGPluginRegisteredTransform] = [:]
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
     var transformFailures = 0
+    var refreshAfterQuota = false
     var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, String)] = []
     var uiCallbacks: [DGPluginPendingUICallback] = []
@@ -133,6 +134,7 @@ private final class DGPluginPendingTransform {
     let slot: String
     let input: DGPluginJSON
     var result: DGPluginJSON?
+    var requestLimitReached = false
     init(registrationId: String, slot: String, input: DGPluginJSON) { self.registrationId = registrationId; self.slot = slot; self.input = input }
 }
 
@@ -915,7 +917,7 @@ public final class DGPluginManager {
                         runtimeBusy = error.code == "runtime_busy"
                         code = runtimeBusy ? "busy" : (error.detail ?? "plugin_error")
                     }
-                    if !runtimeBusy {
+                    if !runtimeBusy && !pending.requestLimitReached {
                         execution.outgoingFailures += 1
                         if execution.outgoingFailures >= 3 {
                             self.fail(id: id, message: "outgoing message handlers failed three times in a row")
@@ -1009,6 +1011,18 @@ public final class DGPluginManager {
                 let output: DGPluginJSON
                 if case .success = outcome, let result = pending.result {
                     execution.transformFailures = 0; output = result
+                } else if pending.requestLimitReached {
+                    output = input
+                    if !execution.refreshAfterQuota {
+                        execution.refreshAfterQuota = true
+                        let delay = max(0, execution.windowStart + 60 - ProcessInfo.processInfo.systemUptime)
+                        self.coordinator.queue.asyncAfter(deadline: .now() + delay) {
+                            guard self.current(id, execution.generation) else { return }
+                            execution.refreshAfterQuota = false
+                            self.invalidateViewModels()
+                            self.publish()
+                        }
+                    }
                 } else if case let .failure(error) = outcome, error.code == "runtime_busy" {
                     completion(input, true)
                     return
@@ -1706,8 +1720,15 @@ public final class DGPluginManager {
             guard current(installationId, generation), let execution = executions[installationId], let index = coordinator.state.installations.firstIndex(where: { $0.id == installationId }) else { throw DGPluginError(code: "plugin_disabled", message: "plugin execution is no longer current") }
             let now = ProcessInfo.processInfo.systemUptime
             if now - execution.windowStart >= 60 { execution.windowStart = now; execution.requests = 0; execution.networkCount = 0 }
-            execution.requests += 1
-            guard execution.requests <= 600 else { throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded") }
+            let pending = (params.dgObject?["requestId"]?.dgString).flatMap { execution.pendingTransforms[$0] }
+            let isReply = pending.map { $0.result == nil && method == ($0.slot == "outgoing" ? "messages.interceptor.result" : "ui.transform.result") } ?? false
+            if !isReply {
+                guard execution.requests < 600 else {
+                    for transform in execution.pendingTransforms.values { transform.requestLimitReached = true }
+                    throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded")
+                }
+                execution.requests += 1
+            }
             let record = coordinator.state.installations[index]
             let account = self.account(record)
             if execution.finishingSettings || execution.editingClosedPage {

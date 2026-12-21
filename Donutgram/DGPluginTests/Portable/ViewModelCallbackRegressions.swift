@@ -23,6 +23,25 @@ private func installFixture(_ manager: DGPluginManager, _ package: DGVerifiedPlu
 }
 
 func runViewModelCallbackRegressions() throws {
+    do {
+        let manager = DGPluginManager.shared(accountKey: "view-quota")
+        manager.setAccountActive(true)
+        manager.setForegroundActive(true)
+        manager.setGloballyEnabled(true)
+        let permissions = [DGPluginPermission(capability: "ui.transform", scope: "chatList", reason: "test")]
+        let id = try installFixture(manager, fixture("await api.transforms.register({id:'filter',slot:'chatList'},async()=>{await api.settings.get();return {hidden:['item']}});", permissions: permissions))
+        for index in 1...603 {
+            let item = DGPluginJSON.object(["handle": .string("item"), "title": .string("chat"), "unread": .number(Double(index)), "pinned": .bool(false)])
+            let input = DGPluginJSON.object(["items": .array([item])])
+            let done = DispatchSemaphore(value: 0)
+            _ = manager.resolvedViewModel(slot: "chatList", input: input, update: { done.signal() })
+            guard done.wait(timeout: .now() + 4) == .success else { throw DGPluginError(code: "test_timeout", message: "quota projection stalled") }
+            let result = manager.resolvedViewModel(slot: "chatList", input: input, update: {})
+            XCTAssertEqual(result, index < 600 ? .object(["items": .array([])]) : input)
+        }
+        XCTAssertTrue(manager.viewTransformState(slot: "chatList").active)
+        try hostResult { manager.remove(id: id, completion: $0) }
+    }
     for mode in ["pending", "deferred", "invalidated"] {
         let manager = DGPluginManager.shared(accountKey: "view-callback-" + mode)
         manager.setAccountActive(true)
