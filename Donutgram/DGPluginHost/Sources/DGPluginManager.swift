@@ -470,6 +470,9 @@ public final class DGPluginManager {
     private var viewModelRevision: UInt64 = 0
     private var activeChatCount = 0
     private var pendingViewModels: [String: [() -> Void]] = [:]
+    private var viewRetries: [() -> Void] = []
+    private var needsViewRefresh = false
+    private var viewRefreshRevision: UInt64 = 0
     private var deferredViewUpdates: [String: [() -> Void]] = [:]
     private var observers: [UUID: () -> Void] = [:]
     private var executions: [String: DGPluginExecution] = [:]
@@ -977,7 +980,14 @@ public final class DGPluginManager {
                 self.deferredViewUpdates[key]?.append(update)
                 return
             }
-            guard self.pendingViewModels.count < 8, self.pendingViewModels.count + self.deferredViewUpdates.count < 16 else { return }
+            guard self.hasViewCapacity else {
+                if self.viewRetries.count < 64 {
+                    self.viewRetries.append(update)
+                } else {
+                    self.needsViewRefresh = true
+                }
+                return
+            }
             self.pendingViewModels[key] = [update]
             let revision = self.viewModelRevision
             let registrations = self.executions.flatMap { id, execution -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] in
@@ -989,6 +999,7 @@ public final class DGPluginManager {
             }
             self.applyViewTransforms(registrations, index: 0, slot: slot, input: input, revision: revision) { result, deferred in
                 let updates = self.pendingViewModels.removeValue(forKey: key) ?? []
+                defer { self.retryWaitingViews() }
                 guard revision == self.viewModelRevision else {
                     DispatchQueue.main.async { updates.forEach { $0() } }
                     return
@@ -1069,7 +1080,26 @@ public final class DGPluginManager {
         refreshDeferredViewModels()
     }
 
+    private var hasViewCapacity: Bool {
+        return pendingViewModels.count < 8 && pendingViewModels.count + deferredViewUpdates.count < 16
+    }
+
+    private func retryWaitingViews() {
+        guard hasViewCapacity else { return }
+        if !viewRetries.isEmpty {
+            let callbacks = viewRetries
+            viewRetries.removeAll()
+            DispatchQueue.main.async { callbacks.forEach { $0() } }
+        }
+        if needsViewRefresh {
+            needsViewRefresh = false
+            viewRefreshRevision &+= 1
+            publish()
+        }
+    }
+
     private func refreshDeferredViewModels() {
+        defer { retryWaitingViews() }
         let callbacks = deferredViewUpdates.values.flatMap { $0 }; deferredViewUpdates.removeAll()
         if !callbacks.isEmpty { DispatchQueue.main.async { callbacks.forEach { $0() } } }
     }
@@ -1129,7 +1159,7 @@ public final class DGPluginManager {
                 consoleLines.removeValue(forKey: id)
             }
         }
-        snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision
+        snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision &+ viewRefreshRevision
         snapshotBlockedPublishers = coordinator.state.revokedPublishers ?? []
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving

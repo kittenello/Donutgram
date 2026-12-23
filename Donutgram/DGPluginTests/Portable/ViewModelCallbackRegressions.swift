@@ -164,6 +164,15 @@ func runViewModelCallbackRegressions() throws {
         _ = manager.transformedViewModel(slot: "profile", input: input, update: { first.signal() })
         if mode != "deferred" { XCTAssertTrue(entered.wait(timeout: .now() + 4) == .success) }
         _ = manager.transformedViewModel(slot: "profile", input: input, update: { second.signal() })
+        var waiting: [DispatchSemaphore] = []
+        if mode == "deferred" {
+            for index in 1...17 {
+                let signal = DispatchSemaphore(value: 0)
+                waiting.append(signal)
+                let model = DGPluginJSON.object(["panes": .array([.object(["id": .string("pane-\(index)"), "empty": .bool(true)])])])
+                _ = manager.transformedViewModel(slot: "profile", input: model, update: { signal.signal() })
+            }
+        }
         let barrier = DispatchSemaphore(value: 0)
         DGPluginManager.setTestIOFailure(nil) { barrier.signal() }
         XCTAssertTrue(barrier.wait(timeout: .now() + 4) == .success)
@@ -171,6 +180,9 @@ func runViewModelCallbackRegressions() throws {
         reply?(.success(.null))
         XCTAssertTrue(first.wait(timeout: .now() + 4) == .success, "first consumer " + mode)
         XCTAssertTrue(second.wait(timeout: .now() + 4) == .success, "second consumer " + mode)
+        for signal in waiting {
+            XCTAssertTrue(signal.wait(timeout: .now() + 4) == .success, "consumer lost when the view queue filled")
+        }
         if mode == "pending" { XCTAssertNotEqual(manager.transformedViewModel(slot: "profile", input: input, update: {}), input) }
         if mode == "invalidated" { XCTAssertEqual(manager.transformedViewModel(slot: "profile", input: input, update: {}), input) }
         if mode == "deferred" { XCTAssertTrue(commandDone.wait(timeout: .now() + 4) == .success) }
