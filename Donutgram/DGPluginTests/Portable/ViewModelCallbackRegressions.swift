@@ -22,7 +22,58 @@ private func installFixture(_ manager: DGPluginManager, _ package: DGVerifiedPlu
     return id
 }
 
+private func checkChatActivation() throws {
+    let manager = DGPluginManager.shared(accountKey: "chat-activation")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let permissions = [
+        DGPluginPermission(capability: "chats.metadata.read", scope: "selectedChats", reason: "test"),
+        DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+    ]
+    let package = try fixture("""
+        await api.events.on('chat.opened', () => api.ui.toast('open'));
+        await api.events.on('chat.closed', () => api.ui.toast('close'));
+        await api.ui.toast('starting');
+        """, permissions: permissions)
+    let id = try hostResult { manager.install(package, completion: $0) }
+    try hostResult { manager.setGrants(id: id, permissions: permissions, completion: $0) }
+    let started = DispatchSemaphore(value: 0)
+    let received = DispatchSemaphore(value: 0)
+    var resume: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
+    var events: [String] = []
+    manager.nativeRequest = { _, _, params, _, completion in
+        let text = params.objectValue?["text"]?.stringValue ?? ""
+        if text == "starting" {
+            resume = completion
+            started.signal()
+        } else {
+            events.append(text)
+            completion(.success(.null))
+            received.signal()
+        }
+    }
+    let enabled = DispatchSemaphore(value: 0)
+    manager.setEnabled(id: id, enabled: true) { _ in enabled.signal() }
+    XCTAssertTrue(started.wait(timeout: .now() + 4) == .success)
+    manager.emitNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]))
+    resume?(.success(.null))
+    XCTAssertTrue(enabled.wait(timeout: .now() + 4) == .success)
+    XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
+    manager.setPowerSaving(true)
+    manager.setPowerSaving(false)
+    XCTAssertTrue(started.wait(timeout: .now() + 4) == .success)
+    resume?(.success(.null))
+    XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
+    manager.emitNativeEvent(name: "chat.closed", payload: .object(["hasActiveChat": .bool(false)]))
+    XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
+    XCTAssertEqual(events, ["open", "open", "close"])
+    try hostResult { manager.remove(id: id, completion: $0) }
+    manager.nativeRequest = nil
+}
+
 func runViewModelCallbackRegressions() throws {
+    try checkChatActivation()
     do {
         let manager = DGPluginManager.shared(accountKey: "view-quota")
         manager.setAccountActive(true)

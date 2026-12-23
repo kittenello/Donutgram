@@ -468,6 +468,7 @@ public final class DGPluginManager {
     private var snapshotDiagnostics: [String: [String]] = [:]
     private var viewModelCache: [String: DGPluginJSON] = [:]
     private var viewModelRevision: UInt64 = 0
+    private var activeChatCount = 0
     private var pendingViewModels: [String: [() -> Void]] = [:]
     private var deferredViewUpdates: [String: [() -> Void]] = [:]
     private var observers: [UUID: () -> Void] = [:]
@@ -627,18 +628,26 @@ public final class DGPluginManager {
     }
 
     public func emitNativeEvent(name: String, payload: DGPluginJSON, installationId: String? = nil) {
-        guard let rule = Self.eventRules[name] else { return }
         coordinator.queue.async {
-            var encoded: String?
-            for (id, execution) in self.executions where installationId == nil || id == installationId {
-                guard execution.state == .running, execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
-                if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
-                if encoded == nil { encoded = Self.encodeEvent(name: name, payload: payload) }
-                guard let event = encoded else { return }
-                execution.events.removeAll { $0.0 == name }
-                if execution.events.count < 16 { execution.events.append((name, event)) }
-                self.drainEvents(id: id)
+            if installationId == nil {
+                if name == "chat.opened" { self.activeChatCount += 1 }
+                if name == "chat.closed" { self.activeChatCount = max(0, self.activeChatCount - 1) }
             }
+            self.enqueueNativeEvent(name: name, payload: payload, installationId: installationId)
+        }
+    }
+
+    private func enqueueNativeEvent(name: String, payload: DGPluginJSON, installationId: String?) {
+        guard let rule = Self.eventRules[name] else { return }
+        var encoded: String?
+        for (id, execution) in self.executions where installationId == nil || id == installationId {
+            guard execution.state == .running, execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
+            if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
+            if encoded == nil { encoded = Self.encodeEvent(name: name, payload: payload) }
+            guard let event = encoded else { return }
+            execution.events.removeAll { $0.0 == name }
+            if execution.events.count < 16 { execution.events.append((name, event)) }
+            self.drainEvents(id: id)
         }
     }
 
@@ -1611,6 +1620,9 @@ public final class DGPluginManager {
                         execution.state = .running
                         execution.busy = false
                         self.invalidateViewModels()
+                        if !execution.settingsOnly && self.activeChatCount > 0 {
+                            self.enqueueNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]), installationId: id)
+                        }
                         self.drainEvents(id: id)
                         self.emitNativeEvent(name: "plugin.activated", payload: .object([:]), installationId: id)
                         self.emitNativeEvent(name: "account.contextChanged", payload: .object(["active": .bool(true)]), installationId: id)
