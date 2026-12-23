@@ -645,8 +645,19 @@ public final class DGPluginManager {
             if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
             if encoded == nil { encoded = Self.encodeEvent(name: name, payload: payload) }
             guard let event = encoded else { return }
-            execution.events.removeAll { $0.0 == name }
-            if execution.events.count < 16 { execution.events.append((name, event)) }
+            if Self.stateEvents.contains(name) {
+                execution.events.removeAll { $0.0 == name }
+            }
+            if execution.events.count >= 16 {
+                if let index = execution.events.firstIndex(where: { Self.stateEvents.contains($0.0) }) {
+                    execution.events.remove(at: index)
+                } else if Self.stateEvents.contains(name) {
+                    continue
+                } else {
+                    execution.events.removeFirst()
+                }
+            }
+            execution.events.append((name, event))
             self.drainEvents(id: id)
         }
     }
@@ -670,6 +681,8 @@ public final class DGPluginManager {
         fields["textTruncated"] = .bool(true)
         return encode(.object(fields))
     }
+
+    private static let stateEvents: Set<String> = ["theme.changed", "locale.changed", "composer.changed"]
 
     private static let eventRules: [String: (String?, String?)] = [
         "plugin.activated": (nil, nil), "app.foreground": (nil, nil),
@@ -702,7 +715,10 @@ public final class DGPluginManager {
                 switch outcome {
                 case .success: execution.eventFailures = 0
                 case let .failure(error):
-                    if error.code == "runtime_busy" { execution.events.insert((name, event), at: 0); return }
+                    if error.code == "runtime_busy" {
+                        if execution.events.count < 16 { execution.events.insert((name, event), at: 0) }
+                        return
+                    }
                     if error.code == "plugin_rejected" {
                         // The handler's own error: the runtime keeps running, unless it keeps failing.
                         execution.eventFailures += 1
