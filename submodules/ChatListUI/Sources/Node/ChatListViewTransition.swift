@@ -8,6 +8,7 @@ import TelegramUIPreferences
 
 struct ChatListNodeView {
     let originalList: EngineChatList
+    let pluginListEnabled: Bool
     let pluginRowsHidden: Bool
     let resumePluginTransform: Bool
     let filteredEntries: [ChatListNodeEntry]

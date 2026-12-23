@@ -8,6 +8,7 @@ import DGPluginViewAdapters
 final class DGPluginChatListViewAdapter {
     private let manager: DGPluginManager
     private let lock = NSLock()
+    private var enabled = false
     private var visible = Set<EnginePeer.Id>()
     private var window = Set<EnginePeer.Id>()
     private var hidden: [EnginePeer.Id: DGPluginLocalChatRow] = [:]
@@ -33,7 +34,7 @@ final class DGPluginChatListViewAdapter {
         }
         self.transformState = state
         self.lock.unlock()
-        if changed { self.didChange?() }
+        if changed { self.requestUpdate() }
     }
 
     deinit { if let observer = self.observer { self.manager.removeObserver(observer) } }
@@ -49,11 +50,32 @@ final class DGPluginChatListViewAdapter {
         return true
     }
 
+    func setEnabled(_ enabled: Bool) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard self.enabled != enabled else { return }
+        self.enabled = enabled
+        if !enabled {
+            self.visible.removeAll()
+            self.window.removeAll()
+            self.hidden.removeAll()
+            self.handles.removeAll()
+        }
+    }
+
+    private func requestUpdate() {
+        self.lock.lock()
+        let enabled = self.enabled
+        self.lock.unlock()
+        if enabled { self.didChange?() }
+    }
+
     func updateVisible(_ entries: [ChatListNodeEntry], first: Int, last: Int, resumeAfterScroll: Bool = false) {
         let ids = DGPluginLocalChatProjection.visibleIds(first: first, last: last, count: entries.count) {
             self.eligible(entries[$0])?.peer.peerId
         }
         self.lock.lock()
+        guard self.enabled else { self.lock.unlock(); return }
         let changed = self.visible != ids
         self.visible = ids
         self.lock.unlock()
@@ -134,7 +156,7 @@ final class DGPluginChatListViewAdapter {
         self.window = retainedIds
         self.lock.unlock()
         let input = DGPluginLocalChatProjection.input(rows)
-        guard let output = self.manager.resolvedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.didChange?() }),
+        guard let output = self.manager.resolvedViewModel(slot: "chatList", input: input, update: { [weak self] in self?.requestUpdate() }),
               let ordered = DGPluginLocalChatProjection.handles(rows: rows, output: output) else {
             return retainingShown(entries)
         }

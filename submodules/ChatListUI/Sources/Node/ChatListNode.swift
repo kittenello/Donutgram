@@ -2857,14 +2857,21 @@ public final class ChatListNode: ListViewImpl {
             }
             let unfilteredCount = entries.count
             var resumePluginTransform = false
-            if innerIsMainTab, filter == nil, !isSideList, !state.editing, !isLoading, case .chatList = mode {
+            let pluginListEnabled: Bool
+            if case .chatList = mode {
+                pluginListEnabled = innerIsMainTab && filter == nil && !isSideList && !state.editing && !isLoading
+            } else {
+                pluginListEnabled = false
+            }
+            pluginViewAdapter.setEnabled(pluginListEnabled)
+            if pluginListEnabled {
                 resumePluginTransform = DGPluginLocalChatProjection.deferTransform(scrollRequested: update.scrollPosition != nil, previousList: previousView.with { $0?.originalList }, currentList: update.list)
                 if !resumePluginTransform {
                     entries = pluginViewAdapter.apply(entries)
                 }
             }
             
-            let processedView = ChatListNodeView(originalList: update.list, pluginRowsHidden: entries.count < unfilteredCount, resumePluginTransform: resumePluginTransform, filteredEntries: entries, isLoading: isLoading, filter: filter)
+            let processedView = ChatListNodeView(originalList: update.list, pluginListEnabled: pluginListEnabled, pluginRowsHidden: entries.count < unfilteredCount, resumePluginTransform: resumePluginTransform, filteredEntries: entries, isLoading: isLoading, filter: filter)
             let previousView = previousView.swap(processedView)
             let previousState = previousState.swap(state)
             
@@ -3103,7 +3110,9 @@ public final class ChatListNode: ListViewImpl {
                 var messageCounterThreads: [(peerId: EnginePeer.Id, threadId: Int64?)] = []
                 if let range = range.visibleRange {
                     let entryCount = chatListView.filteredEntries.count
-                    strongSelf.pluginViewAdapter.updateVisible(chatListView.filteredEntries, first: range.firstIndex, last: range.lastIndex)
+                    if chatListView.pluginListEnabled {
+                        strongSelf.pluginViewAdapter.updateVisible(chatListView.filteredEntries, first: range.firstIndex, last: range.lastIndex)
+                    }
                     for i in max(0, range.firstIndex - 1) ..< range.lastIndex {
                         if i < 0 || i >= entryCount {
                             assertionFailure()
@@ -3813,8 +3822,10 @@ public final class ChatListNode: ListViewImpl {
             let completion: (ListViewDisplayedItemRange) -> Void = { [weak self] visibleRange in
                 if let strongSelf = self {
                     strongSelf.chatListView = transition.chatListView
-                    let range = visibleRange.visibleRange
-                    strongSelf.pluginViewAdapter.updateVisible(transition.chatListView.filteredEntries, first: range?.firstIndex ?? 0, last: range?.lastIndex ?? -1, resumeAfterScroll: transition.chatListView.resumePluginTransform)
+                    if transition.chatListView.pluginListEnabled {
+                        let range = visibleRange.visibleRange
+                        strongSelf.pluginViewAdapter.updateVisible(transition.chatListView.filteredEntries, first: range?.firstIndex ?? 0, last: range?.lastIndex ?? -1, resumeAfterScroll: transition.chatListView.resumePluginTransform)
+                    }
                     
                     if strongSelf.fillPreloadItems {
                         let filteredEntries = transition.chatListView.filteredEntries
