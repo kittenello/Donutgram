@@ -48,6 +48,18 @@ public enum DGPluginLocalChatProjection {
         return expanded.count <= 40 ? expanded : visible
     }
 
+    public static func groupedOrder(runs: [[Int]], displayOrder: [Int]) -> [[Int]] {
+        var groups = Array(repeating: [Int](), count: runs.count)
+        var groupByIndex: [Int: Int] = [:]
+        for (group, run) in runs.enumerated() {
+            for index in run { groupByIndex[index] = group }
+        }
+        for index in displayOrder.reversed() {
+            if let group = groupByIndex[index] { groups[group].append(index) }
+        }
+        return groups
+    }
+
     public static func input(_ rows: [DGPluginLocalChatRow]) -> DGPluginJSON { return .object(["items": .array(rows.map { $0.json })]) }
 
     public static func handles(rows: [DGPluginLocalChatRow], output: DGPluginJSON) -> [String]? {

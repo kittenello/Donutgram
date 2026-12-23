@@ -98,6 +98,10 @@ struct DGPluginViewAdapterChecks {
 
     static func main() throws {
         try viewportChecks()
+        let runs = [[0, 1], [3, 4, 5]]
+        try require(DGPluginLocalChatProjection.groupedOrder(runs: runs, displayOrder: [5, 3, 0]) == [[0], [3, 5]], "filter skipped rows across a service chat")
+        try require(DGPluginLocalChatProjection.groupedOrder(runs: runs, displayOrder: [0, 3, 1, 5, 4]) == [[1, 0], [4, 5, 3]], "sorting crossed a fixed row")
+        try require(DGPluginLocalChatProjection.groupedOrder(runs: runs, displayOrder: [0]) == [[0], []], "empty group restored hidden rows")
         let start = Set(0..<10)
         let next = Set(5..<15)
         try require(DGPluginLocalChatProjection.window(visible: next, retained: start) == Set(0..<15), "scroll dropped newly visible rows")
