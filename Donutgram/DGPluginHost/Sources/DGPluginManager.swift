@@ -665,6 +665,16 @@ public final class DGPluginManager {
                     execution.events.remove(at: index)
                 } else if Self.stateEvents.contains(name) {
                     continue
+                } else if let pair = execution.events.indices.dropLast().first(where: {
+                    execution.events[$0].0 == "chat.opened" && execution.events[$0 + 1].0 == "chat.closed"
+                }) {
+                    execution.events.removeSubrange(pair...pair + 1)
+                } else if let message = execution.events.firstIndex(where: { $0.0 == "message.observed" }) {
+                    execution.events.remove(at: message)
+                } else if name == "message.observed" {
+                    continue
+                } else if let other = execution.events.firstIndex(where: { $0.0 != "chat.opened" && $0.0 != "chat.closed" }) {
+                    execution.events.remove(at: other)
                 } else {
                     execution.events.removeFirst()
                 }

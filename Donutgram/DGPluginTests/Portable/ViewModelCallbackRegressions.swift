@@ -72,6 +72,67 @@ private func checkChatActivation() throws {
     manager.nativeRequest = nil
 }
 
+private func checkVisitOverflow(messages: Bool) throws {
+    let manager = DGPluginManager.shared(accountKey: "chat-overflow")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let permissions = [
+        DGPluginPermission(capability: "chats.metadata.read", scope: "selectedChats", reason: "test"),
+        DGPluginPermission(capability: "messages.read", scope: "selectedChats", reason: "test"),
+        DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+    ]
+    let id = try installFixture(manager, fixture("""
+        let visits = '';
+        await api.events.on('chat.opened', async ({data}) => {
+            visits += 'o';
+            if (data.report) await api.ui.toast(visits);
+        });
+        await api.events.on('chat.closed', async () => {
+            visits += 'c';
+            if (visits.endsWith('mc')) await api.ui.toast(visits);
+        });
+        await api.events.on('message.observed', () => { visits += 'm'; });
+        await api.commands.register({id:'hold',title:'hold',placement:'settings',run:()=>api.ui.toast('hold')});
+        """, permissions: permissions))
+    let entered = DispatchSemaphore(value: 0)
+    let received = DispatchSemaphore(value: 0)
+    var resume: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
+    var events: [String] = []
+    manager.nativeRequest = { _, _, params, _, completion in
+        let text = params.objectValue?["text"]?.stringValue ?? ""
+        if text == "hold" {
+            resume = completion
+            entered.signal()
+        } else {
+            events.append(text)
+            completion(.success(.null))
+            received.signal()
+        }
+    }
+    func visit(_ open: Bool) {
+        manager.emitNativeEvent(name: open ? "chat.opened" : "chat.closed", payload: .object(["hasActiveChat": .bool(open)]))
+    }
+    manager.runCommand(installationId: id, commandId: "hold") { _ in }
+    XCTAssertTrue(entered.wait(timeout: .now() + 4) == .success)
+    if messages {
+        visit(true)
+        for _ in 0..<15 {
+            manager.emitNativeEvent(name: "message.observed", payload: .object(["text": .string("item")]), installationId: id)
+        }
+        visit(false)
+    } else {
+        for _ in 0..<8 { visit(true); visit(false) }
+        manager.emitNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true), "report": .bool(true)]))
+    }
+    resume?(.success(.null))
+    XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
+    XCTAssertEqual(events, [messages ? "o" + String(repeating: "m", count: 14) + "c" : String(repeating: "oc", count: 7) + "o"])
+    if !messages { visit(false) }
+    try hostResult { manager.remove(id: id, completion: $0) }
+    manager.nativeRequest = nil
+}
+
 private func checkQueuedVisits() throws {
     let manager = DGPluginManager.shared(accountKey: "chat-queue")
     manager.setAccountActive(true)
@@ -154,6 +215,8 @@ private func checkEventQuota() throws {
 
 func runViewModelCallbackRegressions() throws {
     try checkEventQuota()
+    try checkVisitOverflow(messages: false)
+    try checkVisitOverflow(messages: true)
     try checkQueuedVisits()
     try checkChatActivation()
     do {
