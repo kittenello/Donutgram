@@ -217,16 +217,22 @@ final class DGPluginRenderedState {
         for (id, token) in previous.inputTokens {
             guard let old = previous.node(id), let current = self.node(id), old.type == current.type, old.callbackId == current.callbackId else { continue }
             self.inputTokens[id] = token
-            if let edited = previous.inputTimes[id], edited > time {
-                self.inputTimes[id] = edited
-                self.values[id] = previous.values[id]
+            guard let edited = previous.inputTimes[id], edited > time, let value = previous.values[id] else { continue }
+            if current.type == "select", !current.options.contains(where: { $0.value == value }) { continue }
+            if current.type == "slider" || current.type == "stepper" {
+                guard case let .number(number) = value, number >= current.minimum, number <= current.maximum else { continue }
+                let stepIndex = (number - current.minimum) / current.step
+                guard abs(stepIndex.rounded() - stepIndex) <= 1e-6 else { continue }
             }
+            self.inputTimes[id] = edited
+            self.values[id] = value
         }
     }
 
     func invoke(_ node: DGPluginRenderNode, value: DGPluginJSON) {
         guard self.active, self.validity(), node.callbackId != nil else { return }
-        if node.type == "input" || node.type == "multiline" {
+        if node.type != "button" {
+            _ = self.inputToken(for: node.id)
             self.inputTimes[node.id] = ProcessInfo.processInfo.systemUptime
         }
         self.values[node.id] = value

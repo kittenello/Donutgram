@@ -72,6 +72,38 @@ struct DGPluginPageSchemaTests {
             }
         }
 
+        for kind in ["toggle", "select", "slider", "stepper"] {
+            func control(_ restricted: Bool = false, callback: String = "change") throws -> DGPluginRenderedState {
+                var fields: [String: DGPluginJSON] = ["callbackId": .string(callback), "value": .bool(true)]
+                if kind == "select" {
+                    fields["options"] = .array((restricted ? [true] : [true, false]).map {
+                        .object(["title": .string(String($0)), "value": .bool($0)])
+                    })
+                } else if kind != "toggle" {
+                    fields["value"] = .number(0)
+                    fields["minimum"] = .number(0)
+                    fields["maximum"] = .number(4)
+                    fields["step"] = .number(restricted ? 2 : 1)
+                }
+                return try state(page([node(kind, fields: fields)]))
+            }
+            let original = try control()
+            let edit: DGPluginJSON = kind == "slider" || kind == "stepper" ? .number(3) : .bool(false)
+            original.invoke(original.nodes[0], value: edit)
+            let delayed = try control()
+            delayed.inheritInputs(from: original, acknowledgedThrough: 0)
+            let acknowledged = try control()
+            acknowledged.inheritInputs(from: delayed, acknowledgedThrough: ProcessInfo.processInfo.systemUptime)
+            let replaced = try control(callback: "other")
+            replaced.inheritInputs(from: delayed, acknowledgedThrough: 0)
+            let restricted = try control(true)
+            restricted.inheritInputs(from: delayed, acknowledgedThrough: 0)
+            guard delayed.values["node"] == edit, acknowledged.values["node"] == nil,
+                  replaced.values["node"] == nil, kind == "toggle" || restricted.values["node"] == nil else {
+                throw DGPluginError(code: "test_failure", message: "invalid pending edit transfer for " + kind)
+            }
+        }
+
         let astral = String(repeating: "\u{1f600}", count: 4096)
         guard dgPluginTextWithinLimit(astral, limit: 4096, unicodeScalars: true),
               !dgPluginTextWithinLimit(astral, limit: 4096, unicodeScalars: false),
