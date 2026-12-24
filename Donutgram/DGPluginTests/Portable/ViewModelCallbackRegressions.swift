@@ -121,7 +121,39 @@ private func checkQueuedVisits() throws {
     manager.nativeRequest = nil
 }
 
+private func checkEventQuota() throws {
+    let manager = DGPluginManager.shared(accountKey: "event-quota")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let permissions = [
+        DGPluginPermission(capability: "chats.metadata.read", scope: "selectedChats", reason: "test"),
+        DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+    ]
+    let id = try installFixture(manager, fixture("""
+        await api.events.on('chat.opened', async () => { await api.settings.get(); await api.settings.get(); });
+        await api.events.on('chat.closed', async () => { await api.settings.get(); });
+        await api.events.on('locale.changed', () => api.ui.toast('resumed'));
+        """, permissions: permissions))
+    let resumed = DispatchSemaphore(value: 0)
+    manager.nativeRequest = { _, _, _, _, completion in
+        completion(.success(.null))
+        resumed.signal()
+    }
+    manager.setTestRequestWindow(id: id, requests: 599, remaining: 0.6)
+    for _ in 0..<4 {
+        manager.emitNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]))
+        manager.emitNativeEvent(name: "chat.closed", payload: .object(["hasActiveChat": .bool(false)]))
+    }
+    manager.emitNativeEvent(name: "locale.changed", payload: .object(["locale": .string("en")]))
+    XCTAssertTrue(resumed.wait(timeout: .now() + 4) == .success)
+    XCTAssertTrue(manager.installations.contains { $0.id == id && $0.enabled })
+    try hostResult { manager.remove(id: id, completion: $0) }
+    manager.nativeRequest = nil
+}
+
 func runViewModelCallbackRegressions() throws {
+    try checkEventQuota()
     try checkQueuedVisits()
     try checkChatActivation()
     do {

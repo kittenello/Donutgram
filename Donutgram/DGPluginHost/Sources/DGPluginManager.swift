@@ -93,6 +93,8 @@ private final class DGPluginExecution {
     }
     var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
+    var eventQuotaHit = false
+    var eventResumeScheduled = false
     /// Outgoing-message handler failures in a row (a rejection or no result); three stop the plugin.
     var outgoingFailures = 0
     var themeTokens: DGPluginJSON = .object([:])
@@ -500,6 +502,13 @@ public final class DGPluginManager {
     }
 
     #if DG_PLUGIN_TESTS
+    public func setTestRequestWindow(id: String, requests: Int, remaining: TimeInterval) {
+        coordinator.queue.sync {
+            self.executions[id]?.requests = requests
+            self.executions[id]?.windowStart = ProcessInfo.processInfo.systemUptime + remaining - 60
+        }
+    }
+
     public static func setTestIOFailure(_ operation: String?, completion: @escaping () -> Void) {
         let coordinator = DGPluginCoordinator.shared
         coordinator.queue.async { coordinator.testIOFailure = operation; DispatchQueue.main.async(execute: completion) }
@@ -707,6 +716,21 @@ public final class DGPluginManager {
             return
         }
         guard let execution = executions[id], execution.state == .running, !execution.busy, !execution.events.isEmpty, current(id, execution.generation) else { return }
+        if execution.requests >= 600 {
+            let delay = execution.windowStart + 60 - ProcessInfo.processInfo.systemUptime
+            if delay > 0 {
+                if !execution.eventResumeScheduled {
+                    execution.eventResumeScheduled = true
+                    coordinator.queue.asyncAfter(deadline: .now() + delay) { [weak self, weak execution] in
+                        guard let self, let execution, self.current(id, execution.generation) else { return }
+                        execution.eventResumeScheduled = false
+                        self.drainEvents(id: id)
+                    }
+                }
+                return
+            }
+        }
+        execution.eventQuotaHit = false
         let (name, event) = execution.events.removeFirst()
         guard execution.subscriptions.contains(name) else { drainEvents(id: id); return }
         execution.busy = true
@@ -724,7 +748,9 @@ public final class DGPluginManager {
                     }
                     if error.code == "plugin_rejected" {
                         // The handler's own error: the runtime keeps running, unless it keeps failing.
-                        execution.eventFailures += 1
+                        if !execution.eventQuotaHit || error.detail != "quota_exceeded" {
+                            execution.eventFailures += 1
+                        }
                         if execution.eventFailures >= 5 { self.fail(id: id, message: "plugin event handlers failed five times in a row"); return }
                     } else {
                         self.fail(id: id, message: "plugin event handler exceeded its budget or stopped")
@@ -1777,11 +1803,17 @@ public final class DGPluginManager {
             guard case .object = params else { throw DGPluginError(code: "invalid_argument", message: "method parameters must be an object") }
             guard current(installationId, generation), let execution = executions[installationId], let index = coordinator.state.installations.firstIndex(where: { $0.id == installationId }) else { throw DGPluginError(code: "plugin_disabled", message: "plugin execution is no longer current") }
             let now = ProcessInfo.processInfo.systemUptime
-            if now - execution.windowStart >= 60 { execution.windowStart = now; execution.requests = 0; execution.networkCount = 0 }
+            if now - execution.windowStart >= 60 {
+                execution.windowStart = now
+                execution.requests = 0
+                execution.networkCount = 0
+                execution.eventQuotaHit = false
+            }
             let pending = (params.dgObject?["requestId"]?.dgString).flatMap { execution.pendingTransforms[$0] }
             let isReply = pending.map { $0.result == nil && method == ($0.slot == "outgoing" ? "messages.interceptor.result" : "ui.transform.result") } ?? false
             if !isReply {
                 guard execution.requests < 600 else {
+                    execution.eventQuotaHit = true
                     for transform in execution.pendingTransforms.values { transform.requestLimitReached = true }
                     throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded")
                 }
