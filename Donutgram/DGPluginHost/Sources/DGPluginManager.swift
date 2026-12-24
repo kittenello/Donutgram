@@ -1723,13 +1723,15 @@ public final class DGPluginManager {
                         execution.state = .running
                         execution.busy = false
                         self.invalidateViewModels()
-                        if !execution.settingsOnly && self.activeChatCount > 0 {
-                            self.enqueueNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]), installationId: id)
+                        if !execution.settingsOnly {
+                            self.enqueueNativeEvent(name: "plugin.activated", payload: .object([:]), installationId: id)
+                            self.enqueueNativeEvent(name: "account.contextChanged", payload: .object(["active": .bool(true)]), installationId: id)
+                            self.enqueueNativeEvent(name: "app.foreground", payload: .object(["active": .bool(true)]), installationId: id)
+                            if self.activeChatCount > 0 {
+                                self.enqueueNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]), installationId: id)
+                            }
                         }
                         self.drainEvents(id: id)
-                        self.emitNativeEvent(name: "plugin.activated", payload: .object([:]), installationId: id)
-                        self.emitNativeEvent(name: "account.contextChanged", payload: .object(["active": .bool(true)]), installationId: id)
-                        self.emitNativeEvent(name: "app.foreground", payload: .object(["active": .bool(true)]), installationId: id)
                         // The updated version has started once: a later failed activation no longer rolls it back.
                         if !execution.settingsOnly, let index = self.coordinator.state.installations.firstIndex(where: { $0.id == id }), self.coordinator.state.installations[index].updateUnconfirmed == true {
                             self.coordinator.state.installations[index].updateUnconfirmed = nil

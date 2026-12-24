@@ -32,7 +32,11 @@ private func checkChatActivation() throws {
         DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
     ]
     let package = try fixture("""
-        await api.events.on('chat.opened', () => api.ui.toast('open'));
+        const startup = [];
+        for (const name of ['plugin.activated', 'account.contextChanged', 'app.foreground']) {
+            await api.events.on(name, () => { startup.push(name); });
+        }
+        await api.events.on('chat.opened', () => api.ui.toast([...startup, 'chat.opened'].join(',')));
         await api.events.on('chat.closed', () => api.ui.toast('close'));
         await api.ui.toast('starting');
         """, permissions: permissions)
@@ -67,7 +71,8 @@ private func checkChatActivation() throws {
     XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
     manager.emitNativeEvent(name: "chat.closed", payload: .object(["hasActiveChat": .bool(false)]))
     XCTAssertTrue(received.wait(timeout: .now() + 4) == .success)
-    XCTAssertEqual(events, ["open", "open", "close"])
+    let startup = "plugin.activated,account.contextChanged,app.foreground,chat.opened"
+    XCTAssertEqual(events, [startup, startup, "close"])
     try hostResult { manager.remove(id: id, completion: $0) }
     manager.nativeRequest = nil
 }
