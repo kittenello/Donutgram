@@ -213,7 +213,50 @@ private func checkEventQuota() throws {
     manager.nativeRequest = nil
 }
 
+private func checkCrossSlotStorage() throws {
+    let manager = DGPluginManager.shared(accountKey: "cross-slot-storage")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let permissions = [
+        DGPluginPermission(capability: "ui.transform", scope: "chatList", reason: "test"),
+        DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "test"),
+        DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "test")
+    ]
+    let id = try installFixture(manager, fixture("""
+        await api.transforms.register({id:'profile',slot:'profile'},async () => {
+            const show = await api.storage.get('show');
+            if (show) await api.storage.set('seen',true);
+            return {hide:[show ? 'files' : 'media']};
+        });
+        await api.transforms.register({id:'list',slot:'chatList'},async () => {
+            await api.storage.set('show',true);
+            return {hidden:(await api.storage.get('seen')) ? ['item'] : []};
+        });
+        """, permissions: permissions))
+    let media = DGPluginJSON.object(["id": .string("media"), "empty": .bool(true)])
+    let files = DGPluginJSON.object(["id": .string("files"), "empty": .bool(true)])
+    let profile = DGPluginJSON.object(["panes": .array([media, files])])
+    let row = DGPluginJSON.object(["handle": .string("item"), "title": .string("chat"), "unread": .number(1), "pinned": .bool(false)])
+    let list = DGPluginJSON.object(["items": .array([row])])
+    func check(_ slot: String, _ input: DGPluginJSON, _ expected: DGPluginJSON) {
+        let before = manager.viewTransformState(slot: slot).revision
+        let done = DispatchSemaphore(value: 0)
+        XCTAssertNil(manager.resolvedViewModel(slot: slot, input: input, update: { done.signal() }))
+        XCTAssertTrue(done.wait(timeout: .now() + 4) == .success)
+        XCTAssertEqual(manager.viewTransformState(slot: slot).revision, before)
+        XCTAssertEqual(manager.resolvedViewModel(slot: slot, input: input, update: {}), expected)
+    }
+    check("profile", profile, .object(["panes": .array([files])]))
+    check("chatList", list, list)
+    check("profile", profile, .object(["panes": .array([media])]))
+    check("chatList", list, .object(["items": .array([])]))
+    XCTAssertEqual(manager.resolvedViewModel(slot: "profile", input: profile, update: {}), .object(["panes": .array([media])]))
+    try hostResult { manager.remove(id: id, completion: $0) }
+}
+
 func runViewModelCallbackRegressions() throws {
+    try checkCrossSlotStorage()
     try checkEventQuota()
     try checkVisitOverflow(messages: false)
     try checkVisitOverflow(messages: true)

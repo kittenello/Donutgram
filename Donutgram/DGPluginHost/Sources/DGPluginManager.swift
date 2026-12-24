@@ -470,6 +470,8 @@ public final class DGPluginManager {
     private var snapshotDiagnostics: [String: [String]] = [:]
     private var viewModelCache: [String: DGPluginJSON] = [:]
     private var viewModelRevision: UInt64 = 0
+    private var slotRevisions: [String: UInt64] = [:]
+    private var snapshotSlotRevisions: [String: UInt64] = [:]
     private var activeChatCount = 0
     private var pendingViewModels: [String: [() -> Void]] = [:]
     private var viewRetries: [() -> Void] = []
@@ -784,7 +786,7 @@ public final class DGPluginManager {
     /// Read from any thread without waiting for the plugin queue.
     public func viewTransformState(slot: String) -> DGPluginViewTransformState {
         snapshotLock.lock(); defer { snapshotLock.unlock() }
-        return DGPluginViewTransformState(active: snapshotTransformSlots.contains(slot), revision: snapshotViewRevision)
+        return DGPluginViewTransformState(active: snapshotTransformSlots.contains(slot), revision: snapshotViewRevision &+ (snapshotSlotRevisions[slot] ?? 0))
     }
 
     // Snapshot reads for the main thread: waiting for the plugin queue could block on a state write or a
@@ -1025,7 +1027,7 @@ public final class DGPluginManager {
                 return
             }
             self.pendingViewModels[key] = [update]
-            let revision = self.viewModelRevision
+            let revision = self.revision(for: slot)
             let registrations = self.executions.flatMap { id, execution -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] in
                 guard execution.state == .running, self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }), record.manifest.profile == "localPrivate", self.account(record).grants.contains(where: { $0.capability == "ui.transform" && $0.scope == slot }) else { return [] }
                 return execution.transforms.values.filter { $0.slot == slot }.map { (id, execution, $0) }
@@ -1036,7 +1038,7 @@ public final class DGPluginManager {
             self.applyViewTransforms(registrations, index: 0, slot: slot, input: input, revision: revision) { result, deferred in
                 let updates = self.pendingViewModels.removeValue(forKey: key) ?? []
                 defer { self.retryWaitingViews() }
-                guard revision == self.viewModelRevision else {
+                guard revision == self.revision(for: slot) else {
                     DispatchQueue.main.async { updates.forEach { $0() } }
                     return
                 }
@@ -1055,7 +1057,7 @@ public final class DGPluginManager {
     }
 
     private func applyViewTransforms(_ registrations: [(String, DGPluginExecution, DGPluginRegisteredTransform)], index: Int, slot: String, input: DGPluginJSON, revision: UInt64, completion: @escaping (DGPluginJSON, Bool) -> Void) {
-        guard revision == viewModelRevision, index < registrations.count else { completion(input, false); return }
+        guard revision == self.revision(for: slot), index < registrations.count else { completion(input, false); return }
         let (id, execution, registration) = registrations[index]
         guard current(id, execution.generation), execution.transforms[registration.id] != nil else { applyViewTransforms(registrations, index: index + 1, slot: slot, input: input, revision: revision, completion: completion); return }
         guard !execution.busy else { completion(input, true); return }
@@ -1075,7 +1077,7 @@ public final class DGPluginManager {
                     completion(input, false)
                     return
                 }
-                guard revision == self.viewModelRevision, execution.transforms[registration.id]?.token == registration.token else {
+                guard revision == self.revision(for: slot), execution.transforms[registration.id]?.token == registration.token else {
                     completion(input, false)
                     if self.current(id, execution.generation) { self.refreshDeferredViewModels(); self.drainEvents(id: id) }
                     return
@@ -1108,6 +1110,24 @@ public final class DGPluginManager {
                 self.drainEvents(id: id)
             }
         }
+    }
+
+    private func revision(for slot: String) -> UInt64 {
+        return viewModelRevision &+ (slotRevisions[slot] ?? 0)
+    }
+
+    private func invalidateStorageViews(_ execution: DGPluginExecution) {
+        let registered = Set(execution.transforms.values.map { $0.slot }).subtracting(["outgoing"])
+        let active = Set(execution.pendingTransforms.values.map { $0.slot })
+        let affected = registered.subtracting(active)
+        guard !affected.isEmpty else { return }
+        for slot in affected { slotRevisions[slot, default: 0] &+= 1 }
+        snapshotLock.lock()
+        viewModelCache = viewModelCache.filter { entry in
+            !affected.contains { entry.key.hasPrefix($0 + ":") }
+        }
+        snapshotLock.unlock()
+        publish()
     }
 
     private func invalidateViewModels() {
@@ -1196,6 +1216,7 @@ public final class DGPluginManager {
             }
         }
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision &+ viewRefreshRevision
+        snapshotSlotRevisions = slotRevisions
         snapshotBlockedPublishers = coordinator.state.revokedPublishers ?? []
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
@@ -2166,11 +2187,8 @@ public final class DGPluginManager {
         if method == "settings.set" {
             invalidateViewModels()
             coordinator.publishAll()
-        } else if execution.transforms.values.contains(where: { $0.slot != "outgoing" }),
-                  !execution.pendingTransforms.values.contains(where: { $0.slot != "outgoing" }),
-                  let key = arguments["key"]?.dgString, account.storage[key] != self.account(record).storage[key] {
-            invalidateViewModels()
-            publish()
+        } else if let key = arguments["key"]?.dgString, account.storage[key] != self.account(record).storage[key] {
+            invalidateStorageViews(execution)
         }
         return .null
     }
