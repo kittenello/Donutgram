@@ -2313,6 +2313,10 @@ public final class DGPluginManager {
                 guard self.current(installationId, generation) else { return }
                 execution.busy = false; execution.gestureUntil = 0
                 execution.activeUIEdit = nil
+                if case let .failure(error) = result, error.code != "runtime_busy", error.code != "plugin_rejected" {
+                    self.fail(id: installationId, message: "plugin interface callback exceeded its budget or stopped")
+                    return
+                }
                 if case let .failure(error) = result, error.code == "runtime_busy" {
                     execution.uiCallbacks.insert(callback, at: 0)
                 }
@@ -2322,7 +2326,6 @@ public final class DGPluginManager {
                 }
                 self.refreshDeferredViewModels()
                 self.drainEvents(id: installationId)
-                if case let .failure(error) = result, error.code != "runtime_busy", error.code != "plugin_rejected" { self.fail(id: installationId, message: "plugin interface callback exceeded its budget or stopped") }
             }
         }
     }

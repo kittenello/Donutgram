@@ -1582,4 +1582,39 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0 == "ui.toast" }.count, 5)
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
+
+    func testFatalEditDuringSettingsClosePreservesPausedPlugin() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings page")
+        let plugin = try self.package(permissions: [ui], body: """
+            const edit=api.ui.callback(async()=>{await api.ui.toast('editing');return new Promise(()=>{})});
+            await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[{id:'field',type:'input',title:'field',callbackId:edit.id}]})});
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        self.manager.setGloballyEnabled(false)
+        defer { self.manager.nativeRender = nil; self.manager.setGloballyEnabled(true) }
+        let owner = UUID()
+        try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
+        var invoke: ((String, DGPluginJSON) -> Void)?
+        var reply: ((Result<DGPluginJSON, DGPluginError>) -> Void)?
+        let entered = self.expectation(description: "edit pending")
+        let closed = self.expectation(description: "settings runtime stopped")
+        self.manager.nativeRender = { _, _, _, _, _, callback, _ in
+            invoke = callback
+            return .success { closed.fulfill() }
+        }
+        self.manager.nativeRequest = { _, _, _, _, completion in
+            reply = completion
+            entered.fulfill()
+        }
+        try self.result { self.manager.runCommand(installationId: id, commandId: "show", completion: $0) }.get()
+        try XCTUnwrap(invoke)("field", .string("draft"))
+        self.wait(for: [entered], timeout: 5)
+        self.manager.closeSettings(id: id, owner: owner)
+        try XCTUnwrap(reply)(.success(.null))
+        self.wait(for: [closed], timeout: 5)
+        XCTAssertNil(self.manager.nativeScope(installationId: id))
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.enabled, true)
+        XCTAssertTrue(self.manager.diagnostics(id: id).isEmpty)
+    }
 }
