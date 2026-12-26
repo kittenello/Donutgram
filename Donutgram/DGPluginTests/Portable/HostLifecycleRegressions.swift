@@ -141,10 +141,21 @@ func runMarkerWriteFailureTests(child: Bool = false) throws {
     XCTAssertTrue(fault.wait(timeout: .now() + 3) == .success)
     try result { manager.setEnabled(id: id, enabled: false, completion: $0) }
     XCTAssertNil(manager.nativeScope(installationId: id))
-    XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    let deadline = ProcessInfo.processInfo.systemUptime + 3
+    while FileManager.default.fileExists(atPath: marker.path) && ProcessInfo.processInfo.systemUptime < deadline {
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     try result { manager.setEnabled(id: id, enabled: true, completion: $0) }
     XCTAssertEqual(nativeCalls, 2)
+    DGPluginManager.setTestIOFailure("runningWrite") { fault.signal() }
+    XCTAssertTrue(fault.wait(timeout: .now() + 3) == .success)
+    manager.setForegroundActive(false)
+    XCTAssertNil(manager.nativeScope(installationId: id))
+    XCTAssertTrue(manager.installations.contains { $0.id == id && $0.enabled })
+    XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     try result { manager.setEnabled(id: id, enabled: false, completion: $0) }
+    manager.setForegroundActive(true)
     XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     try result { manager.remove(id: id, completion: $0) }
     print("startup marker write failure prevents execution; retry and cleanup recover: passed")

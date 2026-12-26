@@ -200,7 +200,9 @@ private final class DGPluginCoordinator {
         guard let data = thumbnails[record.digest], !data.isEmpty else { return nil }
         return data
     }
-    var runningMarkers = Set<DGPluginRunningMarker>()
+    private var runningMarkers = Set<DGPluginRunningMarker>()
+    private var markersDirty = false
+    private var markerRetryToken: UUID?
     var activeAccountKey: String?
     // The app reports the foreground once it becomes active (setForegroundActive), after the account is activated:
     // starting as true would start every enabled plugin on a background launch and stop it right after. The test hosts
@@ -368,19 +370,39 @@ private final class DGPluginCoordinator {
 
     func clearRunning(_ marker: DGPluginRunningMarker) {
         guard runningMarkers.remove(marker) != nil else { return }
-        try? writeRunningMarkers()
+        markersDirty = true
+        flushRunningMarkers()
+    }
+
+    func flushRunningMarkers(attempt: Int = 0) {
+        guard markersDirty else { return }
+        do {
+            try writeRunningMarkers()
+        } catch {
+            let delays: [TimeInterval] = [0.5, 1, 2, 4]
+            guard markerRetryToken == nil, attempt < delays.count else { return }
+            let token = UUID()
+            markerRetryToken = token
+            queue.asyncAfter(deadline: .now() + delays[attempt]) {
+                guard self.markerRetryToken == token else { return }
+                self.markerRetryToken = nil
+                self.flushRunningMarkers(attempt: attempt + 1)
+            }
+        }
     }
 
     private func writeRunningMarkers() throws {
         try testFailure("runningWrite")
         let url = runningMarkersURL
-        guard !runningMarkers.isEmpty else {
+        if runningMarkers.isEmpty {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-            return
+        } else {
+            let markers = runningMarkers.sorted { ($0.account, $0.installation) < ($1.account, $1.installation) }
+            let data = try JSONEncoder().encode(markers)
+            try data.write(to: url, options: .atomic)
         }
-        let markers = runningMarkers.sorted { ($0.account, $0.installation) < ($1.account, $1.installation) }
-        let data = try JSONEncoder().encode(markers)
-        try data.write(to: url, options: .atomic)
+        markersDirty = false
+        markerRetryToken = nil
     }
 
     func packageURL(_ record: DGPluginStoredRecord) -> URL {
@@ -634,7 +656,13 @@ public final class DGPluginManager {
         coordinator.queue.async {
             guard self.coordinator.foreground != active else { return }
             self.coordinator.foreground = active
-            if !active { self.coordinator.stopAll(); self.coordinator.saveIfPending() } else { for manager in Self.allManagers() { manager.reconcile() } }
+            if !active {
+                self.coordinator.stopAll()
+                self.coordinator.flushRunningMarkers()
+                self.coordinator.saveIfPending()
+            } else {
+                for manager in Self.allManagers() { manager.reconcile() }
+            }
             self.coordinator.publishAll()
         }
     }
