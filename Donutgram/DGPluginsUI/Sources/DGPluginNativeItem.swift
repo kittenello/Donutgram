@@ -19,16 +19,18 @@ final class DGPluginNativeItem: ListViewItem, ItemListItem {
     let content: Content
     let scale: CGFloat
     let accentColor: UIColor?
+    let liveNumber: () -> Double?
     let numberUpdated: (Double) -> Void
     let liveText: () -> String?
     let textUpdated: (String) -> Void
 
-    init(theme: PresentationTheme, sectionId: ItemListSectionId, content: Content, scale: CGFloat = 1, accentColor: UIColor? = nil, numberUpdated: @escaping (Double) -> Void = { _ in }, liveText: @escaping () -> String? = { nil }, textUpdated: @escaping (String) -> Void = { _ in }) {
+    init(theme: PresentationTheme, sectionId: ItemListSectionId, content: Content, scale: CGFloat = 1, accentColor: UIColor? = nil, liveNumber: @escaping () -> Double? = { nil }, numberUpdated: @escaping (Double) -> Void = { _ in }, liveText: @escaping () -> String? = { nil }, textUpdated: @escaping (String) -> Void = { _ in }) {
         self.theme = theme
         self.sectionId = sectionId
         self.content = content
         self.scale = min(2, max(0.8, scale))
         self.accentColor = accentColor
+        self.liveNumber = liveNumber
         self.numberUpdated = numberUpdated
         self.liveText = liveText
         self.textUpdated = textUpdated
@@ -179,7 +181,8 @@ private final class DGPluginNativeItemNode: ListViewItemNode, UITextViewDelegate
             let titleEnd = label(self.titleLabel, title, y: 100)
             let subtitleEnd = label(self.subtitleLabel, subtitle, y: titleEnd + 6)
             let _ = label(self.bodyLabel, description, y: subtitleEnd + 16)
-        case let .number(title, value, minimum, maximum, step, useSlider):
+        case let .number(title, originalValue, minimum, maximum, step, useSlider):
+            let value = item.liveNumber() ?? originalValue
             self.titleLabel.isHidden = false
             self.titleLabel.text = title
             let titleWidth = max(1, inner - (useSlider ? 0 : 112))

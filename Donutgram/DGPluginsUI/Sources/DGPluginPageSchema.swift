@@ -213,6 +213,12 @@ final class DGPluginRenderedState {
         return token
     }
 
+    func numericInput(id: String, token: UUID, minimum: Double, maximum: Double, step: Double) -> DGPluginRenderNode? {
+        guard active, inputTokens[id] == token, let node = self.node(id), node.type == "slider" || node.type == "stepper",
+              node.minimum == minimum, node.maximum == maximum, node.step == step else { return nil }
+        return node
+    }
+
     func inheritInputs(from previous: DGPluginRenderedState, acknowledgedThrough time: TimeInterval) {
         for (id, token) in previous.inputTokens {
             guard let old = previous.node(id), let current = self.node(id), old.type == current.type, old.callbackId == current.callbackId else { continue }

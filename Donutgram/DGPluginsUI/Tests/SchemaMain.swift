@@ -102,6 +102,27 @@ struct DGPluginPageSchemaTests {
                 return try state(page([node(kind, fields: fields)]))
             }
             let original = try control()
+            if kind == "slider" || kind == "stepper" {
+                let token = original.inputToken(for: "node")
+                func update(_ target: DGPluginRenderedState, _ value: Double) {
+                    if let input = target.numericInput(id: "node", token: token, minimum: 0, maximum: 4, step: 1) {
+                        target.invoke(input, value: .number(value))
+                    }
+                }
+                update(original, 1)
+                update(original, 2)
+                precondition(original.values["node"] == .number(2))
+                let next = try control()
+                next.inheritInputs(from: original, acknowledgedThrough: 0)
+                update(next, 3)
+                precondition(next.values["node"] == .number(3))
+                for other in [try control(true), try control(callback: "new")] {
+                    other.inheritInputs(from: next, acknowledgedThrough: ProcessInfo.processInfo.systemUptime)
+                    update(other, 4)
+                    precondition(other.values["node"] == nil)
+                }
+                passed += 1
+            }
             let edit: DGPluginJSON = kind == "slider" || kind == "stepper" ? .number(3) : .bool(false)
             original.invoke(original.nodes[0], value: edit)
             let delayed = try control()

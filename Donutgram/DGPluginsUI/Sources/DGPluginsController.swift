@@ -71,7 +71,25 @@ private struct DGPluginRow: ItemListNodeEntry {
             guard state.inputTokens[id] == token else { return nil }
             return state.values[id]?.stringValue ?? state.node(id)?.value.stringValue
         }
-        let number: (Double) -> Void = { if page.accepts(self.epoch) { page.number(self.key, $0) } }
+        let numericInput: () -> (DGPluginRenderedState, DGPluginRenderNode)? = {
+            guard let token = self.inputToken, case let .rendered(state) = page.mode,
+                  let node = state.numericInput(id: String(self.key.dropFirst(7)), token: token, minimum: self.minimum, maximum: self.maximum, step: self.step) else { return nil }
+            return (state, node)
+        }
+        let liveNumber: () -> Double? = {
+            guard let (state, node) = numericInput() else { return nil }
+            return (state.values[node.id] ?? node.value).uiNumberValue
+        }
+        let number: (Double) -> Void = { value in
+            guard !page.busy, value.isFinite else { return }
+            if let (state, node) = numericInput() {
+                guard value >= node.minimum, value <= node.maximum else { return }
+                state.invoke(node, value: .number(value))
+                page.refresh()
+            } else if self.key.hasPrefix("setting:") {
+                page.number(self.key, value, digest: self.settingsDigest)
+            }
+        }
         switch self.kind {
         case .header:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: self.title, sectionId: self.section)
@@ -98,7 +116,7 @@ private struct DGPluginRow: ItemListNodeEntry {
                 page.action(["settings:", "share:", "remove:"][index] + self.iconKey)
             })
         case .slider, .stepper:
-            return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .number(self.title, self.number, self.minimum, self.maximum, self.step, self.kind == .slider), scale: presentationData.fontSize.itemListBaseFontSize / 17, accentColor: page.renderedAccent, numberUpdated: number)
+            return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .number(self.title, self.number, self.minimum, self.maximum, self.step, self.kind == .slider), scale: presentationData.fontSize.itemListBaseFontSize / 17, accentColor: page.renderedAccent, liveNumber: liveNumber, numberUpdated: number)
         case .image:
             if let image = page.renderedImages[self.iconKey] { return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .image(image, self.title), scale: presentationData.fontSize.itemListBaseFontSize / 17) }
             return DGPluginNativeItem(theme: presentationData.theme, sectionId: self.section, content: .markdown(page.tr("Изображение недоступно", "Image unavailable")), scale: presentationData.fontSize.itemListBaseFontSize / 17)
@@ -482,7 +500,7 @@ private final class DGPluginPage {
                     case "input", "multiline":
                         rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: node.type == "input" ? .input : .multiline, key: key, title: node.title, detail: self.settingText(value), inputToken: state.inputToken(for: node.id)))
                     case "slider", "stepper":
-                        rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: node.type == "slider" ? .slider : .stepper, key: key, title: node.title, number: value.uiNumberValue ?? node.minimum, minimum: node.minimum, maximum: node.maximum, step: node.step))
+                        rows.append(DGPluginRow(index: Int32(rows.count), section: section, kind: node.type == "slider" ? .slider : .stepper, key: key, title: node.title, number: value.uiNumberValue ?? node.minimum, minimum: node.minimum, maximum: node.maximum, step: node.step, inputToken: state.inputToken(for: node.id)))
                     case "image": add(section, .image, "", node.title, icon: node.asset ?? "")
                     case "select": add(section, .disclosure, key, node.title, detail: node.options.first(where: { $0.value == value })?.title ?? self.settingText(value))
                     default: break
@@ -726,14 +744,9 @@ private final class DGPluginPage {
         }
     }
 
-    func number(_ key: String, _ value: Double) {
-        guard value.isFinite else { return }
-        if key.hasPrefix("render:"), case let .rendered(state) = self.mode, let node = state.node(String(key.dropFirst(7))), node.type == "slider" || node.type == "stepper", value >= node.minimum, value <= node.maximum {
-            state.invoke(node, value: .number(value))
-            self.refresh()
-        } else if key.hasPrefix("setting:"), case let .settings(id) = self.mode, let item = self.installation(id) {
-            self.manager.updateSetting(id: id, key: String(key.dropFirst(8)), value: .number(value), reviewedDigest: item.digest) { [weak self] result in self?.complete(result) }
-        }
+    func number(_ key: String, _ value: Double, digest: String?) {
+        guard case let .settings(id) = self.mode, let item = self.installation(id), item.digest == digest else { return }
+        self.manager.updateSetting(id: id, key: String(key.dropFirst(8)), value: .number(value), reviewedDigest: item.digest) { [weak self] result in self?.complete(result) }
     }
 
     private func returnToListAfterRemoval() {
