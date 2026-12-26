@@ -125,6 +125,8 @@ function host(method, params) {
   if (method === 'theme.clear') { requireHost(Object.keys(params).length === 0, 'invalid_argument'); themeTokens = null; return null; }
   if (method === 'assets.image') {
     requireHost(typeof params.path === 'string' && params.path.startsWith('assets/') && snapshot.resources?.[params.path] === true, 'invalid_argument');
+    for (const [handle, path] of assets) if (path === params.path) return handle;
+    requireHost(assets.size < 16, 'invalid_argument');
     const handle = 'asset.' + assets.size;
     assets.set(handle, params.path);
     return handle;

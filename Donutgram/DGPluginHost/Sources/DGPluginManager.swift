@@ -91,6 +91,7 @@ private final class DGPluginExecution {
     var busy = true
     var assetFiles: [String: Data] = [:]
     var assets: [String: Data] = [:]
+    var assetHandles: [String: String] = [:]
     var pageTokens: [String: UUID] = [:]
     var pageCleanup: [String: () -> Void] = [:]
     var pagesPending = Set<String>()
@@ -1712,6 +1713,7 @@ public final class DGPluginManager {
         coordinator.clearRunning(DGPluginRunningMarker(account: accountKey, installation: id))
         invalidateViewModels()
         execution.assetFiles.removeAll()
+        execution.assetHandles.removeAll()
         execution.state = .stopping
         execution.commands.removeAll(); execution.contributions.removeAll(); execution.subscriptions.removeAll()
         execution.runtime?.stop()
@@ -2277,9 +2279,12 @@ public final class DGPluginManager {
             return execution.themeTokens
         case "theme.clear": execution.themeTokens = .object([:]); return .null
         case "assets.image":
-            guard let path = arguments["path"]?.dgString, path.hasPrefix("assets/"), execution.assets.count < 16, let data = execution.assetFiles[path], let raster = DGPluginInstaller.rasterAsset(data), raster.count <= 262144 else { throw DGPluginError(code: "invalid_argument", message: "invalid or excessive installed raster asset") }
+            guard let path = arguments["path"]?.dgString, path.hasPrefix("assets/") else { throw DGPluginError(code: "invalid_argument", message: "invalid asset path") }
+            if let handle = execution.assetHandles[path] { return .string(handle) }
+            guard execution.assets.count < 16, let data = execution.assetFiles[path], let raster = DGPluginInstaller.rasterAsset(data), raster.count <= 262144 else { throw DGPluginError(code: "invalid_argument", message: "invalid or excessive installed raster asset") }
             let handle = UUID().uuidString.lowercased()
             execution.assets[handle] = raster
+            execution.assetHandles[path] = handle
             return .string(handle)
         case "ui.dispose":
             if let id = arguments["id"]?.dgString, execution.contributions.removeValue(forKey: id) != nil {

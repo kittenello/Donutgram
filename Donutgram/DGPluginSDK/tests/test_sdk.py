@@ -228,6 +228,22 @@ class SDKTests(unittest.TestCase):
     def page(self, nodes=None):
         return {"id": "page", "title": "page", "nodes": nodes or [{"type": "text", "id": "text", "text": "safe"}]}
 
+    def test_repeated_asset_uses_one_handle(self):
+        import shutil
+        plugin = self.directory / "reuse"
+        shutil.copytree(SDK / "examples/native-controls", plugin)
+        (plugin / "main.js").write_text("""
+            const _plugin = "donutgram";
+            export default definePlugin({async activate(api) {
+                const handles = new Set();
+                for (let i = 0; i < 20; i++) handles.add(await api.assets.image({path:"assets/sample.png"}));
+                if (handles.size !== 1) throw Error("duplicate asset");
+            }});
+        """, encoding="utf-8")
+        fixture = self.directory / "assets.json"
+        fixture.write_text("{}")
+        self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
+
     def test_native_controls_callbacks_preserve_schema_values(self):
         result = tool.mock_test(SDK / "examples/native-controls", SDK / "tests/native-controls.json")
         page = result["pages"][0]
