@@ -410,7 +410,7 @@ def mock_test(source, fixture):
     with tempfile.TemporaryDirectory(prefix="dgplugin-mock-") as directory:
         snapshot = Path(directory) / "package.json"
         snapshot.write_text(json.dumps({"clientVersion": CLIENT_VERSION_TEXT, "manifest": metadata, "files": {key: value.decode("utf-8") for key, value in files.items() if key.endswith(".js")}, "resources": {key: True for key in files if Path(key).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}}}), encoding="utf-8")
-        process = subprocess.run(["node", "--experimental-vm-modules", str(ROOT / "tools/mock-host.mjs"), str(snapshot), str(Path(fixture).resolve())], timeout=5, capture_output=True, text=True)
+        process = subprocess.run(["node", "--experimental-vm-modules", str(ROOT / "tools/mock-host.mjs"), str(snapshot), str(Path(fixture).resolve())], timeout=5, capture_output=True, encoding="utf-8")
         require(process.returncode == 0, process.stderr.strip() or "mock host failed")
         return json.loads(process.stdout)
 
@@ -435,7 +435,7 @@ def main():
     try:
         if args.command == "validate-ui":
             if args.source == "-":
-                raw = sys.stdin.read(65537)
+                raw = sys.stdin.buffer.read(65537).decode("utf-8")
             else:
                 require(Path(args.source).stat().st_size <= 65536, "ui input limit")
                 raw = Path(args.source).read_text(encoding="utf-8")
@@ -456,9 +456,9 @@ def main():
             if args.command == "compatibility":
                 result.update({"minimumClient": metadata.get("minClientVersion", "13.2"), "profile": metadata.get("profile", "localPrivate"), "bootstrapFamilies": AVAILABLE, "declaredCapabilities": [{"capability": item["capability"], "scope": item["scope"]} for item in metadata["permissions"] + metadata.get("optionalPermissions", [])], "availabilitySource": "native capabilities.list at runtime", "requiresRuntimeAvailabilityCheck": True, "iosVisualVerification": False})
             result["signatureVerification"] = "native_installer_required"
-        print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(result, ensure_ascii=sys.stdout.encoding.lower() != "utf-8"))
     except (ValidationError, OSError, UnicodeError, zipfile.BadZipFile, subprocess.SubprocessError, KeyError, TypeError, OverflowError, RuntimeError, struct.error) as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({"error": str(error)}, ensure_ascii=sys.stderr.encoding.lower() != "utf-8"), file=sys.stderr)
         return 1
     return 0
 

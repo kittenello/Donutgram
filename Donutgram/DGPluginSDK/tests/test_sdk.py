@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import stat
 import struct
 import subprocess
@@ -457,6 +458,18 @@ class SDKTests(unittest.TestCase):
             tool.ui_page(self.page([{"type": "text", "id": "long", "text": "😀" * 2049}]))
         with self.assertRaises(tool.ValidationError):
             tool.ui_page(self.page([{"type": "text", "id": "long" + str(index), "text": "a" * 4096} for index in range(17)]))
+
+    def test_mock_and_ui_pipes_use_utf8_with_legacy_stdio(self):
+        env = dict(os.environ, PYTHONIOENCODING="cp1251", PYTHONUTF8="0")
+        script = [sys.executable, str(SDK / "tools/dgplugin.py")]
+        page = {"id": "p", "title": "test", "nodes": [{"id": "n", "type": "text", "text": "a\u200db"}]}
+        result = subprocess.run([*script, "validate-ui", "-"], env=env, capture_output=True,
+                                input=json.dumps(page, ensure_ascii=False).encode("utf-8"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid ui control character", json.loads(result.stderr)["error"])
+        result = subprocess.run([*script, "test", str(SDK / "examples/selected-text"), str(SDK / "tests/selected-text.json")],
+                                env=env, capture_output=True, check=True)
+        self.assertEqual(json.loads(result.stdout)["toasts"], ["слов: 2, символов: 11"])
 
     def test_validate_ui_cli_and_schema_declare_native_constraints(self):
         target = self.directory / "page.json"
