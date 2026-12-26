@@ -3,11 +3,15 @@ import TelegramCore
 import SwiftSignalKit
 import Display
 import MergeLists
+import DGPluginViewAdapters
 import SearchUI
 import TelegramUIPreferences
 
 struct ChatListNodeView {
     let originalList: EngineChatList
+    let pluginListEnabled: Bool
+    let pluginRowsHidden: Bool
+    let resumePluginTransform: Bool
     let filteredEntries: [ChatListNodeEntry]
     let isLoading: Bool
     let filter: ChatListFilter?
@@ -52,7 +56,14 @@ public enum ChatListNodeViewScrollPosition {
 
 func preparedChatListNodeViewTransition(from fromView: ChatListNodeView?, to toView: ChatListNodeView, reason: ChatListNodeViewTransitionReason, previewing: Bool, disableAnimations: Bool, scrollPosition: ChatListNodeViewScrollPosition?, searchMode: Bool, forceAllUpdated: Bool) -> Signal<ChatListNodeViewTransition, NoError> {
     return Signal<ChatListNodeViewTransition, NoError> { subscriber in
-        let (deleteIndices, indicesAndItems, updateIndices) = mergeListsStableWithUpdates(leftList: fromView?.filteredEntries ?? [], rightList: toView.filteredEntries, allUpdated: forceAllUpdated)
+        let previous = fromView?.filteredEntries ?? []
+        let reordered: (ChatListNodeEntry) -> Bool = { entry in
+            if case let .PeerEntry(row) = entry { return row.isPluginProjected }
+            return false
+        }
+        let (deleteIndices, indicesAndItems, updateIndices) = previous.contains(where: reordered) || toView.filteredEntries.contains(where: reordered)
+            ? DGPluginLocalChatProjection.changes(from: previous, to: toView.filteredEntries, id: { $0.stableId }, allUpdated: forceAllUpdated)
+            : mergeListsStableWithUpdates(leftList: previous, rightList: toView.filteredEntries, allUpdated: forceAllUpdated)
         
         var adjustedDeleteIndices: [ListViewDeleteItem] = []
         let previousCount: Int

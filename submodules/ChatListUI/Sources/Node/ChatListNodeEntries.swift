@@ -98,6 +98,7 @@ public enum ChatListNodeEntryPromoInfo: Equatable {
 public enum ChatListNodeEntry: Comparable, Identifiable {
     public struct PeerEntryData: Equatable {
         public internal(set) var index: EngineChatList.Item.Index
+        var isPluginProjected = false
         public internal(set) var presentationData: ChatListPresentationData
         public internal(set) var messages: [EngineMessage]
         public internal(set) var readState: EnginePeerReadCounters?

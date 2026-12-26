@@ -48,6 +48,8 @@ final class ProfileScreenComponent: Component {
     let peerId: EnginePeer.Id
     let isOpenedFromChat: Bool
     let data: PeerInfoScreenData?
+    /// The projected panes as a value, so plugin changes on the same data object update the page.
+    let availablePanes: [PeerInfoPaneKey]
     let presentationData: PresentationData
     /// `data.forceIsContact` as a value: the screen sets it on the same data object, which the page compares by identity.
     let isContactForced: Bool
@@ -70,6 +72,7 @@ final class ProfileScreenComponent: Component {
         self.peerId = peerId
         self.isOpenedFromChat = isOpenedFromChat
         self.data = data
+        self.availablePanes = data?.availablePanes ?? []
         self.presentationData = presentationData
         self.isContactForced = isContactForced
         self.reaction = reaction
@@ -92,6 +95,9 @@ final class ProfileScreenComponent: Component {
             return false
         }
         if lhs.data !== rhs.data {
+            return false
+        }
+        if lhs.availablePanes != rhs.availablePanes {
             return false
         }
         if lhs.presentationData !== rhs.presentationData {
@@ -1661,7 +1667,7 @@ final class ProfileScreenComponent: Component {
                     }
                 }
 
-                if let controller = environment.controller() as? ProfileScreen, let data = component.data, !data.availablePanes.isEmpty, let containerLayout = controller.validLayout {
+                if let controller = environment.controller() as? ProfileScreen, let data = component.data, !component.availablePanes.isEmpty, let containerLayout = controller.validLayout {
                     let paneContainer = self.ensurePaneContainer(component: component, controller: controller)
                     // The container made in this layout missed the look's block above (a no-op when it already has it).
                     paneContainer.updateIslandBackgroundSource(self.islandSourceView, transition: .immediate)
@@ -4245,7 +4251,7 @@ final class ProfileScreenComponent: Component {
                 return paneContainer
             }
             // The entry's initial pane, only when the data has it (an absent key would never resolve: report I §8).
-            let initialPaneKey = profileInitialPaneKey(entry: controller.entry, availablePanes: component.data?.availablePanes ?? [])
+            let initialPaneKey = profileInitialPaneKey(entry: controller.entry, availablePanes: component.availablePanes)
             var initialStoryFolderId: Int64?
             var initialGiftCollectionId: Int64?
             var switchToMediaTarget: PeerInfoSwitchToMediaTarget?
@@ -4367,7 +4373,7 @@ final class ProfileScreenComponent: Component {
                 let previousKey = self.paneStatus?.0?.key
                 self.paneStatus = status
                 // The collapsed title shows it once the tabs pin (slice 2a).
-                let panes = self.component?.data?.availablePanes ?? []
+                let panes = self.component?.availablePanes ?? []
                 self.headerView.updatePaneStatus(status.0, previousIndex: previousKey.flatMap { panes.firstIndex(of: $0) }, currentIndex: status.0?.key.flatMap { panes.firstIndex(of: $0) })
                 self.core.pageMotion.inputsChanged()
             })

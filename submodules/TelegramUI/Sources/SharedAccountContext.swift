@@ -24,6 +24,8 @@ import ChatListV2Screen
 import PeerInfoUI
 import SettingsUI
 import DGSettingsUI
+import DGPluginsUI
+import DGPluginHost
 import PasscodeUI
 import UrlHandling
 import LegacyMediaPickerUI
@@ -325,6 +327,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     public private(set) var energyUsageSettings: EnergyUsageSettings {
         didSet {
             updateEnhancedPowerSaving(self.energyUsageSettings.enhancedPowerSaving)
+            if let primary = self.activeAccountsValue?.primary {
+                DGPluginManager.shared(accountKey: String(primary.account.id.int64)).setPowerSaving(self.energyUsageSettings.enhancedPowerSaving)
+            }
         }
     }
     
@@ -744,6 +749,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             return true
         })
         |> deliverOnMainQueue).start(next: { primaryId, records, authRecord in
+            if applicationBindings.isMainApp {
+                DGPluginManager.reconcileAccounts(retaining: Set(records.keys.map { String($0.int64) }))
+            }
             var addedSignals: [(AccountRecordId, Signal<AddedAccountResult, NoError>)] = []
             var addedAuthSignal: Signal<UnauthorizedAccount?, NoError> = .single(nil)
             for (id, attributes) in records {
@@ -938,6 +946,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     }
                 }
                 for id in removedIds {
+                    dgRemovePluginAccount(key: String(id.int64))
                     hadUpdates = true
                     if let index = self.activeAccountsValue?.accounts.firstIndex(where: { $0.0 == id }) {
                         self.activeAccountsValue?.accounts.remove(at: index)
@@ -957,7 +966,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     hadUpdates = true
                     self.activeAccountsValue!.primary?.account.postbox.clearCaches()
                     self.activeAccountsValue!.primary?.account.resetCachedData()
+                    DGPluginManager.activateAccount(key: primary.map { String($0.account.id.int64) })
                     self.activeAccountsValue!.primary = primary
+                    if let primary { dgBindPluginAccount(context: primary) }
                 }
                 if self.activeAccountsValue!.currentAuth?.id != authRecord?.0 {
                     hadUpdates = true
