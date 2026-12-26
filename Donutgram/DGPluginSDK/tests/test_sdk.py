@@ -34,6 +34,10 @@ class SDKTests(unittest.TestCase):
             plugin = Path(temporary) / "plugin"
             fixture = Path(temporary) / "fixture.json"
             tool.create(plugin, "dev.example.env")
+            path = plugin / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["permissions"][0]["scope"] = "settings"
+            path.write_text(json.dumps(manifest))
             for mode in ("normal", "settings"):
                 fixture.write_text(json.dumps({} if mode == "normal" else {"environment": {"executionMode": mode}}))
                 (plugin / "main.js").write_text('const _plugin = "donutgram";\ndefinePlugin({async activate(api){if((await api.environment.get()).executionMode!=="' + mode + '")throw Error("wrong mode")}});')
@@ -57,6 +61,8 @@ class SDKTests(unittest.TestCase):
             tool.create(plugin, "dev.example.theme")
             path = plugin / "manifest.json"
             manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["permissions"][0]["scope"] = "settings"
+            path.write_text(json.dumps(manifest))
             for granted in (False, True):
                 if granted:
                     manifest["permissions"].append({"capability": "theme.read", "scope": "currentTheme", "reason": "read appearance"})
@@ -101,7 +107,7 @@ class SDKTests(unittest.TestCase):
             target = Path(temporary)
             scopes = {"messages.intercept": "activeComposer", "messages.send": "chosenRecipient", "messages.edit": "selectedMessages", "messages.delete": "selectedMessages"}
             metadata = {"kind": "donutgram.plugin", "schemaVersion": 1, "id": "dev.example.message-tools", "name": "message tools", "version": "1.0.0", "description": "explicit message automation", "apiVersion": "^1.0.0", "permissions": [{"capability": capability, "scope": scope, "reason": "explicit automation"} for capability, scope in scopes.items()]}
-            metadata["permissions"].extend({"capability": "ui.contribute", "scope": scope, "reason": "message command"} for scope in ("composer", "settings"))
+            metadata["permissions"].extend({"capability": "ui.contribute", "scope": scope, "reason": "message command"} for scope in ("composer", "settings", "messageMenu"))
             (target / "manifest.json").write_text(json.dumps(metadata), encoding="utf-8")
             (target / "main.js").write_text("""
                 const _plugin = "donutgram";
@@ -114,12 +120,14 @@ class SDKTests(unittest.TestCase):
                     await expectDenial("background", "permission_denied");
                     await api.commands.register({id: "send", title: "Send", placement: "composer", run: () => api.messages.send({text: "sent"})});
                     await api.commands.register({id: "settings", title: "Settings", placement: "settings", run: () => expectDenial("settings", "scope_denied")});
-                    await api.messages.edit({text: "edited"});
-                    await api.messages.delete();
+                    await api.commands.register({id: "modify", title: "Modify", placement: "messageMenu", async run() {
+                        await api.messages.edit({text: "edited"});
+                        await api.messages.delete();
+                    }});
                 }});
                 """, encoding="utf-8")
             fixture = {
-                "commands": ["settings", "send"],
+                "commands": ["settings", "modify", "send"],
                 "transforms": [{"id": "command", "input": {"text": ".testdonut", "cancelled": False}, "expectedPatch": {"text": "replacement"}}],
                 "nativeResults": {"messages.send": {"status": "queued"}, "messages.edit": {"status": "edited"}, "messages.delete": {"status": "deletionRequested"}},
                 "expectedNativeCalls": [
@@ -238,6 +246,76 @@ class SDKTests(unittest.TestCase):
         target.write_text(json.dumps(fixture), encoding="utf-8")
         self.assertTrue(tool.mock_test(source, target)["passed"])
 
+    def test_mock_settings_session_disables_network_and_chat_registrations(self):
+        fixture = {"environment": {"executionMode": "settings"}, "commands": ["repository-summary"],
+                   "expectedNetworkCalls": [], "expectedPages": [], "expectedToasts": ["публичная сеть недоступна в этой сборке"]}
+        path = self.single(json.dumps(fixture), "settings.json")
+        self.assertTrue(tool.mock_test(SDK / "examples/public-repository", path)["passed"])
+        source = self.directory / "session"
+        tool.create(source, "dev.example.session")
+        manifest = source / "manifest.json"
+        metadata = json.loads(manifest.read_text())
+        metadata["permissions"].extend([
+            {"capability": "ui.contribute", "scope": "settings", "reason": "page"},
+            {"capability": "ui.transform", "scope": "profile", "reason": "transform"},
+            {"capability": "composer.read", "scope": "activeComposer", "reason": "draft"}
+        ])
+        metadata["optionalPermissions"] = [{"capability": "storage.local", "scope": "pluginAccount", "reason": "save"}]
+        manifest.write_text(json.dumps(metadata))
+        (source / "main.js").write_text("""
+            const _plugin = "donutgram";
+            definePlugin({async activate(api) {
+                const methods = await api.capabilities.list();
+                if (methods['events.subscribe'] || methods['composer.getActiveDraft'] || await api.capabilities.has('composer.read')) throw Error('chat available');
+                await api.events.on('chat.opened', () => {});
+                await api.transforms.register({id:'empty',slot:'profile'}, () => ({hide:[]}));
+                await api.commands.register({id:'chat',title:'Chat',placement:'composer',run(){}});
+                await api.commands.register({id:'local',title:'Local',placement:'settings',async run(){
+                    try { await api.composer.getActiveDraft(); throw Error('read allowed'); }
+                    catch (e) { if (e.code !== 'plugin_disabled') throw e; }
+                    await api.ui.toast(methods['storage.set'] ? 'granted' : 'denied');
+                }});
+            }});
+        """)
+        for allowed in (False, True):
+            path.write_text(json.dumps({"environment": {"executionMode": "settings"}, "commands": ["local"],
+                "grantedOptionalPermissions": metadata["optionalPermissions"] if allowed else [],
+                "expectedToasts": ["granted" if allowed else "denied"]}))
+            result = tool.mock_test(source, path)
+            self.assertEqual(result["commands"], ["local"])
+            self.assertEqual(result["transforms"], [])
+
+    def test_mock_settings_command_cannot_use_chat_adapter(self):
+        source = self.directory / "context"
+        tool.create(source, "dev.example.context")
+        manifest = source / "manifest.json"
+        metadata = json.loads(manifest.read_text())
+        metadata["permissions"][0]["scope"] = "settings"
+        metadata["permissions"].extend([
+            {"capability": "messages.read", "scope": "selectedChats", "reason": "message"},
+            {"capability": "composer.read", "scope": "activeComposer", "reason": "draft"}
+        ])
+        manifest.write_text(json.dumps(metadata))
+        (source / "main.js").write_text("""
+            const _plugin = "donutgram";
+            definePlugin({async activate(api) {
+                const check = async () => {
+                    for (const read of [api.messages.read, api.composer.getActiveDraft]) {
+                        try { await read(); throw Error('unexpected chat access'); }
+                        catch (e) { if (e.code !== 'feature_unavailable') throw e; }
+                    }
+                };
+                const callback = api.ui.callback(check);
+                await api.commands.register({id:'local',title:'Local',placement:'settings',async run(){
+                    await check();
+                    await api.ui.render({id:'page',title:'Page',nodes:[{id:'check',type:'button',title:'Check',callbackId:callback.id}]});
+                }});
+            }});
+        """)
+        path = self.single(json.dumps({"commands": ["local"], "uiEvents": [{"page":"page","node":"check","value":None}],
+            "nativeResults": {"messages.read": []}, "expectedNativeCalls": []}), "context.json")
+        self.assertTrue(tool.mock_test(source, path)["passed"])
+
     def test_public_network_mock_denies_undeclared_origin(self):
         source = self.directory / "network"
         source.mkdir()
@@ -268,12 +346,12 @@ class SDKTests(unittest.TestCase):
     def test_native_bootstrap_adapter_methods_send_exact_parameters(self):
         target = self.directory / "native-adapters"
         target.mkdir()
-        permissions = [{"capability": "ui.contribute", "scope": "settings", "reason": "command"}]
+        permissions = [{"capability": "ui.contribute", "scope": "messageMenu", "reason": "command"}]
         for capability in ["messages.read", "chats.metadata.read", "peers.read", "files.userSelected", "messages.compose", "messages.sendInteractive", "translation.request", "navigation.open"]:
             permissions.append({"capability": capability, "scope": tool.SCOPES[capability][0], "reason": "explicit fixture operation"})
         metadata = {"kind": "donutgram.plugin", "schemaVersion": 1, "id": "dev.example.native-fixture", "name": "native fixture", "version": "1.0.0", "description": "reviewed mock adapter calls", "apiVersion": "^1.0.0", "permissions": permissions}
         (target / "manifest.json").write_text(json.dumps(metadata), encoding="utf-8")
-        (target / "main.js").write_text('const _plugin="donutgram"; export default definePlugin({async activate(api){await api.commands.register({id:"test",title:"test",placement:"settings",async run(){await api.messages.read();await api.chats.metadata();await api.peers.read();const file=await api.files.pick();await api.files.read({handle:file.handle});const prepared=await api.actions.messages.prepare({text:"shown text"});await api.actions.messages.sendInteractive({handle:prepared.handle});await api.actions.messages.compose({text:"draft"});await api.translation.request({targetLanguage:"ru"});await api.navigation.open({screen:"plugins"});}})}});', encoding="utf-8")
+        (target / "main.js").write_text('const _plugin="donutgram"; export default definePlugin({async activate(api){await api.commands.register({id:"test",title:"test",placement:"messageMenu",async run(){await api.messages.read();await api.chats.metadata();await api.peers.read();const file=await api.files.pick();await api.files.read({handle:file.handle});const prepared=await api.actions.messages.prepare({text:"shown text"});await api.actions.messages.sendInteractive({handle:prepared.handle});await api.actions.messages.compose({text:"draft"});await api.translation.request({targetLanguage:"ru"});await api.navigation.open({screen:"plugins"});}})}});', encoding="utf-8")
         methods = [("messages.read", {}), ("chats.metadata", {}), ("peers.read", {}), ("files.pick", {}), ("files.read", {"handle": "file.1"}), ("messages.prepare", {"text": "shown text"}), ("messages.sendInteractive", {"handle": "preview.1"}), ("messages.compose", {"text": "draft"}), ("translation.request", {"targetLanguage": "ru"}), ("navigation.open", {"screen": "plugins"})]
         results = {method: None for method, _ in methods}
         results["files.pick"] = {"handle": "file.1", "name": "selected.txt", "size": 1}

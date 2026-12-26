@@ -4,6 +4,8 @@ start with the plugin documentation at [docs.forktg.surf](https://docs.forktg.su
 
 `tools/dgplugin.py validate-ui page.json` checks native page structure, UTF16 limits and relational numeric/select constraints beyond portable JSON Schema. `test <example> <fixture>` checks reviewed pure example logic with passive native/network fixtures; it is not an iOS or sandbox test.
 
+mock fixtures use the repository app version by default. override `environment.clientVersion` for another version. use `environment.executionMode` set to `"settings"` for a local settings session with a settings grant. list approved optional permissions as `{ "capability": "storage.local", "scope": "pluginAccount" }` entries in `grantedOptionalPermissions`. the mock accepts only declared pairs. chat adapter fixtures require a chat command. run selected-message actions from `messageMenu` or a message selection.
+
 `api.environment.get()` includes `appearance` only with the `theme.read` permission for `currentTheme`. the same applies in settings sessions.
 
 `message.observed` carries the selected message. if the full event exceeds 64 KiB after JSON encoding, its data includes a shortened text and `textTruncated: true`.

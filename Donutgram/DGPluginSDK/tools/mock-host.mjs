@@ -9,14 +9,27 @@ const snapshot = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const fixture = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 const root = path.dirname(fileURLToPath(import.meta.url));
 const bootstrap = fs.readFileSync(path.resolve(root, '../../DGPluginRuntime/Sources/bootstrap.js'), 'utf8');
-const grants = snapshot.manifest.permissions;
 const environment = {clientVersion: snapshot.clientVersion, locale: 'en', appearance: 'light', lowPowerMode: false, executionMode: 'normal', ...fixture.environment};
+const settingsOnly = environment.executionMode === 'settings';
+const settingsMethods = new Set([
+  'environment.get', 'settings.get', 'settings.set', 'capabilities.has', 'capabilities.list',
+  'storage.get', 'storage.set', 'storage.remove', 'storage.keys', 'ui.command.register',
+  'ui.command.unregister', 'ui.render', 'ui.dispose', 'ui.toast', 'assets.image',
+  'theme.get', 'theme.contribute', 'theme.clear'
+]);
+const optional = (snapshot.manifest.optionalPermissions || []).filter(permission =>
+  fixture.grantedOptionalPermissions?.some(grant => grant.capability === permission.capability && grant.scope === permission.scope));
+const grants = [...snapshot.manifest.permissions, ...optional].filter(grant => !settingsOnly ||
+  (grant.capability === 'ui.contribute' && grant.scope === 'settings') ||
+  ['storage.local', 'theme.read', 'theme.contribute'].includes(grant.capability));
+if (settingsOnly) requireHost(grants.some(grant => grant.capability === 'ui.contribute'), 'permission_denied');
 const pluginEnvironment = {...environment};
 if (!grants.some(grant => grant.capability === 'theme.read' && grant.scope === 'currentTheme')) delete pluginEnvironment.appearance;
 const registered = new Map();
 const storage = new Map();
 const toasts = [];
 const pages = new Map();
+const chatPages = new Set();
 const networkCalls = [];
 const assets = new Map();
 const nativeCalls = [];
@@ -25,7 +38,8 @@ const transformReplies = new Map();
 const eventNames = new Set(['plugin.activated', 'account.contextChanged', 'app.foreground', 'theme.changed', 'locale.changed', 'chat.opened', 'chat.closed', 'composer.changed', 'message.observed']);
 let themeTokens = null;
 let gesture = false;
-let chatCommand = false;
+let placement = null;
+let chatAdapter = false;
 let draft = structuredClone(fixture.draft || null);
 let revision = 0;
 let settings = structuredClone({...Object.fromEntries(Object.entries(snapshot.manifest.settingsSchema?.properties || {}).filter(([, value]) => 'default' in value).map(([key, value]) => [key, value.default])), ...fixture.settings});
@@ -69,12 +83,20 @@ function validatePage(page) {
   requireHost(validated.status === 0, 'invalid_argument');
 }
 function host(method, params) {
+  if (settingsOnly) {
+    if (['ui.transform.register', 'messages.interceptor.register'].includes(method)) return params.id;
+    if (['ui.transform.unregister', 'messages.interceptor.unregister', 'events.subscribe', 'events.unsubscribe'].includes(method)) return null;
+    if (method === 'ui.command.register' && params.placement !== 'settings') return params.id;
+    requireHost(settingsMethods.has(method), 'plugin_disabled');
+  }
   const rule = rules[method];
   if (rule) {
     requireHost(grants.some((grant) => grant.capability === rule[0] && grant.scope === rule[1]), 'permission_denied');
     if (rule[2]) requireHost(gesture, 'permission_denied');
   }
-  if (method === 'messages.send') requireHost(chatCommand, 'scope_denied');
+  requireHost(!fixture.unavailable?.includes(method), 'feature_unavailable');
+  if (method === 'messages.send') requireHost(chatAdapter && placement !== null, 'scope_denied');
+  if (['composer.getActiveDraft', 'composer.replaceSelection', 'selection.get'].includes(method)) requireHost(chatAdapter, 'feature_unavailable');
   if (method === 'ui.command.register') {
     assert(grants.some((grant) => grant.capability === 'ui.contribute' && grant.scope === params.placement), 'scope_denied');
     assert(!registered.has(params.id), 'duplicate command');
@@ -89,10 +111,12 @@ function host(method, params) {
   if (method === 'ui.render') {
     validatePage(params);
     for (const node of walkNodes(params.nodes)) if (node.type === 'image') requireHost(assets.has(node.asset), 'stale_handle');
+    if (chatAdapter) chatPages.add(params.id);
+    else chatPages.delete(params.id);
     pages.set(params.id, structuredClone(params));
     return params.id;
   }
-  if (method === 'ui.dispose') { pages.delete(params.id); return null; }
+  if (method === 'ui.dispose') { pages.delete(params.id); chatPages.delete(params.id); return null; }
   if (method === 'theme.contribute') {
     requireHost(Object.keys(params).length === 1 && ['blue', 'green', 'purple', 'orange'].includes(params.accent), 'invalid_argument');
     themeTokens = {accent: params.accent};
@@ -125,7 +149,10 @@ function host(method, params) {
     return structuredClone(fixture.responses[params.url]);
   }
   if (['messages.read', 'messages.send', 'messages.edit', 'messages.delete', 'chats.metadata', 'peers.read', 'navigation.open', 'notifications.local', 'files.pick', 'files.read', 'translation.request', 'messages.prepare', 'messages.sendInteractive', 'messages.compose'].includes(method)) {
-    requireHost(Object.hasOwn(fixture.nativeResults || {}, method), 'feature_unavailable');
+    requireHost(chatAdapter && Object.hasOwn(fixture.nativeResults || {}, method), 'feature_unavailable');
+    if (['messages.read', 'peers.read'].includes(method) || (['messages.edit', 'messages.delete'].includes(method) && !params.handle)) {
+      requireHost(placement === 'messageMenu' || (placement === 'selection' && fixture.selection?.source === 'message'), 'scope_denied');
+    }
     nativeCalls.push({method, params});
     return structuredClone(fixture.nativeResults[method]);
   }
@@ -160,7 +187,7 @@ function host(method, params) {
       'ui.transform.register': ['ui.transform'], 'ui.transform.unregister': ['ui.transform'], 'ui.transform.result': ['ui.transform']
     };
     return Object.fromEntries(Object.entries(methods).map(([name, [capability, scope]]) => [name,
-      !(fixture.unavailable || []).includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
+      (!settingsOnly || settingsMethods.has(name)) && !fixture.unavailable?.includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
     ]));
   }
   if (method === 'environment.get') return pluginEnvironment;
@@ -198,17 +225,19 @@ await vm.runInContext('__dgActivate()', context, {timeout: 250});
 for (const command of fixture.commands || []) {
   assert(registered.has(command), 'command_not_registered');
   gesture = true;
-  chatCommand = ['composer', 'chatToolbar', 'selection', 'messageMenu'].includes(registered.get(command).placement);
+  placement = registered.get(command).placement;
+  chatAdapter = ['composer', 'chatToolbar', 'selection', 'messageMenu'].includes(placement);
   try { await vm.runInContext(`__dgDispatch("command", ${JSON.stringify({id: command})})`, context, {timeout: 250}); }
-  finally { gesture = false; chatCommand = false; }
+  finally { gesture = false; placement = null; chatAdapter = false; }
 }
 for (const event of fixture.uiEvents || []) {
   const page = pages.get(event.page);
   const node = page && [...walkNodes(page.nodes)].find((item) => item.id === event.node);
   assert(node?.callbackId, 'callback_not_registered');
+  chatAdapter = chatPages.has(event.page);
   gesture = true;
   try { await vm.runInContext(`__dgDispatch("ui", ${JSON.stringify({id: node.callbackId, value: event.value})})`, context, {timeout: 250}); }
-  finally { gesture = false; }
+  finally { gesture = false; chatAdapter = false; }
 }
 for (const [index, transform] of (fixture.transforms || []).entries()) {
   assert(transformRegistrations.has(transform.id), 'transform_not_registered');
