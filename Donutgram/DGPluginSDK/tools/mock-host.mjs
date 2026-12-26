@@ -181,19 +181,18 @@ context.__dgNative = (json) => {
 vm.runInContext(bootstrap, context, {timeout: 250});
 vm.runInContext(`__dgConfigure(${JSON.stringify(pluginEnvironment)})`, context, {timeout: 250});
 const modules = new Map();
-async function load(name) {
-  assert(typeof name === 'string' && !name.startsWith('/') && !name.split('/').includes('..') && Object.hasOwn(snapshot.files, name), 'module_not_found');
+function load(name) {
+  assert(typeof name === 'string' && name.endsWith('.js') && Object.hasOwn(snapshot.files, name), 'module_not_found');
   if (modules.has(name)) return modules.get(name);
   const module = new vm.SourceTextModule(snapshot.files[name], {context, identifier: name});
   modules.set(name, module);
-  await module.link((specifier, referencing) => {
-    assert(specifier.startsWith('./'), 'module_not_found');
-    const resolved = path.posix.join(path.posix.dirname(referencing.identifier), specifier);
-    return load(resolved);
-  });
   return module;
 }
-const entry = await load(snapshot.manifest.entry || 'main.js');
+const entry = load(snapshot.manifest.entry || 'main.js');
+await entry.link((specifier, referencing) => {
+  const parent = referencing.identifier.slice(0, referencing.identifier.lastIndexOf('/') + 1);
+  return load(specifier.startsWith('./') ? parent + specifier.slice(2) : specifier);
+});
 await entry.evaluate({timeout: 250});
 await vm.runInContext('__dgActivate()', context, {timeout: 250});
 for (const command of fixture.commands || []) {

@@ -177,6 +177,25 @@ class SDKTests(unittest.TestCase):
         fixture.write_text(json.dumps({"unavailable": ["storage.get"]}), encoding="utf-8")
         self.assertTrue(tool.mock_test(target, fixture)["passed"])
 
+    def test_mock_resolves_exact_installed_module_paths(self):
+        target = self.directory / "modules"
+        tool.create(target, "dev.example.modules")
+        (target / "lib").mkdir()
+        (target / "lib/helper.js").write_text('import "./leaf.js"; import "root.js";')
+        (target / "lib/leaf.js").write_text('export const leaf = 1;')
+        (target / "root.js").write_text('export const root = 1;')
+        main = target / "main.js"
+        source = main.read_text()
+        fixture = self.single("{}", "modules.json")
+        for path in ["./lib/helper.js", "lib/helper.js", "./lib/../root.js", "./lib/./helper.js", "./lib//helper.js", "/root.js", "../root.js"]:
+            with self.subTest(path=path):
+                main.write_text(source.replace("export default", f'import "{path}"; export default'))
+                if path in ("./lib/helper.js", "lib/helper.js"):
+                    self.assertTrue(tool.mock_test(target, fixture)["passed"])
+                else:
+                    with self.assertRaisesRegex(tool.ValidationError, "module_not_found"):
+                        tool.mock_test(target, fixture)
+
     def test_examples_and_mock_host(self):
         for name in ["quiet-links", "templates", "selected-text", "public-repository", "native-controls", "profile-empty", "unread-first", "message-tools"]:
             with self.subTest(example=name):
