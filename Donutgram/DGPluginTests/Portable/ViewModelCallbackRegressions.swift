@@ -262,6 +262,37 @@ private func checkEventQuota() throws {
     manager.nativeRequest = nil
 }
 
+private func checkSameSlotStorage() throws {
+    let manager = DGPluginManager.shared(accountKey: "same-slot-storage")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let id = try installFixture(manager, fixture("""
+        await api.transforms.register({id:'list',slot:'chatList'},async ({items}) => {
+            if (items[0].unread === 2) await api.storage.set('seen',true);
+            return {hidden:(await api.storage.get('seen')) ? ['item'] : []};
+        });
+        """, permissions: [
+            DGPluginPermission(capability: "ui.transform", scope: "chatList", reason: "test"),
+            DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "test")
+        ]))
+    func check(_ unread: Double, visible: Bool) {
+        let row = DGPluginJSON.object(["handle": .string("item"), "title": .string("chat"), "unread": .number(unread), "pinned": .bool(false)])
+        let anchor = DGPluginJSON.object(["handle": .string("anchor"), "title": .string("other"), "unread": .number(0), "pinned": .bool(false)])
+        let input = DGPluginJSON.object(["items": .array([row, anchor])])
+        let done = DispatchSemaphore(value: 0)
+        XCTAssertNil(manager.resolvedViewModel(slot: "chatList", input: input, update: { done.signal() }))
+        XCTAssertTrue(done.wait(timeout: .now() + 4) == .success)
+        XCTAssertEqual(manager.resolvedViewModel(slot: "chatList", input: input, update: {}), visible ? input : .object(["items": .array([anchor])]))
+    }
+    check(1, visible: true)
+    let before = manager.viewTransformState(slot: "chatList")
+    check(2, visible: false)
+    XCTAssertTrue(manager.viewTransformState(slot: "chatList").requiresUpdate(from: before))
+    check(1, visible: false)
+    try hostResult { manager.remove(id: id, completion: $0) }
+}
+
 private func checkCrossSlotStorage() throws {
     let manager = DGPluginManager.shared(accountKey: "cross-slot-storage")
     manager.setAccountActive(true)
@@ -305,6 +336,7 @@ private func checkCrossSlotStorage() throws {
 }
 
 func runViewModelCallbackRegressions() throws {
+    try checkSameSlotStorage()
     try checkCrossSlotStorage()
     try checkInterceptorResume()
     try checkEventQuota()
