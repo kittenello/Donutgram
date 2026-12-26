@@ -175,7 +175,8 @@ func dgPluginPermissionTitle(_ permission: DGPluginPermission, russian: Bool) ->
     let scope: String
     switch (permission.capability, permission.scope) {
     case ("ui.transform", "profile"): scope = dgPluginTr(russian, "профиль", "profile")
-    case ("ui.transform", "chatList"): scope = dgPluginTr(russian, "список чатов", "chat list")
+    case ("ui.transform", "chatList"):
+        return dgPluginTr(russian, "Чтение названий чатов, счётчиков непрочитанных и статуса закрепления, сортировка и скрытие чатов", "Read chat names, unread counts and pinned status, reorder and hide chats")
     case ("ui.transform", "displayLinks"): scope = dgPluginTr(russian, "ссылки", "links")
     case ("ui.contribute", "settings"): scope = dgPluginTr(russian, "настройки", "settings")
     case ("ui.contribute", "composer"): scope = dgPluginTr(russian, "поле ввода", "composer")
