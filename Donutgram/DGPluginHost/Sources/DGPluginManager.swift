@@ -486,6 +486,18 @@ public struct DGPluginViewTransformState: Equatable {
     }
 }
 
+public struct DGPluginInstallReview {
+    fileprivate let id: String?
+    fileprivate let digest: String?
+    fileprivate let grants: Set<String>
+
+    public init(existing: DGPluginInstallation?) {
+        self.id = existing?.id
+        self.digest = existing?.digest
+        self.grants = Set((existing?.grants ?? []).map(DGPluginPolicy.permissionKey))
+    }
+}
+
 public final class DGPluginManager {
     private static let registryLock = NSLock()
     private static var registry: [String: DGPluginManager] = [:]
@@ -1330,7 +1342,7 @@ public final class DGPluginManager {
         return nil
     }
 
-    public func install(_ preview: DGVerifiedPluginPackage, completion: @escaping (Result<String, DGPluginError>) -> Void) {
+    public func install(_ preview: DGVerifiedPluginPackage, review: DGPluginInstallReview? = nil, completion: @escaping (Result<String, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
                 try self.requireAccount()
@@ -1340,7 +1352,14 @@ public final class DGPluginManager {
                 guard !(self.coordinator.state.revokedPublishers ?? []).contains(package.publisherIdentity) else { throw DGPluginError(code: "source_revoked", message: "this publisher key has been revoked on this device") }
                 let previousState = self.coordinator.state
                 var record: DGPluginStoredRecord
-                if let existing = self.coordinator.state.installations.first(where: { $0.manifest.id == package.manifest.id }) {
+                let installed = self.coordinator.state.installations.first(where: { $0.manifest.id == package.manifest.id })
+                if let review {
+                    let grants = installed.map { Set(self.account($0).grants.map(DGPluginPolicy.permissionKey)) } ?? []
+                    guard review.id == installed?.id, review.digest == installed?.digest, review.grants == grants else {
+                        throw DGPluginError(code: "revision_conflict", message: "installation changed after review")
+                    }
+                }
+                if let existing = installed {
                     if let error = self.updateError(package, manifest: existing.manifest, removing: existing.removing, trust: existing.trust, publisher: existing.publisherIdentity) {
                         throw error
                     }
@@ -1403,7 +1422,7 @@ public final class DGPluginManager {
         return left > right
     }
 
-    public func setEnabled(id: String, enabled: Bool, reviewedDigest: String? = nil, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
+    public func setEnabled(id: String, enabled: Bool, reviewedDigest: String? = nil, approved: [DGPluginPermission] = [], completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         coordinator.queue.async {
             do {
                 try self.requireAccount()
@@ -1420,7 +1439,11 @@ public final class DGPluginManager {
                         let declared = Set((record.manifest.permissions + record.manifest.optionalPermissions).map(DGPluginPolicy.permissionKey))
                         let retained = account.grants.filter { declared.contains(DGPluginPolicy.permissionKey($0)) }
                         let keys = Set(retained.map(DGPluginPolicy.permissionKey))
-                        account.grants = retained + record.manifest.permissions.filter { !keys.contains(DGPluginPolicy.permissionKey($0)) }
+                        let missing = record.manifest.permissions.filter { !keys.contains(DGPluginPolicy.permissionKey($0)) }
+                        guard Set(missing.map(DGPluginPolicy.permissionKey)) == Set(approved.map(DGPluginPolicy.permissionKey)) else {
+                            throw DGPluginError(code: "revision_conflict", message: "required permissions changed after review")
+                        }
+                        account.grants = retained + missing
                         account.deniedSettingsPermissions?.subtract(account.grants.map(DGPluginPolicy.permissionKey))
                     }
                 }

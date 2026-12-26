@@ -472,7 +472,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let owner = UUID()
         try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
         XCTAssertFalse(self.manager.interceptsOutgoingMessages)
-        try self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, completion: $0) }.get()
+        try self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, approved: package.manifest.permissions, completion: $0) }.get()
         XCTAssertTrue(self.manager.interceptsOutgoingMessages)
         self.manager.closeSettings(id: id, owner: owner)
         try self.result { self.manager.runCommand(installationId: id, commandId: "verify", completion: $0) }.get()
@@ -567,13 +567,27 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertNotEqual(item.state, .running)
     }
 
+    func testChangedGrantsInvalidateInstallAndEnableReview() throws {
+        let first = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "store settings")
+        let second = DGPluginPermission(capability: "theme.read", scope: "currentTheme", reason: "read theme")
+        let package = try self.package(permissions: [first, second], body: "")
+        let id = try self.install(package, permissions: [first])
+        let review = DGPluginInstallReview(existing: self.manager.installations.first { $0.id == id })
+        try self.result { self.manager.setGrants(id: id, permissions: [], completion: $0) }.get()
+        let attempt = self.result { self.manager.install(package, review: review, completion: $0) }
+        if case let .failure(error) = attempt { XCTAssertEqual(error.code, "revision_conflict") } else { XCTFail("stale install review accepted") }
+        let enable = self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, approved: [second], completion: $0) }
+        if case let .failure(error) = enable { XCTAssertEqual(error.code, "revision_conflict") } else { XCTFail("unreviewed grant accepted") }
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.grants.count, 0)
+    }
+
     func testReviewedEnableGrantsOnlyRequiredCapabilities() throws {
         let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "store replacements")
         let optional = DGPluginPermission(capability: "theme.read", scope: "currentTheme", reason: "optional appearance")
         let package = try self.package(permissions: [storage], optionalPermissions: [optional], body: "await api.storage.set('started',true);")
         let id = try self.install(package)
         XCTAssertThrowsError(try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get())
-        try self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, completion: $0) }.get()
+        try self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, approved: package.manifest.permissions, completion: $0) }.get()
         let item = try XCTUnwrap(self.manager.installations.first { $0.id == id })
         XCTAssertEqual(item.grants, [storage])
         XCTAssertEqual(item.state, .running)
@@ -634,7 +648,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let package = try self.package(permissions: [permission], body: "throw Error('paused plugin must not run');")
         let id = try self.install(package)
         self.manager.setGloballyEnabled(false)
-        let result = self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, completion: $0) }
+        let result = self.result { self.manager.setEnabled(id: id, enabled: true, reviewedDigest: package.digest, approved: package.manifest.permissions, completion: $0) }
         guard case let .failure(error) = result else { return XCTFail("a reviewed toggle enabled a paused plugin") }
         XCTAssertEqual(error.code, "plugin_disabled")
         XCTAssertFalse(self.manager.globallyEnabled)

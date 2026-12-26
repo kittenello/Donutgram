@@ -664,20 +664,20 @@ private final class DGPluginPage {
         if key.hasPrefix("enabled:") {
             let id = String(key.dropFirst(8))
             guard self.manager.globallyEnabled, let item = self.installation(id) else { self.refresh(); return }
+            // Turning a plugin on grants the required permissions it does not hold yet: all of them the first time, the
+            // ones an update added, the ones the user revoked. The switch names them and asks first.
+            let granted = Set(item.grants.map(DGPluginPolicy.permissionKey))
+            let missing = value ? item.manifest.permissions.filter({ !granted.contains(DGPluginPolicy.permissionKey($0)) }) : []
             let enable = { [weak self] in
                 guard let self else { return }
                 let request = UUID()
                 self.enableRequests[id] = request
-                self.manager.setEnabled(id: id, enabled: value, reviewedDigest: item.digest) { [weak self] result in
+                self.manager.setEnabled(id: id, enabled: value, reviewedDigest: item.digest, approved: missing) { [weak self] result in
                     guard let self, self.enableRequests[id] == request else { return }
                     self.enableRequests.removeValue(forKey: id)
                     self.complete(result)
                 }
             }
-            // Turning a plugin on grants the required permissions it does not hold yet: all of them the first time, the
-            // ones an update added, the ones the user revoked. The switch names them and asks first.
-            let granted = Set(item.grants.map(DGPluginPolicy.permissionKey))
-            let missing = value ? item.manifest.permissions.filter({ !granted.contains(DGPluginPolicy.permissionKey($0)) }) : []
             if missing.isEmpty {
                 enable()
             } else if let controller = self.controller {

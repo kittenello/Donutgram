@@ -345,33 +345,34 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
             return
         }
         let enable = self.enabledSwitch.isOn && self.manager.globallyEnabled
+        let existing = self.manager.installations.first { $0.manifest.id == self.package.manifest.id }
+        let review = DGPluginInstallReview(existing: existing)
         if enable {
-            let existing = self.manager.installations.first { $0.manifest.id == self.package.manifest.id }
             let granted = Set((existing?.grants ?? []).map(DGPluginPolicy.permissionKey))
             let missing = self.package.manifest.permissions.filter { !granted.contains(DGPluginPolicy.permissionKey($0)) }
             if !missing.isEmpty {
                 dgConfirmPluginAccess(context: self.context, controller: self, name: self.package.manifest.name, missing: missing, cancel: {}, enable: { [weak self] in
-                    self?.install(enable: true)
+                    self?.install(enable: true, review: review, approved: missing)
                 })
                 return
             }
         }
-        self.install(enable: enable)
+        self.install(enable: enable, review: review, approved: [])
     }
 
-    private func install(enable: Bool) {
+    private func install(enable: Bool, review: DGPluginInstallReview, approved: [DGPluginPermission]) {
         guard !self.busy, !self.leaving, self.installedId == nil else { return }
         self.busy = true
         self.errorLabel.text = nil
         let wasUpdate = self.previousVersion != nil
         self.update()
-        self.manager.install(self.package) { [weak self] result in
+        self.manager.install(self.package, review: review) { [weak self] result in
             guard let self, !self.leaving else { return }
             switch result {
             case let .failure(error): self.failed(error)
             case let .success(id):
                 if enable && self.manager.globallyEnabled {
-                    self.manager.setEnabled(id: id, enabled: true, reviewedDigest: self.package.digest) { [weak self] result in
+                    self.manager.setEnabled(id: id, enabled: true, reviewedDigest: self.package.digest, approved: approved) { [weak self] result in
                         guard let self, !self.leaving else { return }
                         switch result {
                         case .success: self.finished(id: id, update: wasUpdate)
