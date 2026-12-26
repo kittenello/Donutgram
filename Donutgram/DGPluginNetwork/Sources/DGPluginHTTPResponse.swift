@@ -15,18 +15,22 @@ public struct DGPluginHTTPResponse {
 
     public static func parse(_ data: Data, method: String, endOfStream: Bool) throws -> DGPluginHTTPResponse? {
         guard data.count <= 96 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "public response exceeds wire quota") }
+        return try parseResponse(data, method: method, endOfStream: endOfStream, headerBudget: 16 * 1024, remainingInterim: 8)
+    }
+
+    private static func parseResponse(_ data: Data, method: String, endOfStream: Bool, headerBudget: Int, remainingInterim: Int) throws -> DGPluginHTTPResponse? {
         guard let boundary = data.range(of: Data([13, 10, 13, 10])) else {
             let partialBoundary = (1 ... 3).contains { length in
-                data.count - length <= 16 * 1024 && data.suffix(length).elementsEqual([UInt8(13), 10, 13].prefix(length))
+                data.count - length <= headerBudget && data.suffix(length).elementsEqual([UInt8(13), 10, 13].prefix(length))
             }
-            guard data.count <= 16 * 1024 || partialBoundary, !endOfStream else { throw DGPluginError(code: "invalid_response", message: "public response headers are missing or oversized") }
+            guard data.count <= headerBudget || partialBoundary, !endOfStream else { throw DGPluginError(code: "invalid_response", message: "public response headers are missing or oversized") }
             return nil
         }
-        guard boundary.lowerBound <= 16 * 1024, let headerText = String(data: data[..<boundary.lowerBound], encoding: .utf8), headerText.unicodeScalars.allSatisfy({ $0.value == 9 || $0.value == 10 || $0.value == 13 || ($0.value >= 32 && $0.value <= 126) }) else { throw DGPluginError(code: "invalid_response", message: "invalid public response headers") }
+        guard boundary.lowerBound - data.startIndex <= headerBudget, let headerText = String(data: data[..<boundary.lowerBound], encoding: .utf8), headerText.unicodeScalars.allSatisfy({ $0.value == 9 || $0.value == 10 || $0.value == 13 || ($0.value >= 32 && $0.value <= 126) }) else { throw DGPluginError(code: "invalid_response", message: "invalid public response headers") }
         let lines = headerText.components(separatedBy: "\r\n")
         guard let statusLine = lines.first, statusLine.utf8.count <= 256 else { throw DGPluginError(code: "invalid_response", message: "invalid status line") }
         let pieces = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false)
-        guard pieces.count >= 2, ["HTTP/1.1", "HTTP/1.0"].contains(String(pieces[0])), pieces[1].count == 3, pieces[1].utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let status = Int(pieces[1]), status >= 200, status <= 599 else { throw DGPluginError(code: "invalid_response", message: "unsupported public response status") }
+        guard pieces.count >= 2, ["HTTP/1.1", "HTTP/1.0"].contains(String(pieces[0])), pieces[1].count == 3, pieces[1].utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let status = Int(pieces[1]), status >= 100, status <= 599 else { throw DGPluginError(code: "invalid_response", message: "unsupported public response status") }
         guard !(300 ... 399).contains(status) else { throw DGPluginError(code: "redirect_denied", message: "public request redirects are not followed") }
         guard lines.count <= 65 else { throw DGPluginError(code: "quota_exceeded", message: "too many response headers") }
         var headers: [String: String] = [:]
@@ -43,6 +47,17 @@ public struct DGPluginHTTPResponse {
             } else {
                 headers[name] = value
             }
+        }
+        if status < 200 {
+            guard [100, 102, 103].contains(status), pieces[0] == "HTTP/1.1",
+                  headers["content-length"] == nil, headers["transfer-encoding"] == nil else {
+                throw DGPluginError(code: "invalid_response", message: "unsupported interim response")
+            }
+            let consumed = boundary.upperBound - data.startIndex
+            guard remainingInterim > 0, consumed <= headerBudget else {
+                throw DGPluginError(code: "quota_exceeded", message: "too many interim response headers")
+            }
+            return try parseResponse(data[boundary.upperBound...], method: method, endOfStream: endOfStream, headerBudget: headerBudget - consumed, remainingInterim: remainingInterim - 1)
         }
         guard headers["content-encoding"] == nil || headers["content-encoding"]?.lowercased() == "identity" else { throw DGPluginError(code: "invalid_response", message: "compressed responses are not accepted") }
         guard headers["transfer-encoding"] == nil || headers["transfer-encoding"]?.lowercased() == "chunked", headers["transfer-encoding"] == nil || headers["content-length"] == nil else { throw DGPluginError(code: "invalid_response", message: "ambiguous response framing") }

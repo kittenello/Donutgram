@@ -55,6 +55,25 @@ final class DGPluginNetworkTests: XCTestCase {
         }
     }
 
+    func testInterimHeadersRequireFinalResponse() throws {
+        let hints = "HTTP/1.1 103 Early Hints\r\nLink: <u>; rel=preload\r\nETag: transient\r\n\r\n"
+        let final = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+        let wire = Data(("HTTP/1.1 100 Continue\r\n\r\n" + hints + final).utf8)
+        for length in 1..<wire.count {
+            XCTAssertNil(try DGPluginHTTPResponse.parse(wire.prefix(length), method: "GET", endOfStream: false))
+        }
+        let response = try XCTUnwrap(DGPluginHTTPResponse.parse(wire, method: "GET", endOfStream: true))
+        XCTAssertEqual(response.status, 200)
+        XCTAssertEqual(response.body, Data("ok".utf8))
+        XCTAssertTrue(response.headers.isEmpty)
+        for invalid in [hints, hints + "HTTP/1.1 302 Found\r\n\r\n", "HTTP/1.1 101 Upgrade\r\n\r\n" + final,
+                        "HTTP/1.1 103 Early Hints\r\nContent-Length: 1\r\n\r\n" + final,
+                        String(repeating: hints, count: 9) + final,
+                        hints + "HTTP/1.1 200 OK\r\nX-Test: " + String(repeating: "a", count: 16340) + "\r\n\r\n"] {
+            XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data(invalid.utf8), method: "GET", endOfStream: true))
+        }
+    }
+
     func testChunkedBodyAndClosureFraming() throws {
         let prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
         let wire = Data((prefix + "2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n").utf8)
