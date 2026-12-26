@@ -39,6 +39,17 @@ class SDKTests(unittest.TestCase):
                 (plugin / "main.js").write_text('const _plugin = "donutgram";\ndefinePlugin({async activate(api){if((await api.environment.get()).executionMode!=="' + mode + '")throw Error("wrong mode")}});')
                 self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_mock_client_version_matches_app_and_respects_fixture(self):
+        target = self.directory / "version"
+        tool.create(target, "dev.example.version")
+        versions = SDK.parents[1] / "versions.json"
+        current = json.loads(versions.read_text(encoding="utf-8"))["app"] if versions.is_file() else "13.2"
+        for environment, expected in [({}, current), ({"clientVersion": "23.1.4"}, "23.1.4")]:
+            with self.subTest(environment=environment):
+                fixture = self.single(json.dumps({"environment": environment, "expectedToasts": [expected]}), "version.json")
+                (target / "main.js").write_text('const _plugin="donutgram"; definePlugin({async activate(api){await api.ui.toast((await api.environment.get()).clientVersion)}});')
+                self.assertTrue(tool.mock_test(target, fixture)["passed"])
+
     def test_environment_theme_permission(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

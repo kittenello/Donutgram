@@ -10,7 +10,7 @@ const fixture = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 const root = path.dirname(fileURLToPath(import.meta.url));
 const bootstrap = fs.readFileSync(path.resolve(root, '../../DGPluginRuntime/Sources/bootstrap.js'), 'utf8');
 const grants = snapshot.manifest.permissions;
-const environment = {clientVersion: '13.2', locale: 'en', appearance: 'light', lowPowerMode: false, executionMode: 'normal', ...fixture.environment};
+const environment = {clientVersion: snapshot.clientVersion, locale: 'en', appearance: 'light', lowPowerMode: false, executionMode: 'normal', ...fixture.environment};
 const pluginEnvironment = {...environment};
 if (!grants.some(grant => grant.capability === 'theme.read' && grant.scope === 'currentTheme')) delete pluginEnvironment.appearance;
 const registered = new Map();

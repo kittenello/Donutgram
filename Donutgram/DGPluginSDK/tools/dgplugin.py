@@ -17,16 +17,22 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 
 
+CLIENT_VERSION_PATTERN = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3})?")
+
+
 def current_client_version():
     """The app version a package may require, from the repository's versions.json (13.2 outside the repository)."""
     try:
         app = json.loads((Path(__file__).resolve().parents[3] / "versions.json").read_text(encoding="utf-8"))["app"]
-        return tuple((list(map(int, app.split("."))) + [0, 0])[:3])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return (13, 2, 0)
+        if isinstance(app, str) and CLIENT_VERSION_PATTERN.fullmatch(app):
+            return app
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return "13.2"
 
 
-CLIENT_VERSION = current_client_version()
+CLIENT_VERSION_TEXT = current_client_version()
+CLIENT_VERSION = tuple((list(map(int, CLIENT_VERSION_TEXT.split("."))) + [0])[:3])
 SCOPES = {
     "ui.contribute": ["settings", "composer", "selection", "messageMenu", "chatToolbar"],
     "ui.transform": ["profile", "chatList", "displayLinks"],
@@ -219,7 +225,7 @@ def manifest(value):
     semver(value.get("version"))
     require(value.get("apiVersion") in {"^1.0.0", "1.0.0"}, "unsupported api")
     client = value.get("minClientVersion", "13.2")
-    require(isinstance(client, str) and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3})?", client), "invalid minimum client")
+    require(isinstance(client, str) and CLIENT_VERSION_PATTERN.fullmatch(client), "invalid minimum client")
     require(tuple((list(map(int, client.split("."))) + [0, 0])[:3]) <= CLIENT_VERSION, "newer client required")
     entry = safe_path(value.get("entry", "main.js"))
     require(entry.endswith(".js"), "source entry required")
@@ -403,7 +409,7 @@ def mock_test(source, fixture):
     metadata, files = read_package(source)
     with tempfile.TemporaryDirectory(prefix="dgplugin-mock-") as directory:
         snapshot = Path(directory) / "package.json"
-        snapshot.write_text(json.dumps({"manifest": metadata, "files": {key: value.decode("utf-8") for key, value in files.items() if key.endswith(".js")}, "resources": {key: True for key in files if Path(key).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}}}), encoding="utf-8")
+        snapshot.write_text(json.dumps({"clientVersion": CLIENT_VERSION_TEXT, "manifest": metadata, "files": {key: value.decode("utf-8") for key, value in files.items() if key.endswith(".js")}, "resources": {key: True for key in files if Path(key).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}}}), encoding="utf-8")
         process = subprocess.run(["node", "--experimental-vm-modules", str(ROOT / "tools/mock-host.mjs"), str(snapshot), str(Path(fixture).resolve())], timeout=5, capture_output=True, text=True)
         require(process.returncode == 0, process.stderr.strip() or "mock host failed")
         return json.loads(process.stdout)
