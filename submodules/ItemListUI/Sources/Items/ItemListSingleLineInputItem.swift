@@ -508,13 +508,14 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
             return
         }
         let isHidden: Bool
+        let isEmpty = self.textNode.textField.text?.isEmpty ?? true
         switch item.clearType {
             case .none:
                 isHidden = true
             case .always:
-                isHidden = item.text.isEmpty
+                isHidden = isEmpty
             case .onFocus:
-                isHidden = !self.textNode.textField.isFirstResponder || item.text.isEmpty
+                isHidden = !self.textNode.textField.isFirstResponder || isEmpty
         }
         self.clearIconNode.isHidden = isHidden
         self.clearButtonNode.isHidden = isHidden
@@ -542,6 +543,7 @@ public class ItemListSingleLineInputItemNode: ListViewItemNode, UITextFieldDeleg
     }
     
     private func textUpdated(_ text: String) {
+        self.updateClearButtonVisibility()
         self.item?.textUpdated(text)
     }
     
