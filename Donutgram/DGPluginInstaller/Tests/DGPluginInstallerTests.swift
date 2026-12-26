@@ -13,6 +13,17 @@ final class DGPluginInstallerTests: XCTestCase {
         return Data(("const _plugin = \"donutgram\";\nconst manifest = " + (metadata ?? self.metadata) + ";\n" + suffix).utf8)
     }
 
+    func testEmptyAndOversizedPackagesHaveDistinctErrors() {
+        for (size, code) in [(0, "empty_package"), (8 * 1024 * 1024 + 1, "package_limit")] {
+            do {
+                _ = try DGPluginInstaller.preview(data: Data(count: size), fileName: "test.dgplugin")
+                XCTFail("unexpected package size accepted")
+            } catch {
+                XCTAssertEqual((error as? DGPluginError)?.code, code)
+            }
+        }
+    }
+
     func testCombinedDefaultReplyLimit() throws {
         var fields: [String: DGPluginJSON] = [:]
         for i in 0 ..< 16 {

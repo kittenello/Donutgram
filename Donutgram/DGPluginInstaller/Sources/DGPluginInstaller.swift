@@ -36,7 +36,8 @@ public enum DGPluginInstaller {
     }
 
     public static func preview(data: Data, fileName: String) throws -> DGVerifiedPluginPackage {
-        guard !data.isEmpty, data.count <= 8 * 1024 * 1024 else { throw self.error("package_limit", "plugin package exceeds limits") }
+        guard !data.isEmpty else { throw self.error("empty_package", "plugin package is empty") }
+        guard data.count <= 8 * 1024 * 1024 else { throw self.error("package_limit", "plugin package exceeds limits") }
         let data = data.withUnsafeBytes { Data(bytes: $0.baseAddress!, count: $0.count) }
         let files: [String: Data]
         let json: DGPluginJSON

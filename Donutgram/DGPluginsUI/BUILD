@@ -26,6 +26,6 @@ swift_library(
 swift_binary(
     name = "DGPluginPageSchemaChecks",
     testonly = True,
-    srcs = ["Sources/DGPluginPageSchema.swift", "Tests/SchemaMain.swift"],
+    srcs = ["Sources/DGPluginPageSchema.swift", "Sources/DGPluginTexts.swift", "Tests/SchemaMain.swift"],
     deps = ["//Donutgram/DGPluginModel:DGPluginModel"],
 )

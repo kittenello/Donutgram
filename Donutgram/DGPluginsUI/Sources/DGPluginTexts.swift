@@ -114,7 +114,11 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
         return tr("Файл плагина больше 8 МБ.", "The plugin file is larger than 8 MB.")
     case "not_plugin":
         return tr("Этот файл не является плагином.", "This file is not a plugin.")
-    case "invalid_argument", "invalid_metadata", "invalid_manifest", "invalid_archive", "invalid_entry", "invalid_source", "invalid_path",
+    case "empty_package":
+        return tr("Файл плагина пуст. Запросите у автора полный файл.", "The plugin file is empty. Ask the author for the complete file.")
+    case "invalid_argument":
+        return tr("Недопустимое значение. Проверьте введённые данные и повторите действие.", "Invalid value. Check the input and try again.")
+    case "invalid_metadata", "invalid_manifest", "invalid_archive", "invalid_entry", "invalid_source", "invalid_path",
          "invalid_signature", "unknown_field", "unsupported_resource", "invalid_permissions", "invalid_settings", "invalid_identity",
          "invalid_origin", "invalid_profile", "invalid_icon", "invalid_package":
         return tr("Файл плагина повреждён или не соответствует формату", "The plugin file is damaged or does not follow the format") + " (" + error.code + ")."

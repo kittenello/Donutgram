@@ -42,6 +42,16 @@ struct DGPluginPageSchemaTests {
             throw DGPluginError(code: "test_failure", message: "numeric draft hides an external update or interrupts typing")
         }
 
+        for russian in [true, false] {
+            let argument = dgPluginErrorDescription(DGPluginError(code: "invalid_argument", message: "the plugin interface reported an error"), russian: russian)
+            let empty = dgPluginErrorDescription(DGPluginError(code: "empty_package", message: "plugin package is empty"), russian: russian)
+            let oversized = dgPluginErrorDescription(DGPluginError(code: "package_limit", message: "plugin package exceeds limits"), russian: russian)
+            precondition(argument.contains(russian ? "значение" : "value"))
+            precondition(empty.contains(russian ? "пуст" : "empty") && !empty.contains("8"))
+            precondition(oversized.contains("8"))
+            passed += 1
+        }
+
         var typed: String? = "ab"
         var persisted: DGPluginJSON = .string("a")
         let applyText = { dgPluginSettingLiveText(draft: typed, savedValue: nil, currentValue: persisted) }
