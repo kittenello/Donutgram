@@ -51,13 +51,34 @@ public typealias DGPluginNativeRequest = (String, String, DGPluginJSON, @escapin
 
 public typealias DGPluginNativeRenderer = (String, DGPluginJSON, String, @escaping () -> Bool, @escaping (String) -> Data?, @escaping (String, DGPluginJSON) -> Void, @escaping () -> Void) -> Result<() -> Void, DGPluginError>
 
+private final class DGPluginRateLimits {
+    var requests = 0
+    var windowStart = ProcessInfo.processInfo.systemUptime
+    var networkCount = 0
+    var messageActionTimes: [TimeInterval] = []
+    var noticeTimes: [TimeInterval] = []
+    var retryScheduled = false
+
+    func refresh(at now: TimeInterval) {
+        if now - windowStart >= 60 {
+            windowStart = now
+            requests = 0
+            networkCount = 0
+        }
+    }
+}
+
 private final class DGPluginExecution {
+    let limits: DGPluginRateLimits
+
+    init(limits: DGPluginRateLimits) {
+        self.limits = limits
+    }
+
     var settingsOnly = false
     let generation = UUID()
     var runtime: DGPluginRuntime?
     var state: DGPluginState = .starting
-    var requests = 0
-    var windowStart = ProcessInfo.processInfo.systemUptime
     var gestureUntil = 0.0
     var commandEpoch = UUID()
     var chatCommandRequest: DGPluginNativeRequest?
@@ -76,7 +97,6 @@ private final class DGPluginExecution {
     /// Pages that closed while a render of the same id was on its way: they share its token, so the render decides.
     var pagesClosedDuringRender = Set<String>()
     var networkRequests: [UUID: () -> Void] = [:]
-    var networkCount = 0
     var nativeCleanup: [UUID: () -> Void] = [:]
     var transforms: [String: DGPluginRegisteredTransform] = [:]
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
@@ -95,9 +115,6 @@ private final class DGPluginExecution {
     var eventQuotaHit = false
     var eventResumeScheduled = false
     var themeTokens: DGPluginJSON = .object([:])
-    /// Uptimes of the last minute's direct message actions (send, edit, delete), for their rate limit.
-    var messageActionTimes: [TimeInterval] = []
-    var noticeTimes: [TimeInterval] = []
     /// Running estimate of the account storage's encoded size, computed on first use.
     var storageBytes: Int?
 }
@@ -484,6 +501,7 @@ public final class DGPluginManager {
     private var deferredViewUpdates: [String: [() -> Void]] = [:]
     private var observers: [UUID: () -> Void] = [:]
     private var executions: [String: DGPluginExecution] = [:]
+    private var rateLimits: [String: DGPluginRateLimits] = [:]
     /// The open settings screens of each installation. They belong to the manager, not to a runtime: leaving the
     /// foreground stops every runtime, and reconcile starts a settings session again while one of its screens is open.
     private var settingsOwners: [String: Set<UUID>] = [:]
@@ -510,8 +528,8 @@ public final class DGPluginManager {
     #if DG_PLUGIN_TESTS
     public func setTestRequestWindow(id: String, requests: Int, remaining: TimeInterval) {
         coordinator.queue.sync {
-            self.executions[id]?.requests = requests
-            self.executions[id]?.windowStart = ProcessInfo.processInfo.systemUptime + remaining - 60
+            self.executions[id]?.limits.requests = requests
+            self.executions[id]?.limits.windowStart = ProcessInfo.processInfo.systemUptime + remaining - 60
         }
     }
 
@@ -554,6 +572,7 @@ public final class DGPluginManager {
             manager?.removed = true
             manager?.stopAll()
             manager?.settingsOwners.removeAll()
+            manager?.rateLimits.removeAll()
             if coordinator.activeAccountKey == key { coordinator.activeAccountKey = nil }
             for index in coordinator.state.installations.indices {
                 coordinator.state.installations[index].accounts.removeValue(forKey: key)
@@ -732,8 +751,8 @@ public final class DGPluginManager {
             return
         }
         guard let execution = executions[id], execution.state == .running, !execution.busy, !execution.events.isEmpty, current(id, execution.generation) else { return }
-        if execution.requests >= 600 {
-            let delay = execution.windowStart + 60 - ProcessInfo.processInfo.systemUptime
+        if execution.limits.requests >= 600 {
+            let delay = execution.limits.windowStart + 60 - ProcessInfo.processInfo.systemUptime
             if delay > 0 {
                 if !execution.eventResumeScheduled {
                     execution.eventResumeScheduled = true
@@ -1093,7 +1112,7 @@ public final class DGPluginManager {
                     output = input
                     if !execution.refreshAfterQuota {
                         execution.refreshAfterQuota = true
-                        let delay = max(0, execution.windowStart + 60 - ProcessInfo.processInfo.systemUptime)
+                        let delay = max(0, execution.limits.windowStart + 60 - ProcessInfo.processInfo.systemUptime)
                         self.coordinator.queue.asyncAfter(deadline: .now() + delay) {
                             guard self.current(id, execution.generation) else { return }
                             execution.refreshAfterQuota = false
@@ -1210,6 +1229,7 @@ public final class DGPluginManager {
         }
         let intercepts = outgoingRegistrations().map { $0.2.token }
         let publishers = Dictionary(coordinator.state.installations.map { ($0.id, $0.publisherIdentity) }, uniquingKeysWith: { first, _ in first })
+        rateLimits = rateLimits.filter { publishers[$0.key] != nil }
         let diagnostics = Dictionary(coordinator.state.installations.map { ($0.id, self.account($0).diagnostics ?? []) }, uniquingKeysWith: { first, _ in first })
         snapshotLock.lock()
         if coordinator.activeAccountKey != accountKey {
@@ -1682,6 +1702,21 @@ public final class DGPluginManager {
         }
     }
 
+    private func deferActivation(id: String, limits: DGPluginRateLimits, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
+        if !limits.retryScheduled {
+            limits.retryScheduled = true
+            let delay = max(0, limits.windowStart + 60 - ProcessInfo.processInfo.systemUptime)
+            coordinator.queue.asyncAfter(deadline: .now() + delay) { [weak self, weak limits] in
+                guard let self, let limits, self.rateLimits[id] === limits else { return }
+                limits.retryScheduled = false
+                guard self.executions[id] == nil else { return }
+                self.reconcile()
+            }
+        }
+        coordinator.publishAll()
+        DispatchQueue.main.async { completion(.success(())) }
+    }
+
     private func start(id: String, settings: Bool = false, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         do {
             guard let record = coordinator.state.installations.first(where: { $0.id == id && !$0.removing }) else { throw DGPluginError(code: "stale_handle", message: "installation is unavailable") }
@@ -1695,8 +1730,16 @@ public final class DGPluginManager {
                 guard settingsPermissions(record).contains(where: { $0.capability == "ui.contribute" }) else { throw DGPluginError(code: "permission_denied", message: "settings access was revoked") }
                 guard executions.values.filter({ $0.settingsOnly }).count < 2 else { throw DGPluginError(code: "quota_exceeded", message: "at most two plugin settings screens may be open at once") }
             }
+            let limits = rateLimits[id] ?? DGPluginRateLimits()
+            rateLimits[id] = limits
+            limits.refresh(at: ProcessInfo.processInfo.systemUptime)
+            let previousRequests = limits.requests
+            if previousRequests >= 600 {
+                deferActivation(id: id, limits: limits, completion: completion)
+                return
+            }
             let package = try coordinator.package(record)
-            let execution = DGPluginExecution()
+            let execution = DGPluginExecution(limits: limits)
             execution.settingsOnly = settings
             if !execution.settingsOnly { try coordinator.markRunning(DGPluginRunningMarker(account: accountKey, installation: id)) }
             execution.assetFiles = package.files.filter { $0.key.hasPrefix("assets/") }
@@ -1752,6 +1795,11 @@ public final class DGPluginManager {
                         }
                         DispatchQueue.main.async { completion(.success(())) }
                     case let .failure(error):
+                        if previousRequests > 0 && execution.eventQuotaHit && limits.requests >= 600 {
+                            self.stop(id: id)
+                            self.deferActivation(id: id, limits: limits, completion: completion)
+                            return
+                        }
                         let reason: String
                         switch error.code {
                         case "execution_timeout", "native_wait_timeout": reason = "plugin startup timed out"
@@ -1840,21 +1888,16 @@ public final class DGPluginManager {
             guard case .object = params else { throw DGPluginError(code: "invalid_argument", message: "method parameters must be an object") }
             guard current(installationId, generation), let execution = executions[installationId], let index = coordinator.state.installations.firstIndex(where: { $0.id == installationId }) else { throw DGPluginError(code: "plugin_disabled", message: "plugin execution is no longer current") }
             let now = ProcessInfo.processInfo.systemUptime
-            if now - execution.windowStart >= 60 {
-                execution.windowStart = now
-                execution.requests = 0
-                execution.networkCount = 0
-                execution.eventQuotaHit = false
-            }
+            execution.limits.refresh(at: now)
             let pending = (params.dgObject?["requestId"]?.dgString).flatMap { execution.pendingTransforms[$0] }
             let isReply = pending.map { $0.result == nil && method == ($0.slot == "outgoing" ? "messages.interceptor.result" : "ui.transform.result") } ?? false
             if !isReply {
-                guard execution.requests < 600 else {
+                guard execution.limits.requests < 600 else {
                     execution.eventQuotaHit = true
                     for transform in execution.pendingTransforms.values { transform.requestLimitReached = true }
                     throw DGPluginError(code: "quota_exceeded", message: "plugin request budget exceeded")
                 }
-                execution.requests += 1
+                execution.limits.requests += 1
             }
             let record = coordinator.state.installations[index]
             let account = self.account(record)
@@ -1884,15 +1927,15 @@ public final class DGPluginManager {
             }
             if ["messages.send", "messages.edit", "messages.delete"].contains(method) {
                 // Bound the effects of any single command or sequence of commands, whatever the adapter answers.
-                execution.messageActionTimes.removeAll { now - $0 >= 60 }
-                guard execution.messageActionTimes.count < 20, execution.messageActionTimes.filter({ now - $0 < 10 }).count < 5 else {
+                execution.limits.messageActionTimes.removeAll { now - $0 >= 60 }
+                guard execution.limits.messageActionTimes.count < 20, execution.limits.messageActionTimes.filter({ now - $0 < 10 }).count < 5 else {
                     throw DGPluginError(code: "rate_limited", message: "plugins may send, edit or delete at most five messages in ten seconds and twenty a minute")
                 }
-                execution.messageActionTimes.append(now)
+                execution.limits.messageActionTimes.append(now)
             } else if method == "ui.toast" {
-                execution.noticeTimes.removeAll { now - $0 >= 10 }
-                guard execution.noticeTimes.count < 5 else { throw DGPluginError(code: "rate_limited", message: "plugins may show at most five notices in ten seconds") }
-                execution.noticeTimes.append(now)
+                execution.limits.noticeTimes.removeAll { now - $0 >= 10 }
+                guard execution.limits.noticeTimes.count < 5 else { throw DGPluginError(code: "rate_limited", message: "plugins may show at most five notices in ten seconds") }
+                execution.limits.noticeTimes.append(now)
             }
             if let result = try local(method: method, params: params, index: index, execution: execution) { respond(.success(result), reply); return }
             let epoch = execution.commandEpoch
@@ -1902,10 +1945,10 @@ public final class DGPluginManager {
                 return self.coordinator.queue.sync { self.current(installationId, generation) && (!rule.requiresGesture || (self.executions[installationId]?.commandEpoch == epoch && (waitsForUser || ProcessInfo.processInfo.systemUptime <= (self.executions[installationId]?.gestureUntil ?? 0)))) }
             }
             if method == "network.request" {
-                guard record.manifest.profile == "publicNetwork", execution.networkRequests.count < 4, execution.networkCount < 30 else { throw DGPluginError(code: "quota_exceeded", message: "public request quota exceeded") }
+                guard record.manifest.profile == "publicNetwork", execution.networkRequests.count < 4, execution.limits.networkCount < 30 else { throw DGPluginError(code: "quota_exceeded", message: "public request quota exceeded") }
                 let origins = account.grants.filter { $0.capability == "network.public" && $0.scope == "declaredOrigins" }.flatMap { $0.origins }
                 let token = UUID()
-                execution.networkCount += 1
+                execution.limits.networkCount += 1
                 let cancel = DGPluginPublicNetwork.request(params: params, allowedOrigins: origins, validity: validity) { result in
                     self.coordinator.queue.async {
                         execution.networkRequests.removeValue(forKey: token)

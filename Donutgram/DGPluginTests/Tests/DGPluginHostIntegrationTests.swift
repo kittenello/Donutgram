@@ -1557,4 +1557,29 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertFalse(self.manager.interceptsOutgoingMessages)
         XCTAssertEqual(try self.result { self.manager.interceptOutgoingText("draft", completion: $0) }.get(), "draft")
     }
+
+    func testMessageAndNoticeLimitsSurviveRestart() throws {
+        let permissions = [
+            DGPluginPermission(capability: "messages.edit", scope: "selectedMessages", reason: "edit selected messages"),
+            DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "display notices")
+        ]
+        let plugin = try self.package(permissions: permissions, body: """
+            for (let i=0;i<5;i++) {
+              try { await api.messages.edit({handle:'selected',text:'edited'}) } catch(e) { if(e.code!=='rate_limited') throw e }
+              try { await api.ui.toast('notice') } catch(e) { if(e.code!=='rate_limited') throw e }
+            }
+            """)
+        let id = try self.install(plugin, permissions: permissions)
+        var calls: [String] = []
+        self.manager.nativeRequest = { _, method, _, _, completion in
+            calls.append(method)
+            completion(.success(.null))
+        }
+        for enabled in [true, false, true] {
+            try self.result { self.manager.setEnabled(id: id, enabled: enabled, completion: $0) }.get()
+        }
+        XCTAssertEqual(calls.filter { $0 == "messages.edit" }.count, 5)
+        XCTAssertEqual(calls.filter { $0 == "ui.toast" }.count, 5)
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
+    }
 }

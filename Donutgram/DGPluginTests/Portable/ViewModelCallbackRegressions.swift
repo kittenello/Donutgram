@@ -214,6 +214,15 @@ private func checkEventQuota() throws {
     manager.emitNativeEvent(name: "locale.changed", payload: .object(["locale": .string("en")]))
     XCTAssertTrue(resumed.wait(timeout: .now() + 4) == .success)
     XCTAssertTrue(manager.installations.contains { $0.id == id && $0.enabled })
+    manager.setTestRequestWindow(id: id, requests: 600, remaining: 0.8)
+    manager.setForegroundActive(false)
+    manager.setForegroundActive(true)
+    XCTAssertNil(manager.nativeScope(installationId: id))
+    let deadline = ProcessInfo.processInfo.systemUptime + 4
+    while ProcessInfo.processInfo.systemUptime < deadline && !manager.installations.contains(where: { $0.id == id && $0.state == .running }) {
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+    XCTAssertTrue(manager.installations.contains { $0.id == id && $0.state == .running })
     try hostResult { manager.remove(id: id, completion: $0) }
     manager.nativeRequest = nil
 }
