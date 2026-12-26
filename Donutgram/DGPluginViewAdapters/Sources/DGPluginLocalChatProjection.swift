@@ -20,6 +20,32 @@ public struct DGPluginLocalChatRow: Equatable {
 }
 
 public enum DGPluginLocalChatProjection {
+    public static func changes<Row: Equatable, ID: Hashable>(from old: [Row], to new: [Row], id: (Row) -> ID, allUpdated: Bool) -> ([Int], [(Int, Row, Int?)], [(Int, Row, Int)]) {
+        let previous = old.map(id)
+        let current = new.map(id)
+        let difference = current.difference(from: previous)
+        let positions = Dictionary(previous.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        var removed: [Int] = []
+        var inserted = Set<Int>()
+        for change in difference {
+            switch change {
+            case let .remove(offset, _, _): removed.append(offset)
+            case let .insert(offset, _, _): inserted.insert(offset)
+            }
+        }
+        var inserts: [(Int, Row, Int?)] = []
+        var updates: [(Int, Row, Int)] = []
+        for (index, row) in new.enumerated() {
+            let previousIndex = positions[current[index]]
+            if inserted.contains(index) {
+                inserts.append((index, row, previousIndex))
+            } else if let previousIndex, allUpdated || old[previousIndex] != row {
+                updates.append((index, row, previousIndex))
+            }
+        }
+        return (removed.reversed(), inserts, updates)
+    }
+
     public static func deferTransform(scrollRequested: Bool, previousList: AnyObject?, currentList: AnyObject) -> Bool {
         return scrollRequested && previousList !== currentList
     }

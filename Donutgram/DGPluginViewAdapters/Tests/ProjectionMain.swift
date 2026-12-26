@@ -7,8 +7,8 @@ private struct Row: Comparable, MergeLists.Identifiable {
     let stableId: Int
     let native: Int
     let local: Int?
+    static func == (lhs: Row, rhs: Row) -> Bool { lhs.stableId == rhs.stableId && lhs.native == rhs.native }
     static func < (lhs: Row, rhs: Row) -> Bool {
-        if let left = lhs.local, let right = rhs.local { return left < right }
         return lhs.native < rhs.native
     }
 }
@@ -171,13 +171,17 @@ struct DGPluginViewAdapterChecks {
         try require(DGPluginEmptyPaneProjection.ids(source: ["stories", "gifts"], knownEmpty: [], requested: []) == ["stories", "gifts"], "unknown counts were treated as empty")
         try require(DGPluginEmptyPaneProjection.ids(source: ["stories"], knownEmpty: ["stories"], requested: []) == ["stories"], "all profile controls were hidden")
         let native = (0..<4).map { Row(stableId: $0, native: $0, local: nil) } + [Row(stableId: 100, native: 100, local: nil), Row(stableId: 101, native: 101, local: nil)]
-        let states = [native] + orders(Array(0..<4)).map { order in
+        let partial = [Row(stableId: 1, native: 1, local: 0), Row(stableId: 0, native: 0, local: 1)] + native.dropFirst(2)
+        let states = [native, partial] + orders(Array(0..<4)).map { order in
             order.enumerated().map { Row(stableId: $0.element, native: $0.element, local: $0.offset) } + native.suffix(2)
         }
         var transitions = 0
         for left in states {
             for right in states {
-                let (deleted, inserted, updated) = mergeListsStableWithUpdates(leftList: left, rightList: right)
+                let projected = left.contains { $0.local != nil } || right.contains { $0.local != nil }
+                let (deleted, inserted, updated) = projected
+                    ? DGPluginLocalChatProjection.changes(from: left, to: right, id: { $0.stableId }, allUpdated: false)
+                    : mergeListsStableWithUpdates(leftList: left, rightList: right)
                 var actual = left
                 for index in deleted.reversed() { actual.remove(at: index) }
                 for (index, item, _) in inserted { actual.insert(item, at: index) }
@@ -187,6 +191,6 @@ struct DGPluginViewAdapterChecks {
                 transitions += 1
             }
         }
-        print("passed viewport and native projection/confirmation checks and \(transitions) real stable-merge transitions")
+        print("passed viewport and native projection/confirmation checks and \(transitions) plugin list transitions")
     }
 }

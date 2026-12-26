@@ -3072,7 +3072,7 @@ public final class ChatListNode: ListViewImpl {
                 if let range = range.loadedRange {
                     var nativeFirstIndex = range.firstIndex
                     var nativeLastIndex = range.lastIndex
-                    if chatListView.pluginRowsHidden || chatListView.filteredEntries.contains(where: { if case let .PeerEntry(row) = $0 { return row.pluginLocalRank != nil }; return false }) {
+                    if chatListView.pluginRowsHidden || chatListView.filteredEntries.contains(where: { if case let .PeerEntry(row) = $0 { return row.isPluginProjected }; return false }) {
                         var nativeIndices: [Int] = []
                         let filteredCount = chatListView.filteredEntries.count
                         let loaded = DGPluginLocalChatProjection.displayIndices(first: range.firstIndex, last: range.lastIndex, count: filteredCount)

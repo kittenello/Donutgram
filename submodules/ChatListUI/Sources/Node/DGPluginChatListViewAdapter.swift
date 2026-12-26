@@ -174,9 +174,9 @@ final class DGPluginChatListViewAdapter {
         var result = entries
         for (run, group) in zip(runs, groups).reversed() {
             guard let first = run.first, let last = run.last else { continue }
-            let projected = group.enumerated().map { offset, index -> ChatListNodeEntry in
+            let projected = group.map { index -> ChatListNodeEntry in
                 guard case var .PeerEntry(row) = entries[index] else { return entries[index] }
-                row.pluginLocalRank = first + offset
+                row.isPluginProjected = true
                 return .PeerEntry(row)
             }
             result.replaceSubrange(first...last, with: projected)
