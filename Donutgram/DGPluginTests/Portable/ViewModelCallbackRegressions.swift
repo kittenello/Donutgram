@@ -22,6 +22,44 @@ private func installFixture(_ manager: DGPluginManager, _ package: DGVerifiedPlu
     return id
 }
 
+private func checkStartupEnvironment() throws {
+    let manager = DGPluginManager.shared(accountKey: "startup-environment")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let permissions = [
+        DGPluginPermission(capability: "theme.read", scope: "currentTheme", reason: "test"),
+        DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+    ]
+    let package = try fixture("""
+        await api.events.on('plugin.activated', () => api.ui.toast('ready'));
+        await api.events.on('locale.changed', e => api.ui.toast(e.data.locale));
+        await api.events.on('theme.changed', e => api.ui.toast(e.data.appearance));
+        await api.ui.toast('hold');
+        """, permissions: permissions)
+    let id = try hostResult { manager.install(package, completion: $0) }
+    try hostResult { manager.setGrants(id: id, permissions: permissions, completion: $0) }
+    let delivered = DispatchSemaphore(value: 0)
+    var events: [String] = []
+    manager.nativeRequest = { _, _, params, _, done in
+        let text = params.objectValue?["text"]?.stringValue ?? ""
+        if text == "hold" {
+            manager.updateEnvironment(locale: "fr", appearance: "dark")
+            manager.updateEnvironment(locale: "ru", appearance: "dark")
+            _ = manager.nativeScope(installationId: id)
+        } else {
+            events.append(text)
+            delivered.signal()
+        }
+        done(.success(.null))
+    }
+    try hostResult { manager.setEnabled(id: id, enabled: true, completion: $0) }
+    for _ in 0..<3 { XCTAssertTrue(delivered.wait(timeout: .now() + 4) == .success) }
+    XCTAssertEqual(events, ["ready", "ru", "dark"])
+    try hostResult { manager.remove(id: id, completion: $0) }
+    manager.nativeRequest = nil
+}
+
 private func checkChatActivation() throws {
     let manager = DGPluginManager.shared(accountKey: "chat-activation")
     manager.setAccountActive(true)
@@ -343,6 +381,7 @@ func runViewModelCallbackRegressions() throws {
     try checkVisitOverflow(messages: false)
     try checkVisitOverflow(messages: true)
     try checkQueuedVisits()
+    try checkStartupEnvironment()
     try checkChatActivation()
     do {
         let manager = DGPluginManager.shared(accountKey: "view-quota")

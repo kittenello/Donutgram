@@ -105,6 +105,7 @@ private final class DGPluginExecution {
     var refreshAfterQuota = false
     var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, String)] = []
+    var startupEnvironment: [String: DGPluginJSON] = [:]
     var uiCallbacks: [DGPluginPendingUICallback] = []
     var activeUIEdit: DGPluginPendingUICallback?
     var finishingSettings = false
@@ -748,8 +749,13 @@ public final class DGPluginManager {
         guard let rule = Self.eventRules[name] else { return }
         var encoded: String?
         for (id, execution) in self.executions where installationId == nil || id == installationId {
-            guard execution.state == .running, execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
+            guard execution.subscriptions.contains(name), self.current(id, execution.generation), let record = self.coordinator.state.installations.first(where: { $0.id == id }) else { continue }
             if let capability = rule.0, !self.account(record).grants.contains(where: { $0.capability == capability && (rule.1 == nil || $0.scope == rule.1!) }) { continue }
+            if execution.state == .starting && !execution.settingsOnly && (name == "locale.changed" || name == "theme.changed") {
+                execution.startupEnvironment[name] = payload
+                continue
+            }
+            guard execution.state == .running else { continue }
             if encoded == nil { encoded = Self.encodeEvent(name: name, payload: payload) }
             guard let event = encoded else { return }
             if Self.stateEvents.contains(name) {
@@ -1885,6 +1891,11 @@ public final class DGPluginManager {
                             self.enqueueNativeEvent(name: "plugin.activated", payload: .object([:]), installationId: id)
                             self.enqueueNativeEvent(name: "account.contextChanged", payload: .object(["active": .bool(true)]), installationId: id)
                             self.enqueueNativeEvent(name: "app.foreground", payload: .object(["active": .bool(true)]), installationId: id)
+                            for name in ["locale.changed", "theme.changed"] {
+                                if let payload = execution.startupEnvironment.removeValue(forKey: name) {
+                                    self.enqueueNativeEvent(name: name, payload: payload, installationId: id)
+                                }
+                            }
                             if self.activeChatCount > 0 {
                                 self.enqueueNativeEvent(name: "chat.opened", payload: .object(["hasActiveChat": .bool(true)]), installationId: id)
                             }
