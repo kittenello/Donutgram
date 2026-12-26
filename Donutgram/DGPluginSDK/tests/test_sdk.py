@@ -236,6 +236,22 @@ class SDKTests(unittest.TestCase):
         controls = next(node for node in page["nodes"] if node["id"] == "controls")["children"]
         self.assertEqual({node["type"] for node in controls}, {"toggle", "input", "multiline", "slider", "stepper", "select"})
 
+    def test_native_controls_do_not_render_on_every_note_edit(self):
+        changes = [{"page": "controls", "node": "note", "value": "a" * length} for length in range(1, 181)]
+        changes.append({"page": "controls", "node": "accent", "value": "orange"})
+        source = SDK / "examples/native-controls"
+        fields = tool.read_package(source)[0]["settingsSchema"]["properties"]
+        expected = {key: field["default"] for key, field in fields.items()}
+        expected.update(note="a" * 180, accent="orange")
+        fixture = {"commands": ["show-controls"], "uiEvents": changes, "maxRequests": 190,
+                   "expectedTheme": {"accent": "orange"}, "expectedSettings": expected}
+        result = tool.mock_test(source, self.single(json.dumps(fixture), "edits.json"))
+        controls = next(node for node in result["pages"][0]["nodes"] if node["id"] == "controls")["children"]
+        values = {control["id"]: control["value"] for control in controls}
+        self.assertEqual(values["note"], "a" * 180)
+        self.assertEqual(values["accent"], "orange")
+        self.assertTrue(values["enabled"])
+
     def test_public_repository_is_data_only_and_handles_unavailability(self):
         source = SDK / "examples/public-repository"
         result = tool.mock_test(source, SDK / "tests/public-repository.json")

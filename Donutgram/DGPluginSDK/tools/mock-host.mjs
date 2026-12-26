@@ -197,7 +197,9 @@ function host(method, params) {
   throw Object.assign(new Error('feature_unavailable'), {code: 'feature_unavailable'});
 }
 function* walkNodes(nodes) { for (const node of nodes) { yield node; if (node.children) yield* walkNodes(node.children); } }
+let requestCount = 0;
 context.__dgNative = (json) => {
+  requestCount++;
   const envelope = JSON.parse(json);
   let response;
   try { response = {result: host(envelope.method, envelope.params)}; }
@@ -245,6 +247,7 @@ for (const [index, transform] of (fixture.transforms || []).entries()) {
   await vm.runInContext(`__dgDispatch("transform", ${JSON.stringify({id: transform.id, input: transform.input, requestId})})`, context, {timeout: 250});
   assert.deepEqual(transformReplies.get(requestId), transform.expectedPatch);
 }
+if ('maxRequests' in fixture) assert(requestCount <= fixture.maxRequests, `expected at most ${fixture.maxRequests} requests, received ${requestCount}`);
 if ('expectedText' in fixture) assert.equal(draft?.text, fixture.expectedText);
 if ('expectedToasts' in fixture) assert.deepEqual(toasts, fixture.expectedToasts);
 if ('expectedNetworkCalls' in fixture) assert.deepEqual(networkCalls, fixture.expectedNetworkCalls);

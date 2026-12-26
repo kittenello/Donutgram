@@ -2,25 +2,30 @@ const _plugin = "donutgram";
 export default definePlugin({
   async activate(api) {
     let image;
+    let settings;
+    let canContributeTheme;
     const callbacks = {};
     async function update(key, value) {
-      const settings = await api.settings.get();
+      await api.settings.set({[key]: value});
       settings[key] = value;
-      await api.settings.set(settings);
-      await show();
+      if (key === "accent" && canContributeTheme) await api.theme.contribute({accent: value});
+      if (key === "accent" || key === "label") await render();
     }
     for (const key of ["enabled", "label", "note", "level", "count", "mode", "accent"]) {
       callbacks[key] = api.ui.callback(value => update(key, value));
     }
     const notice = api.ui.callback(async () => { await api.ui.toast("значения сохранены в настройках плагина"); });
     async function show() {
-      const settings = await api.settings.get();
-      const available = await api.capabilities.list();
-      if (available["theme.contribute"]) await api.theme.contribute({accent: settings.accent});
+      settings = await api.settings.get();
+      canContributeTheme = (await api.capabilities.list())["theme.contribute"];
+      if (canContributeTheme) await api.theme.contribute({accent: settings.accent});
       if (!image) {
         try { image = await api.assets.image({path: "assets/sample.png"}); }
         catch (error) { if (error.code !== "feature_unavailable" && error.code !== "invalid_argument") throw error; }
       }
+      await render();
+    }
+    async function render() {
       const nodes = [
         {type: "markdown", id: "intro", text: "# нативные элементы\n**настройки** сохраняются локально. [документация](https://example.org) отображается без открытия ссылки."},
         {type: "section", id: "controls", title: "параметры", children: [
