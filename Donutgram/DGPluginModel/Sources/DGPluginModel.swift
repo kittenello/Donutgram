@@ -8,6 +8,22 @@ public indirect enum DGPluginJSON: Codable, Equatable {
     case array([DGPluginJSON])
     case object([String: DGPluginJSON])
 
+    public static func == (lhs: DGPluginJSON, rhs: DGPluginJSON) -> Bool {
+        switch (lhs, rhs) {
+        case (.null, .null): return true
+        case let (.bool(a), .bool(b)): return a == b
+        case let (.number(a), .number(b)): return a == b
+        case let (.string(a), .string(b)): return a.utf8.elementsEqual(b.utf8)
+        case let (.array(a), .array(b)): return a == b
+        case let (.object(a), .object(b)):
+            return a.count == b.count && a.allSatisfy { key, value in
+                guard let index = b.index(forKey: key) else { return false }
+                return b[index].key.utf8.elementsEqual(key.utf8) && b[index].value == value
+            }
+        default: return false
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         guard decoder.codingPath.count <= 64 else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "plugin json exceeds nesting limit"))

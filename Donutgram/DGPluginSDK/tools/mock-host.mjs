@@ -78,6 +78,12 @@ const rules = {
   'messages.interceptor.result': ['messages.intercept', 'activeComposer']
 };
 function requireHost(condition, code) { if (!condition) throw Object.assign(new Error(code), {code}); }
+function validateObjectKeys(value) {
+  if (!value || typeof value !== 'object') return;
+  const keys = Object.keys(value);
+  requireHost(new Set(keys.map(key => key.normalize('NFC'))).size === keys.length, 'invalid_argument');
+  for (const child of Object.values(value)) validateObjectKeys(child);
+}
 function validatePage(page) {
   const validated = spawnSync(process.env.PYTHON || 'python', [path.join(root, 'dgplugin.py'), 'validate-ui', '-'], {input: JSON.stringify(page), encoding: 'utf8', timeout: 1000, maxBuffer: 65536});
   requireHost(validated.status === 0, 'invalid_argument');
@@ -172,6 +178,11 @@ function host(method, params) {
   if (method === 'selection.get') return fixture.selection || null;
   if (method === 'settings.get') return settings;
   if (method === 'settings.set') { settings = {...settings, ...params.values}; return null; }
+  if (method === 'storage.set' || method === 'settings.set') validateObjectKeys(params);
+  if (['storage.get', 'storage.set', 'storage.remove'].includes(method)) {
+    const key = params.key;
+    requireHost(typeof key === 'string' && ![...storage.keys()].some(existing => existing !== key && existing.normalize('NFC') === key.normalize('NFC')), 'invalid_argument');
+  }
   if (method === 'storage.get') return storage.get(params.key) ?? null;
   if (method === 'storage.set') { storage.set(params.key, params.value); return null; }
   if (method === 'storage.remove') { storage.delete(params.key); return null; }

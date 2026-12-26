@@ -59,6 +59,30 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         return try DGPluginInstaller.preview(data: sourceData, fileName: "fixture.donut.js")
     }
 
+    func testStorageRejectsEquivalentKeysAndPreservesStringValues() throws {
+        let storage = DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "test")
+        let field = DGPluginJSON.object(["type": .string("string"), "title": .string("label"), "default": .string("")])
+        let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["label": field])])
+        let plugin = try self.package(permissions: [storage], schema: schema, body: """
+            const a = 'caf\\u00e9', b = 'cafe\\u0301';
+            async function reject(action) {
+                try { await action() } catch (e) { if (e.code === 'invalid_argument') return; throw e }
+                throw Error('accepted colliding keys')
+            }
+            await api.storage.set(a, 'A');
+            await reject(() => api.storage.set(b, 'B'));
+            await reject(() => api.storage.remove(b));
+            await reject(() => api.storage.set('nested', [{[a]:1,[b]:2}]));
+            if (await api.storage.get(a) !== 'A' || await api.storage.get('nested') !== null) throw Error('storage changed');
+            await api.storage.set('pairs', [{[a]: b}, {[b]: a}]);
+            await api.settings.set({label:a});
+            await api.settings.set({label:b});
+            if ((await api.settings.get()).label !== b) throw Error('lost exact spelling');
+            """)
+        let id = try self.install(plugin, permissions: [storage])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+    }
+
     func testJavaScriptSettingsPatchPreservesOtherValues() throws {
         let field = DGPluginJSON.object(["type": .string("boolean"), "title": .string("option"), "default": .bool(true)])
         let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["enabled": field, "other": field])])

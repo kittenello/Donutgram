@@ -1989,6 +1989,35 @@ public final class DGPluginManager {
         }
     }
 
+    private static func validateStorageKeys(_ data: Data) throws {
+        guard data.contains(where: { $0 >= 128 || $0 == 92 }) else { return }
+        var objects: [Set<String>] = []
+        var index = data.startIndex
+        while index < data.endIndex {
+            let start = index
+            index += 1
+            switch data[start] {
+            case 123: objects.append([])
+            case 125: _ = objects.popLast()
+            case 34:
+                while index < data.endIndex && data[index] != 34 {
+                    index += data[index] == 92 ? 2 : 1
+                }
+                guard index < data.endIndex else { throw DGPluginError(code: "invalid_argument", message: "invalid JSON string") }
+                index += 1
+                let end = index
+                while index < data.endIndex && [9, 10, 13, 32].contains(data[index]) { index += 1 }
+                if index < data.endIndex, data[index] == 58, !objects.isEmpty {
+                    let key = try JSONDecoder().decode(String.self, from: data[start..<end])
+                    guard objects[objects.count - 1].insert(key).inserted else {
+                        throw DGPluginError(code: "invalid_argument", message: "duplicate or canonically equivalent object keys")
+                    }
+                }
+            default: break
+            }
+        }
+    }
+
     private func handle(_ request: String, installationId: String, generation: UUID, reply: @escaping (String) -> Void) {
         do {
             guard request.utf8.count <= 262144, let data = request.data(using: .utf8) else { throw DGPluginError(code: "feature_unavailable", message: "unknown plugin method") }
@@ -2055,6 +2084,7 @@ public final class DGPluginManager {
                 guard execution.limits.noticeTimes.count < 5 else { throw DGPluginError(code: "rate_limited", message: "plugins may show at most five notices in ten seconds") }
                 execution.limits.noticeTimes.append(now)
             }
+            if method == "storage.set" || method == "settings.set" { try Self.validateStorageKeys(data) }
             if let result = try local(method: method, params: params, index: index, execution: execution) { respond(.success(result), reply); return }
             let epoch = execution.commandEpoch
             let waitsForUser = ["messages.sendInteractive", "messages.compose", "translation.request", "files.pick", "notifications.local"].contains(method)
@@ -2255,6 +2285,9 @@ public final class DGPluginManager {
             return .object(["keys": .array(page.map(DGPluginJSON.string)), "next": next.map(DGPluginJSON.string) ?? .null])
         case "storage.get", "storage.set", "storage.remove":
             guard let key = arguments["key"]?.dgString, !key.isEmpty, key.utf8.count <= 128, !["__proto__", "prototype", "constructor"].contains(key) else { throw DGPluginError(code: "invalid_argument", message: "invalid storage key") }
+            if let index = account.storage.index(forKey: key), !account.storage[index].key.utf8.elementsEqual(key.utf8) {
+                throw DGPluginError(code: "invalid_argument", message: "storage key conflicts with an existing Unicode spelling")
+            }
             if method == "storage.get" { return account.storage[key] ?? .null }
             // The quota is kept as a running estimate per execution, so a write no longer encodes the whole storage.
             var bytes = try execution.storageBytes ?? account.storage.reduce(0) { $0 + (try Self.storageEntryBytes(key: $1.key, value: $1.value)) }
