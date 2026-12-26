@@ -76,6 +76,8 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
         return tr("Время ожидания истекло.", "The operation timed out.")
     case "network_error":
         return tr("Не удалось связаться с сервисом.", "The service could not be reached.")
+    case "interceptor_starting":
+        return tr("Плагин обработки сообщений ещё запускается. Повторите отправку через минуту.", "The outgoing message plugin is restarting. Try sending again in a minute.")
     case "busy":
         return tr("Плагин ещё выполняет предыдущее действие. Попробуйте ещё раз.", "The plugin is still busy with a previous action. Try again.")
     case "stale_handle", "revision_conflict", "conflict":

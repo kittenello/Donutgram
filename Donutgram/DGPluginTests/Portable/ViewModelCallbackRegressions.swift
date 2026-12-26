@@ -187,6 +187,41 @@ private func checkQueuedVisits() throws {
     manager.nativeRequest = nil
 }
 
+private func checkInterceptorResume() throws {
+    let manager = DGPluginManager.shared(accountKey: "outgoing-resume")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let id = try installFixture(manager, fixture("await api.messages.beforeSend({id:'stop'}, () => ({cancel:true}));", permissions: [
+        DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "test")
+    ]))
+    func intercept() throws -> String? { try hostResult { manager.interceptOutgoingText("abc", completion: $0) } }
+    XCTAssertNil(try intercept())
+    for disable in [false, true] {
+        manager.setTestRequestWindow(id: id, requests: 600, remaining: 0.8)
+        manager.setForegroundActive(false)
+        manager.setForegroundActive(true)
+        XCTAssertNil(manager.nativeScope(installationId: id))
+        XCTAssertTrue(manager.interceptsOutgoingMessages)
+        do {
+            _ = try intercept()
+            XCTAssertTrue(false, "message passed while the interceptor was suspended")
+        } catch let error as DGPluginError { XCTAssertEqual(error.code, "interceptor_starting") }
+        if disable {
+            try hostResult { manager.setEnabled(id: id, enabled: false, completion: $0) }
+            XCTAssertFalse(manager.interceptsOutgoingMessages)
+            XCTAssertEqual(try intercept(), "abc")
+        } else {
+            let deadline = ProcessInfo.processInfo.systemUptime + 4
+            while manager.installations.first(where: { $0.id == id })?.state != .running && ProcessInfo.processInfo.systemUptime < deadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            XCTAssertNil(try intercept())
+        }
+    }
+    try hostResult { manager.remove(id: id, completion: $0) }
+}
+
 private func checkEventQuota() throws {
     let manager = DGPluginManager.shared(accountKey: "event-quota")
     manager.setAccountActive(true)
@@ -271,6 +306,7 @@ private func checkCrossSlotStorage() throws {
 
 func runViewModelCallbackRegressions() throws {
     try checkCrossSlotStorage()
+    try checkInterceptorResume()
     try checkEventQuota()
     try checkVisitOverflow(messages: false)
     try checkVisitOverflow(messages: true)

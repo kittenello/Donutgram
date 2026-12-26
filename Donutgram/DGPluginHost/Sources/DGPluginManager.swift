@@ -58,6 +58,7 @@ private final class DGPluginRateLimits {
     var messageActionTimes: [TimeInterval] = []
     var noticeTimes: [TimeInterval] = []
     var retryScheduled = false
+    var suspendedInterceptors: [UUID] = []
 
     func refresh(at now: TimeInterval) {
         if now - windowStart >= 60 {
@@ -940,6 +941,15 @@ public final class DGPluginManager {
     public var outgoingTokens: [UUID] { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotInterceptors }
     public var interceptsOutgoingMessages: Bool { !outgoingTokens.isEmpty }
 
+    private func awaitingInterceptors(_ record: DGPluginStoredRecord) -> Bool {
+        guard let limits = rateLimits[record.id], !limits.suspendedInterceptors.isEmpty,
+              coordinator.activeAccountKey == accountKey, coordinator.foreground, !coordinator.powerSaving,
+              coordinator.state.globallyEnabled, !record.removing, account(record).enabled,
+              account(record).grants.contains(where: { $0.capability == "messages.intercept" && $0.scope == "activeComposer" }) else { return false }
+        if let execution = executions[record.id], !execution.settingsOnly { return execution.state == .starting }
+        return limits.retryScheduled
+    }
+
     private func outgoingRegistrations() -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] {
         return executions.flatMap { id, execution -> [(String, DGPluginExecution, DGPluginRegisteredTransform)] in
             guard execution.state == .running, current(id, execution.generation),
@@ -975,6 +985,11 @@ public final class DGPluginManager {
                 }
             }
             do {
+                if let waiting = self.coordinator.state.installations.first(where: self.awaitingInterceptors) {
+                    operation.currentInstallation = waiting.id
+                    finish(.failure(DGPluginError(code: "interceptor_starting", message: "outgoing plugin is restarting")))
+                    return
+                }
                 let input = try DGPluginOutgoingMessage.input(text)
                 self.coordinator.queue.asyncAfter(deadline: .now() + 3) {
                     guard !operation.finished else { return }
@@ -1275,6 +1290,7 @@ public final class DGPluginManager {
             else if let execution = executions[record.id], !execution.settingsOnly { state = execution.state }
             else if !requiredGranted(record, account) && (account.enabled || account.needsUpdateConsent == true) { state = .permissionRequired }
             else if account.lastError != nil { state = .failed }
+            else if awaitingInterceptors(record) { state = .starting }
             else { state = .installedDisabled }
             icons[record.id] = coordinator.icon(record)
             let trust = (coordinator.state.revokedPublishers ?? []).contains(record.publisherIdentity) ? "revoked" : record.trust
@@ -1290,7 +1306,10 @@ public final class DGPluginManager {
                 transformSlots.insert(transform.slot)
             }
         }
-        let intercepts = outgoingRegistrations().map { $0.2.token }
+        var intercepts = outgoingRegistrations().map { $0.2.token }
+        for record in coordinator.state.installations where awaitingInterceptors(record) {
+            intercepts.append(contentsOf: rateLimits[record.id]?.suspendedInterceptors ?? [])
+        }
         let publishers = Dictionary(coordinator.state.installations.map { ($0.id, $0.publisherIdentity) }, uniquingKeysWith: { first, _ in first })
         rateLimits = rateLimits.filter { publishers[$0.key] != nil }
         let diagnostics = Dictionary(coordinator.state.installations.map { ($0.id, self.account($0).diagnostics ?? []) }, uniquingKeysWith: { first, _ in first })
@@ -1706,6 +1725,9 @@ public final class DGPluginManager {
 
     fileprivate func stop(id: String) {
         guard let execution = executions.removeValue(forKey: id) else { return }
+        if execution.state == .running && !execution.settingsOnly {
+            execution.limits.suspendedInterceptors = execution.transforms.values.filter { $0.slot == "outgoing" }.map { $0.token }
+        }
         let removed = Set(execution.transforms.values.map { $0.token })
         snapshotLock.lock()
         snapshotInterceptors.removeAll { removed.contains($0) }
