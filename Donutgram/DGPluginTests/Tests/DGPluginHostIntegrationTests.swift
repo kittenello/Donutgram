@@ -58,6 +58,21 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         return try DGPluginInstaller.preview(data: sourceData, fileName: "fixture.donut.js")
     }
 
+    func testJavaScriptSettingsPatchPreservesOtherValues() throws {
+        let field = DGPluginJSON.object(["type": .string("boolean"), "title": .string("option"), "default": .bool(true)])
+        let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["enabled": field, "other": field])])
+        let package = try self.package(schema: schema, body: """
+            await api.settings.set({enabled:false});
+            await api.settings.set({other:false});
+            await api.settings.set({});
+            const values = await api.settings.get();
+            if (values.enabled !== false || values.other !== false) throw Error("missing settings");
+            """)
+        let id = try self.install(package)
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.settings, ["enabled": .bool(false), "other": .bool(false)])
+    }
+
     func testSingleSettingUpdatesMergeWithCurrentAccountValues() throws {
         let schema: DGPluginJSON = .object(["type": .string("object"), "properties": .object(["first": .object(["type": .string("boolean"), "title": .string("first"), "default": .bool(false)]), "second": .object(["type": .string("boolean"), "title": .string("second"), "default": .bool(false)])])])
         let package = try self.package(schema: schema, body: "")

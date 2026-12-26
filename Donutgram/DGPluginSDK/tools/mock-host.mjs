@@ -28,7 +28,7 @@ let gesture = false;
 let chatCommand = false;
 let draft = structuredClone(fixture.draft || null);
 let revision = 0;
-let settings = structuredClone(fixture.settings || Object.fromEntries(Object.entries(snapshot.manifest.settingsSchema?.properties || {}).filter(([, value]) => 'default' in value).map(([key, value]) => [key, value.default])));
+let settings = structuredClone({...Object.fromEntries(Object.entries(snapshot.manifest.settingsSchema?.properties || {}).filter(([, value]) => 'default' in value).map(([key, value]) => [key, value.default])), ...fixture.settings});
 const context = vm.createContext(Object.create(null), {codeGeneration: {strings: false, wasm: false}});
 const rules = {
   'composer.getActiveDraft': ['composer.read', 'activeComposer', true],
@@ -142,7 +142,7 @@ function host(method, params) {
   }
   if (method === 'selection.get') return fixture.selection || null;
   if (method === 'settings.get') return settings;
-  if (method === 'settings.set') { settings = params.values; return null; }
+  if (method === 'settings.set') { settings = {...settings, ...params.values}; return null; }
   if (method === 'storage.get') return storage.get(params.key) ?? null;
   if (method === 'storage.set') { storage.set(params.key, params.value); return null; }
   if (method === 'storage.remove') { storage.delete(params.key); return null; }

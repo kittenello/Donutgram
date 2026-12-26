@@ -2049,9 +2049,12 @@ public final class DGPluginManager {
         switch method {
         case "environment.get":
             return .object(pluginEnvironment(grants: grants, settingsOnly: execution.settingsOnly))
-        case "settings.get": return .object(account.settings)
+        case "settings.get": return .object(DGPluginPolicy.settingsDefaults(record.manifest).merging(account.settings) { _, value in value })
         case "settings.set":
-            guard let values = arguments["values"]?.dgObject else { throw DGPluginError(code: "invalid_argument", message: "expected settings values") }
+            guard let patch = arguments["values"]?.dgObject else { throw DGPluginError(code: "invalid_argument", message: "expected settings values") }
+            var values = DGPluginPolicy.settingsDefaults(record.manifest)
+            values.merge(account.settings) { _, value in value }
+            values.merge(patch) { _, value in value }
             try DGPluginPolicy.validateSettings(values, manifest: record.manifest)
             if record.accounts[accountKey] != nil && account.settings == values { return .null }
             if execution.pendingTransforms.values.contains(where: { $0.slot != "outgoing" }) {
