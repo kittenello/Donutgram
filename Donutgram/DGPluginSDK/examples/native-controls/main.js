@@ -39,7 +39,7 @@ export default definePlugin({
           {type: "select", id: "mode", title: "режим", value: settings.mode, options: [{title: "компактный", value: "compact"}, {title: "свободный", value: "comfortable"}], callbackId: callbacks.mode.id},
           {type: "select", id: "accent", title: "акцент своей страницы", value: settings.accent, options: [{title: "синий", value: "blue"}, {title: "зелёный", value: "green"}, {title: "фиолетовый", value: "purple"}, {title: "оранжевый", value: "orange"}], callbackId: callbacks.accent.id}
         ]},
-        {type: "list", id: "summary", children: [{type: "text", id: "saved", text: "подпись: " + settings.label}]},
+        {type: "list", id: "summary", children: [{type: "text", id: "saved", text: "подпись: " + settings.label.replace(/[\p{Cc}\p{Cf}]/gu, "")}]},
         {type: "button", id: "notice", title: "проверить сохранение", callbackId: notice.id}
       ];
       if (image) nodes.push({type: "image", id: "sample", title: "локальное изображение", asset: image});

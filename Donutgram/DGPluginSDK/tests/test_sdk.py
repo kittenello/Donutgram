@@ -252,6 +252,17 @@ class SDKTests(unittest.TestCase):
         controls = next(node for node in page["nodes"] if node["id"] == "controls")["children"]
         self.assertEqual({node["type"] for node in controls}, {"toggle", "input", "multiline", "slider", "stepper", "select"})
 
+    def test_native_controls_keep_label_but_filter_display_controls(self):
+        source = SDK / "examples/native-controls"
+        label = "foo\u200dbar\u200b\u00ad"
+        fields = tool.read_package(source)[0]["settingsSchema"]["properties"]
+        values = {key: field["default"] for key, field in fields.items()}
+        values["label"] = label
+        for changes in [{"settings": values}, {"uiEvents": [{"page": "controls", "node": "label", "value": label}]}]:
+            fixture = {"commands": ["show-controls"], "expectedSettings": values,
+                       "expectedPageNodes": {"saved": "подпись: foobar"}, **changes}
+            self.assertTrue(tool.mock_test(source, self.single(json.dumps(fixture), "label.json"))["passed"])
+
     def test_native_controls_do_not_render_on_every_note_edit(self):
         changes = [{"page": "controls", "node": "note", "value": "a" * length} for length in range(1, 181)]
         changes.append({"page": "controls", "node": "accent", "value": "orange"})
