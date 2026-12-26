@@ -80,7 +80,6 @@ private final class DGPluginExecution {
     var nativeCleanup: [UUID: () -> Void] = [:]
     var transforms: [String: DGPluginRegisteredTransform] = [:]
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
-    var transformFailures = 0
     var refreshAfterQuota = false
     var lastTransformSettingsWrite: TimeInterval?
     var events: [(String, String)] = []
@@ -95,8 +94,6 @@ private final class DGPluginExecution {
     var eventFailures = 0
     var eventQuotaHit = false
     var eventResumeScheduled = false
-    /// Outgoing-message handler failures in a row (a rejection or no result); three stop the plugin.
-    var outgoingFailures = 0
     var themeTokens: DGPluginJSON = .object([:])
     /// Uptimes of the last minute's direct message actions (send, edit, delete), for their rate limit.
     var messageActionTimes: [TimeInterval] = []
@@ -117,11 +114,18 @@ private struct DGPluginPendingUICallback {
     let tappedAt: TimeInterval
 }
 
-private struct DGPluginRegisteredTransform {
+private final class DGPluginRegisteredTransform {
     let token = UUID()
     let id: String
     let slot: String
     let priority: Int
+    var failures = 0
+
+    init(id: String, slot: String, priority: Int) {
+        self.id = id
+        self.slot = slot
+        self.priority = priority
+    }
 }
 
 private final class DGPluginOutgoingOperation {
@@ -972,7 +976,7 @@ public final class DGPluginManager {
                 }
                 switch outcome {
                 case .success where pending.result != nil:
-                    execution.outgoingFailures = 0
+                    registration.failures = 0
                     self.applyOutgoingInterceptors(registrations, index: index + 1, input: pending.result!, operation: operation, completion: completion)
                 default:
                     // The handler's own error (or a busy runtime): keep the plugin running and the draft unsent. A handler
@@ -984,8 +988,8 @@ public final class DGPluginManager {
                         code = runtimeBusy ? "busy" : (error.detail ?? "plugin_error")
                     }
                     if !runtimeBusy && !pending.requestLimitReached {
-                        execution.outgoingFailures += 1
-                        if execution.outgoingFailures >= 3 {
+                        registration.failures += 1
+                        if registration.failures >= 3 {
                             self.fail(id: id, message: "outgoing message handlers failed three times in a row")
                             completion(.failure(DGPluginError(code: "runtime_error", message: "outgoing plugin stopped; the draft was kept")))
                             return
@@ -1084,7 +1088,7 @@ public final class DGPluginManager {
                 }
                 let output: DGPluginJSON
                 if case .success = outcome, let result = pending.result {
-                    execution.transformFailures = 0; output = result
+                    registration.failures = 0; output = result
                 } else if pending.requestLimitReached {
                     output = input
                     if !execution.refreshAfterQuota {
@@ -1102,8 +1106,8 @@ public final class DGPluginManager {
                     return
                 } else {
                     // A rejected handler or a missing result keeps the native order; three in a row stop the plugin.
-                    execution.transformFailures += 1; output = input
-                    if execution.transformFailures >= 3 { self.fail(id: id, message: "plugin view-model transforms repeatedly failed") }
+                    registration.failures += 1; output = input
+                    if registration.failures >= 3 { self.fail(id: id, message: "plugin view-model transforms repeatedly failed") }
                 }
                 self.refreshDeferredViewModels()
                 self.applyViewTransforms(registrations, index: index + 1, slot: slot, input: output, revision: revision, completion: completion)

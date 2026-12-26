@@ -1540,4 +1540,21 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.runCommand(installationId: deniedId, commandId: "assert", completion: $0) }.get()
         XCTAssertEqual(composerCalls, 0)
     }
+
+    func testSuccessfulSiblingDoesNotResetOutgoingHandlerFailures() throws {
+        let permission = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "intercept drafts")
+        let plugin = try self.package(permissions: [permission], body: """
+            await api.messages.beforeSend({id:'first',priority:0},()=>({}));
+            await api.messages.beforeSend({id:'second',priority:1},()=>{throw Error('failed')});
+            """)
+        let id = try self.install(plugin, permissions: [permission])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        for code in ["plugin_error", "plugin_error", "runtime_error"] {
+            let result = self.result { self.manager.interceptOutgoingText("draft", completion: $0) }
+            guard case let .failure(error) = result else { return XCTFail("failed handler allowed a send") }
+            XCTAssertEqual(error.code, code)
+        }
+        XCTAssertFalse(self.manager.interceptsOutgoingMessages)
+        XCTAssertEqual(try self.result { self.manager.interceptOutgoingText("draft", completion: $0) }.get(), "draft")
+    }
 }
