@@ -587,34 +587,56 @@ public final class DGPluginManager {
     public static func removeAccount(key: String) {
         let coordinator = DGPluginCoordinator.shared
         coordinator.queue.async {
-            registryLock.lock()
-            removedKeys.insert(key)
-            let manager = registry.removeValue(forKey: key)
-            registryLock.unlock()
-            manager?.removed = true
-            manager?.stopAll()
-            manager?.settingsOwners.removeAll()
-            manager?.rateLimits.removeAll()
-            if coordinator.activeAccountKey == key { coordinator.activeAccountKey = nil }
-            for index in coordinator.state.installations.indices {
-                coordinator.state.installations[index].accounts.removeValue(forKey: key)
-                coordinator.state.installations[index].previous?.accounts.removeValue(forKey: key)
-            }
-            if let manager {
-                manager.snapshotLock.lock()
-                manager.consoleLines.removeAll()
-                manager.snapshotInstallations.removeAll()
-                manager.snapshotCommands.removeAll()
-                manager.snapshotDiagnostics.removeAll()
-                manager.adapter = nil
-                manager.renderAdapter = nil
-                manager.callbackErrorAdapter = nil
-                manager.snapshotLock.unlock()
-            }
+            discardAccount(key: key, coordinator: coordinator)
             coordinator.stateBytes = nil
             coordinator.scheduleSave()
             coordinator.saveIfPending()
             coordinator.publishAll()
+        }
+    }
+
+    public static func reconcileAccounts(retaining keys: Set<String>) {
+        let coordinator = DGPluginCoordinator.shared
+        coordinator.queue.async {
+            var stale = Set<String>()
+            for record in coordinator.state.installations {
+                stale.formUnion(record.accounts.keys)
+                if let previous = record.previous { stale.formUnion(previous.accounts.keys) }
+            }
+            stale.subtract(keys)
+            guard !stale.isEmpty else { return }
+            for key in stale { discardAccount(key: key, coordinator: coordinator) }
+            coordinator.stateBytes = nil
+            coordinator.scheduleSave()
+            coordinator.saveIfPending()
+            coordinator.publishAll()
+        }
+    }
+
+    private static func discardAccount(key: String, coordinator: DGPluginCoordinator) {
+        registryLock.lock()
+        removedKeys.insert(key)
+        let manager = registry.removeValue(forKey: key)
+        registryLock.unlock()
+        manager?.removed = true
+        manager?.stopAll()
+        manager?.settingsOwners.removeAll()
+        manager?.rateLimits.removeAll()
+        if coordinator.activeAccountKey == key { coordinator.activeAccountKey = nil }
+        for index in coordinator.state.installations.indices {
+            coordinator.state.installations[index].accounts.removeValue(forKey: key)
+            coordinator.state.installations[index].previous?.accounts.removeValue(forKey: key)
+        }
+        if let manager {
+            manager.snapshotLock.lock()
+            manager.consoleLines.removeAll()
+            manager.snapshotInstallations.removeAll()
+            manager.snapshotCommands.removeAll()
+            manager.snapshotDiagnostics.removeAll()
+            manager.adapter = nil
+            manager.renderAdapter = nil
+            manager.callbackErrorAdapter = nil
+            manager.snapshotLock.unlock()
         }
     }
 

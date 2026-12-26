@@ -8,6 +8,7 @@ import DGPluginInstaller
 import DGPluginHost
 
 final class DGPluginHostIntegrationTests: XCTestCase {
+    private let testAccountKey = "plugin-test-" + UUID().uuidString
     private var manager: DGPluginManager!
     private var installedIds: [String] = []
     #if canImport(CryptoKit)
@@ -15,7 +16,7 @@ final class DGPluginHostIntegrationTests: XCTestCase {
     #endif
 
     override func setUpWithError() throws {
-        self.manager = DGPluginManager.shared(accountKey: "plugin-test-" + UUID().uuidString)
+        self.manager = DGPluginManager.shared(accountKey: self.testAccountKey)
         self.manager.setAccountActive(true)
         // Plugins start only in the foreground, and the app's host starts in the background until it becomes active.
         self.manager.setForegroundActive(true)
@@ -103,6 +104,22 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(other.installations.isEmpty)
         XCTAssertTrue(DGPluginManager.shared(accountKey: key).installations.isEmpty)
         XCTAssertEqual(self.manager.installations.first { $0.id == id }?.settings["flag"], .bool(true))
+    }
+
+    func testReconcileDropsOrphanedPluginAccountAndKeepsOtherAccounts() throws {
+        let kept = UUID().uuidString
+        let live = DGPluginManager.shared(accountKey: kept)
+        let stale = DGPluginManager.shared(accountKey: UUID().uuidString)
+        let field = DGPluginJSON.object(["type": .string("boolean"), "title": .string("flag")])
+        let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["flag": field])])
+        let id = try self.install(self.package(schema: schema, body: ""))
+        for manager in [live, stale] {
+            try self.result { manager.updateSettings(id: id, values: ["flag": .bool(true)], completion: $0) }.get()
+        }
+        DGPluginManager.reconcileAccounts(retaining: [kept, self.testAccountKey])
+        XCTAssertThrowsError(try self.result { stale.updateSettings(id: id, values: [:], completion: $0) }.get())
+        XCTAssertTrue(stale.installations.isEmpty)
+        XCTAssertEqual(live.installations.first { $0.id == id }?.settings["flag"], .bool(true))
     }
 
     func testSingleGrantUpdatesRetainOtherQueuedChanges() throws {

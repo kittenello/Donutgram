@@ -749,6 +749,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             return true
         })
         |> deliverOnMainQueue).start(next: { primaryId, records, authRecord in
+            if applicationBindings.isMainApp {
+                DGPluginManager.reconcileAccounts(retaining: Set(records.keys.map { String($0.int64) }))
+            }
             var addedSignals: [(AccountRecordId, Signal<AddedAccountResult, NoError>)] = []
             var addedAuthSignal: Signal<UnauthorizedAccount?, NoError> = .single(nil)
             for (id, attributes) in records {
