@@ -42,6 +42,20 @@ struct DGPluginPageSchemaTests {
             throw DGPluginError(code: "test_failure", message: "numeric draft hides an external update or interrupts typing")
         }
 
+        var typed: String? = "ab"
+        var persisted: DGPluginJSON = .string("a")
+        let applyText = { dgPluginSettingLiveText(draft: typed, savedValue: nil, currentValue: persisted) }
+        typed = "abc"
+        precondition(applyText() == "abc")
+        typed = ""
+        precondition(applyText() == "")
+        persisted = .string("abcd")
+        typed = nil
+        precondition(applyText() == "abcd")
+        precondition(dgPluginSettingLiveText(draft: "1.", savedValue: .number(1), currentValue: .number(1)) == "1.")
+        precondition(dgPluginSettingLiveText(draft: "1.", savedValue: .number(1), currentValue: .number(2)) == "2")
+        passed += 1
+
         for type in ["input", "multiline"] {
             func render(_ value: String, callback: String = "change") throws -> DGPluginRenderedState {
                 return try state(page([node(type, fields: ["value": .string(value), "callbackId": .string(callback)])]))

@@ -64,6 +64,8 @@ private struct DGPluginRow: ItemListNodeEntry {
         let toggle: (Bool) -> Void = { if page.accepts(self.epoch) { page.toggle(self.key, $0) } }
         let input: (String) -> Void = { if page.acceptsInput(self.epoch, self.key, self.inputToken) { page.input(self.key, $0, digest: self.settingsDigest) } }
         let liveText: () -> String? = {
+            if self.key == "search", case .list = page.mode { return page.query }
+            if self.key.hasPrefix("setting:") { return page.liveSettingText(String(self.key.dropFirst(8)), digest: self.settingsDigest) }
             guard let token = self.inputToken, case let .rendered(state) = page.mode else { return nil }
             let id = String(self.key.dropFirst(7))
             guard state.inputTokens[id] == token else { return nil }
@@ -212,6 +214,12 @@ private final class DGPluginPage {
             return false
         }
         return self.accepts(epoch)
+    }
+
+    func liveSettingText(_ key: String, digest: String?) -> String? {
+        guard case let .settings(id) = self.mode, let item = self.installation(id), item.digest == digest else { return nil }
+        let current = item.settings[key] ?? item.manifest.settingsSchema?.objectValue?["properties"]?.objectValue?[key]?.objectValue?["default"] ?? .null
+        return dgPluginSettingLiveText(draft: self.settingDrafts[key], savedValue: self.settingDraftCommittedValues[key], currentValue: current)
     }
 
     func prepareSettings() {

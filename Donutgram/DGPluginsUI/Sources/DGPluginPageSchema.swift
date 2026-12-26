@@ -274,3 +274,9 @@ func dgPluginSettingDisplayedDraft(_ draft: String?, savedValue: DGPluginJSON?, 
     guard savedValue == nil || savedValue == currentValue else { return nil }
     return draft
 }
+
+func dgPluginSettingLiveText(draft: String?, savedValue: DGPluginJSON?, currentValue: DGPluginJSON) -> String {
+    if let draft = dgPluginSettingDisplayedDraft(draft, savedValue: savedValue, currentValue: currentValue) { return draft }
+    if case let .number(number) = currentValue { return dgPluginNumericText(number) }
+    return currentValue.stringValue ?? ""
+}
