@@ -2044,7 +2044,14 @@ public final class DGPluginManager {
                 }
                 execution.limits.messageActionTimes.append(now)
             } else if method == "ui.toast" {
+                guard let values = params.dgObject, Set(values.keys) == ["text"], let text = values["text"]?.dgString, !text.isEmpty, text.utf16.count <= 512 else {
+                    throw DGPluginError(code: "invalid_argument", message: "invalid plugin notice")
+                }
                 execution.limits.noticeTimes.removeAll { now - $0 >= 10 }
+                if execution.state == .starting && (nativeRequest == nil || execution.limits.noticeTimes.count >= 5) {
+                    respond(.success(.null), reply)
+                    return
+                }
                 guard execution.limits.noticeTimes.count < 5 else { throw DGPluginError(code: "rate_limited", message: "plugins may show at most five notices in ten seconds") }
                 execution.limits.noticeTimes.append(now)
             }
@@ -2141,6 +2148,7 @@ public final class DGPluginManager {
                 }
                 return
             }
+            let startupNotice = method == "ui.toast" && execution.state == .starting
             guard let adapter = execution.chatCommandRequest ?? nativeRequest else { throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen") }
             DispatchQueue.main.async {
                 guard validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "native operation cancelled")), reply); return }
@@ -2151,7 +2159,8 @@ public final class DGPluginManager {
                             guard let currentRecord = self.coordinator.state.installations.first(where: { $0.id == installationId }) else { throw DGPluginError(code: "stale_handle", message: "installation removed") }
                             guard !rule.requiresGesture || execution.commandEpoch == epoch else { throw DGPluginError(code: "cancelled", message: "native action no longer belongs to this gesture") }
                             try self.authorize(rule, record: currentRecord, account: self.account(currentRecord), execution: execution, allowNativeWait: waitsForUser || method == "messages.send")
-                            if method == "ui.toast", execution.editingClosedPage, case let .failure(error) = result, error.code == "cancelled" {
+                            if method == "ui.toast", case let .failure(error) = result,
+                               (execution.editingClosedPage && error.code == "cancelled") || (startupNotice && ["cancelled", "feature_unavailable", "rate_limited"].contains(error.code)) {
                                 self.respond(.success(.null), reply)
                             } else {
                                 self.respond(result, reply)
@@ -2228,8 +2237,10 @@ public final class DGPluginManager {
             guard let name = arguments["capability"]?.dgString else { throw DGPluginError(code: "invalid_argument", message: "expected capability") }
             return .bool(grants.contains { $0.capability == name && (name != "ui.transform" || ["profile", "chatList"].contains($0.scope)) } && DGPluginPolicy.methods.values.contains { $0.capability == name && $0.available })
         case "capabilities.list":
+            let now = ProcessInfo.processInfo.systemUptime
+            let canNotify = (execution.chatCommandRequest ?? nativeRequest) != nil && execution.limits.noticeTimes.filter { now - $0 < 10 }.count < 5
             return .object(Dictionary(uniqueKeysWithValues: DGPluginPolicy.methods.map { name, rule in
-                (name, .bool(rule.available && (!execution.settingsOnly || Self.settingsMethods.contains(name)) && (rule.capability == nil || grants.contains { rule.matches($0) && (rule.capability != "ui.transform" || ["profile", "chatList"].contains($0.scope)) })))
+                (name, .bool((name != "ui.toast" || canNotify) && rule.available && (!execution.settingsOnly || Self.settingsMethods.contains(name)) && (rule.capability == nil || grants.contains { rule.matches($0) && (rule.capability != "ui.transform" || ["profile", "chatList"].contains($0.scope)) })))
             }))
         case "storage.keys":
             let after = arguments["after"]?.dgString

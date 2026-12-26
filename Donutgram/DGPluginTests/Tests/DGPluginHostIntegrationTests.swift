@@ -281,7 +281,31 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(self.manager.installations.first { $0.id == id }?.grants.isEmpty == true)
     }
 
+    func testStartupNoticesAreBestEffort() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "startup")
+        let plugin = try self.package(permissions: [ui], body: """
+            const available = (await api.capabilities.list())['ui.toast'];
+            await api.ui.toast(available ? 'available' : 'absent');
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        self.manager.nativeRequest = nil
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        var delivered = 0
+        self.manager.nativeRequest = { _, _, params, _, done in
+            XCTAssertEqual(params.objectValue?["text"], .string("available"))
+            delivered += 1
+            done(.failure(DGPluginError(code: "cancelled", message: "screen closed")))
+        }
+        for _ in 0..<6 {
+            try self.result { self.manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
+            try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        }
+        XCTAssertEqual(delivered, 5)
+        XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
+    }
+
     func testCapabilitiesListRespectsUIPlacementScope() throws {
+        self.manager.nativeRequest = { _, _, _, _, done in done(.success(.null)) }
         let composer = DGPluginPermission(capability: "ui.contribute", scope: "composer", reason: "composer command")
         let package = try self.package(permissions: [composer], body: """
             const list = await api.capabilities.list();
