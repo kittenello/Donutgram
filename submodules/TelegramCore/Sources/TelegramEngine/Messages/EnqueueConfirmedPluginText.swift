@@ -14,10 +14,14 @@ public extension TelegramEngine.Messages {
         return self.account.postbox.transaction { transaction -> Bool in
             guard isCurrent(), let peer = transaction.getPeer(peerId), !isServicePeer(peer), !(peer is TelegramSecretChat) else { return false }
             if let user = peer as? TelegramUser {
-                guard user.botInfo == nil, let cached = transaction.getPeerCachedData(peerId: peerId) as? CachedUserData, cached.sendPaidMessageStars == nil else { return false }
+                guard canSendMessagesToPeer(EnginePeer(user)), user.botInfo == nil, let cached = transaction.getPeerCachedData(peerId: peerId) as? CachedUserData, cached.sendPaidMessageStars == nil else { return false }
             } else if let channel = peer as? TelegramChannel {
-                guard !channel.isMonoForum, channel.sendPaidMessageStars == nil else { return false }
-            } else if !(peer is TelegramGroup) { return false }
+                guard !channel.isMonoForum, channel.sendPaidMessageStars == nil,
+                      channel.participationStatus != .kicked, channel.hasPermission(.sendText) else { return false }
+                if case .group = channel.info, channel.flags.contains(.joinToSend), channel.participationStatus != .member { return false }
+            } else if let group = peer as? TelegramGroup {
+                guard group.membership == .Member, !group.hasBannedPermission(.banSendText) else { return false }
+            } else { return false }
             if let threadReply, threadReply.messageId.peerId != peerId { return false }
             var attributes: [MessageAttribute] = []
             if silentPosting {
