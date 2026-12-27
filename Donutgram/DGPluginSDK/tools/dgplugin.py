@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import stat
 import struct
@@ -418,7 +419,7 @@ def mock_test(source, fixture):
     with tempfile.TemporaryDirectory(prefix="dgplugin-mock-") as directory:
         snapshot = Path(directory) / "package.json"
         snapshot.write_text(json.dumps({"clientVersion": CLIENT_VERSION_TEXT, "manifest": metadata, "files": {key: value.decode("utf-8") for key, value in files.items() if key.endswith(".js")}, "resources": {key: True for key in files if Path(key).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}}}), encoding="utf-8")
-        process = subprocess.run(["node", "--experimental-vm-modules", str(ROOT / "tools/mock-host.mjs"), str(snapshot), str(Path(fixture).resolve())], timeout=5, capture_output=True, encoding="utf-8")
+        process = subprocess.run(["node", "--experimental-vm-modules", str(ROOT / "tools/mock-host.mjs"), str(snapshot), str(Path(fixture).resolve())], timeout=5, capture_output=True, encoding="utf-8", env={**os.environ, "PYTHON": sys.executable})
         require(process.returncode == 0, process.stderr.strip() or "mock host failed")
         return json.loads(process.stdout)
 

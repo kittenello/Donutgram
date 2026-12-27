@@ -93,6 +93,22 @@ class SDKTests(unittest.TestCase):
                 tool.single_manifest('const _plugin="donutgram";const manifest={"n":' + token + '};')
             self.assertIsNotNone(tool.decode_json(token[:-1], metadata=True))
 
+    def test_mock_pages_use_current_python(self):
+        target = self.directory / "python"
+        tool.create(target, "dev.example.python")
+        manifest = target / "manifest.json"
+        manifest.write_text(manifest.read_text().replace('"scope": "composer"', '"scope": "settings"'))
+        (target / "main.js").write_text('const _plugin="donutgram"; definePlugin({async activate(api){await api.ui.render({id:"page",title:"Test",nodes:[]})}});')
+        previous = os.environ.get("PYTHON")
+        try:
+            os.environ["PYTHON"] = str(self.directory / "missing-python")
+            self.assertTrue(tool.mock_test(target, self.single('{"expectedPages":["page"]}', "fixture.json"))["passed"])
+        finally:
+            if previous is None:
+                os.environ.pop("PYTHON", None)
+            else:
+                os.environ["PYTHON"] = previous
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

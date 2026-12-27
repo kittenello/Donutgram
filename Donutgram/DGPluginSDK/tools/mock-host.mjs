@@ -108,6 +108,7 @@ function updateSettings(patch) {
 }
 function validatePage(page) {
   const validated = spawnSync(process.env.PYTHON || 'python', [path.join(root, 'dgplugin.py'), 'validate-ui', '-'], {input: JSON.stringify(page), encoding: 'utf8', timeout: 1000, maxBuffer: 65536});
+  requireHost(!validated.error && validated.status !== null, 'validator_unavailable');
   requireHost(validated.status === 0, 'invalid_argument');
 }
 function host(method, params) {
