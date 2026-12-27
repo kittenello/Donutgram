@@ -24,6 +24,19 @@ final class DGPluginInstallerTests: XCTestCase {
         }
     }
 
+    func testPermissionReasonsFollowDisplayMetadataRules() throws {
+        for reason in ["first\nsecond", "a\u{202e}b", "a\u{7f}b", "a\u{2069}b"] {
+            let grant = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: reason)
+            let manifest = DGPluginManifest(id: "dev.example.reason", name: "test", version: "1.0.0", description: "test", permissions: [grant])
+            let data = self.source(String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self))
+            if reason.contains("\n") {
+                XCTAssertNoThrow(try DGPluginInstaller.preview(data: data, fileName: "test.donut.js"))
+            } else {
+                XCTAssertThrowsError(try DGPluginInstaller.preview(data: data, fileName: "test.donut.js"))
+            }
+        }
+    }
+
     func testIdentifiersAndVersionsRequireAnExactMatch() {
         for suffix in ["\n", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
             XCTAssertFalse(DGPluginClientVersion.valid("13.2" + suffix))

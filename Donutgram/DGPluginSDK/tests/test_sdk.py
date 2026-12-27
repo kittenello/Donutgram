@@ -30,6 +30,15 @@ class SDKTests(unittest.TestCase):
             (plugin / "main.js").write_text('const _plugin="donutgram"; export default definePlugin({async activate(api){const m=await api.capabilities.list();if(m["ui.render"]||m["assets.image"]||!m["ui.toast"])throw Error("wrong scope")}});')
             self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_permission_reason_display_controls(self):
+        grant = self.manifest["permissions"][0]
+        grant["reason"] = "first\nsecond"
+        tool.manifest(self.manifest)
+        for control in [*range(1, 9), *range(127, 160), *range(0x202a, 0x202f), *range(0x2066, 0x206a)]:
+            grant["reason"] = "a" + chr(control) + "b"
+            with self.assertRaises(tool.ValidationError):
+                tool.manifest(self.manifest)
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

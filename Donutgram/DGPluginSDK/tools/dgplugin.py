@@ -255,6 +255,7 @@ def manifest(value):
             require((capability, scope) not in seen, "duplicate permission")
             seen.add((capability, scope))
             string(permission.get("reason"), 512, 1)
+            display_text(permission["reason"], multiline=True)
             origins = permission.get("origins", [])
             require(isinstance(origins, list) and len(origins) <= 16 and all(isinstance(origin, str) for origin in origins) and len(set(origins)) == len(origins), "invalid origins")
             require(profile != "publicNetwork" or capability not in PRIVATE, "network profile cannot read private data")

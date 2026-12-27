@@ -134,7 +134,7 @@ public enum DGPluginInstaller {
             "messages.compose": ["chosenRecipient"], "messages.sendInteractive": ["chosenRecipient"],
             "messages.send": ["chosenRecipient"], "messages.edit": ["selectedMessages"], "messages.delete": ["selectedMessages"], "messages.intercept": ["activeComposer"]
         ]
-        guard scopes[permission.capability]?.contains(permission.scope) == true, (1 ... 512).contains(permission.reason.count), permission.origins.count <= 16, Set(permission.origins).count == permission.origins.count else { throw self.error("invalid_permissions", "invalid capability or scope") }
+        guard scopes[permission.capability]?.contains(permission.scope) == true, (1 ... 512).contains(permission.reason.count), self.displayText(permission.reason, multiline: true), permission.origins.count <= 16, Set(permission.origins).count == permission.origins.count else { throw self.error("invalid_permissions", "invalid capability or scope") }
         let privateCapabilities: Set<String> = ["composer.read", "composer.transform", "messages.selection.read", "messages.read", "chats.metadata.read", "peers.read", "files.userSelected", "messages.compose", "messages.sendInteractive", "messages.send", "messages.edit", "messages.delete", "messages.intercept", "translation.request", "ui.transform"]
         if profile == "publicNetwork", privateCapabilities.contains(permission.capability) { throw self.error("invalid_profile", "public-network plugins cannot access private data") }
         if permission.capability == "network.public" {
