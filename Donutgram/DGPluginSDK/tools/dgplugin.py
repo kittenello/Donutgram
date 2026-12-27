@@ -81,9 +81,14 @@ def check_tree(value, depth=0, count=None):
         for item in value:
             check_tree(item, depth + 1, count)
 
-def decode_json(text, partial=False):
+def decode_json(text, partial=False, *, metadata=False):
+    def number(token, convert):
+        require(not metadata or len(token) <= 64, "manifest number limit")
+        return convert(token)
+
     whitespace = " \t\r\n"
-    decoder = json.JSONDecoder(object_pairs_hook=pairs, parse_constant=lambda value: (_ for _ in ()).throw(ValidationError("invalid json constant")))
+    decoder = json.JSONDecoder(object_pairs_hook=pairs, parse_int=lambda token: number(token, int),
+                               parse_float=lambda token: number(token, float), parse_constant=lambda value: (_ for _ in ()).throw(ValidationError("invalid json constant")))
     try:
         value, end = decoder.raw_decode(text.lstrip(whitespace))
     except (ValueError, RecursionError) as error:
@@ -113,7 +118,7 @@ def single_manifest(text):
     offset = marker(text)
     for literal in ["const", "manifest", "="]:
         offset = token(text, offset, literal)
-    value, consumed = decode_json(text[offset:], partial=True)
+    value, consumed = decode_json(text[offset:], partial=True, metadata=True)
     offset = token(text, offset + consumed, ";")
     require(len(text[:offset].encode("utf-8")) <= 131072, "manifest limit")
     return value
@@ -342,7 +347,7 @@ def read_package(path):
                 require(total <= 4 * 1024 * 1024, "runtime package limit")
                 files[item.relative_to(path).as_posix()] = item.read_bytes()
         require("manifest.json" in files, "manifest missing")
-        metadata = manifest(decode_json(files["manifest.json"].decode("utf-8"))[0])
+        metadata = manifest(decode_json(files["manifest.json"].decode("utf-8"), metadata=True)[0])
         return validate_files(files, metadata)
     require(path.stat().st_size <= 8 * 1024 * 1024, "package limit")
     data = path.read_bytes()
@@ -377,7 +382,7 @@ def read_package(path):
             else:
                 require(info.file_size == 0, "invalid directory")
     require("manifest.json" in files, "manifest missing")
-    metadata = manifest(decode_json(files["manifest.json"].decode("utf-8"))[0])
+    metadata = manifest(decode_json(files["manifest.json"].decode("utf-8"), metadata=True)[0])
     return validate_files(files, metadata)
 
 def pack(source, destination):

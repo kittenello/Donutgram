@@ -87,6 +87,12 @@ class SDKTests(unittest.TestCase):
                     tool.decode_json(raw)
         self.assertEqual(tool.decode_json(" \r\n\t{} ")[0], {})
 
+    def test_manifest_number_token_limit(self):
+        for token in ["1" * 65, "1." + "0" * 63, "1e+" + "0" * 62]:
+            with self.assertRaises(tool.ValidationError):
+                tool.single_manifest('const _plugin="donutgram";const manifest={"n":' + token + '};')
+            self.assertIsNotNone(tool.decode_json(token[:-1], metadata=True))
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
