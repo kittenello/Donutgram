@@ -126,7 +126,10 @@ function host(method, params) {
   if (method === 'messages.send') requireHost(chatAdapter && placement !== null, 'scope_denied');
   if (['composer.getActiveDraft', 'composer.replaceSelection', 'selection.get'].includes(method)) requireHost(chatAdapter, 'feature_unavailable');
   if (method === 'ui.command.register') {
-    assert(grants.some((grant) => grant.capability === 'ui.contribute' && grant.scope === params.placement), 'scope_denied');
+    requireHost(typeof params.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(params.id) &&
+      typeof params.title === 'string' && params.title.length > 0 && params.title.length <= 100 &&
+      ['composer', 'selection', 'messageMenu', 'chatToolbar', 'settings'].includes(params.placement), 'invalid_argument');
+    requireHost(grants.some((grant) => grant.capability === 'ui.contribute' && grant.scope === params.placement), 'scope_denied');
     assert(!registered.has(params.id), 'duplicate command');
     registered.set(params.id, params);
     return params.id;

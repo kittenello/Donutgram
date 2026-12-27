@@ -47,6 +47,19 @@ class SDKTests(unittest.TestCase):
             with self.subTest(host=host), self.assertRaises(tool.ValidationError):
                 tool.manifest(metadata)
 
+    def test_mock_native_command_descriptors(self):
+        target = self.directory / "commands"
+        tool.create(target, "dev.example.commands")
+        (target / "main.js").write_text("""const _plugin="donutgram"; definePlugin({async activate(api){
+            for (const [id,title,placement] of [["my action","x"],["a".repeat(65),"x"],["a",""],["a","x".repeat(101)],["a","x","unknown"],["a","x","settings"]]) {
+                try { await api.commands.register({id,title,placement:placement || "composer",run(){}}) }
+                catch(e) { if(e.code === (placement==="settings" ? "scope_denied" : "invalid_argument")) continue; throw e }
+                throw Error("invalid descriptor accepted")
+            }
+            await api.commands.register({id:"a".repeat(64),title:"x".repeat(100),placement:"composer",run(){}})
+        }});""", encoding="utf-8")
+        self.assertTrue(tool.mock_test(target, self.single("{}", "fixture.json"))["passed"])
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
