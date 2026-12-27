@@ -507,7 +507,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.sourceMessageId = sourceMessageId
         self.callMessages = callMessages
         self.isSettings = isSettings
-        self.pluginPanes = isSettings ? nil : PeerInfoPluginPanes(context: context)
+        self.pluginPanes = isSettings ? nil : PeerInfoPluginPanes(context: context, initialPaneKey: initialPaneKey)
         self.isMyProfile = isMyProfile
         self.chatLocation = chatLocation
         self.chatLocationContextHolder = chatLocationContextHolder

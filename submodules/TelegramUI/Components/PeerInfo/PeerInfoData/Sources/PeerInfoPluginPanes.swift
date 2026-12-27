@@ -1,6 +1,7 @@
 import Foundation
 import AccountContext
 import TelegramCore
+import PeerInfoPaneNode
 import DGPluginModel
 import DGPluginHost
 
@@ -8,11 +9,13 @@ import DGPluginHost
 public final class PeerInfoPluginPanes {
     private static let slot = "profile"
     private let manager: DGPluginManager
+    private let initialPaneKey: PeerInfoPaneKey?
     private var transformState: DGPluginViewTransformState
     private var observer: UUID?
     public var updated: (() -> Void)?
 
-    public init(context: AccountContext) {
+    public init(context: AccountContext, initialPaneKey: PeerInfoPaneKey? = nil) {
+        self.initialPaneKey = initialPaneKey
         let manager = DGPluginManager.shared(accountKey: String(context.account.id.int64))
         self.manager = manager
         self.transformState = manager.viewTransformState(slot: Self.slot)
@@ -53,7 +56,8 @@ public final class PeerInfoPluginPanes {
             data.applyPluginAvailablePanes(requested: nil)
             return
         }
-        let ids = Set(panes.compactMap { $0.objectValue?["id"]?.stringValue })
+        var ids = Set(panes.compactMap { $0.objectValue?["id"]?.stringValue })
+        if let initialPaneKey { ids.insert(String(describing: initialPaneKey)) }
         data.applyPluginAvailablePanes(requested: ids)
     }
 }
