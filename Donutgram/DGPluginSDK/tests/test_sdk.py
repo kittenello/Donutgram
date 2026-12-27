@@ -648,6 +648,14 @@ class SDKTests(unittest.TestCase):
         with self.assertRaises(tool.ValidationError):
             tool.create(directory, "dev.example.generated")
 
+    def test_quiet_links_preserves_text_after_unicode_whitespace(self):
+        for separator in ["\u00a0", "\u2003", "\u2028", "\u202f", "\u3000"]:
+            text = "https://example.org/?utm_source=test" + separator + "keep"
+            fixture = {"draft": {"handle": "draft", "revision": "r1", "text": text, "selection": {"start": 0, "end": len(text)}}, "commands": ["clean-selected-link"], "expectedText": text}
+            with self.subTest(separator=separator):
+                path = self.single(json.dumps(fixture), "separator.json")
+                self.assertTrue(tool.mock_test(SDK / "examples/quiet-links", path)["passed"])
+
     def test_quiet_links_preserves_nontracking_query_bytes(self):
         text = "https://example.test/?%75tm_source=x&ok=%ZZ&%ZZ=x#fragment"
         fixture = {"draft": {"handle": "draft", "revision": "r1", "text": text, "selection": {"start": 0, "end": len(text)}}, "commands": ["clean-selected-link"], "expectedText": "https://example.test/?ok=%ZZ&%ZZ=x#fragment"}

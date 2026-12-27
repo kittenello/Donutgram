@@ -1,5 +1,5 @@
 export function cleanTrackingURL(text) {
-  if (typeof text !== "string" || text.length > 8192 || !/^https?:\/\/[^\s/?#]+(?:[/?#]|$)/i.test(text) || /[\u0000-\u0020\u007f]/u.test(text)) return null;
+  if (typeof text !== "string" || text.length > 8192 || !/^https?:\/\/[^\s/?#]+(?:[/?#]|$)/i.test(text) || /[\s\u0000-\u001f\u007f]/u.test(text)) return null;
   const hashIndex = text.indexOf("#");
   const fragment = hashIndex < 0 ? "" : text.slice(hashIndex);
   const base = hashIndex < 0 ? text : text.slice(0, hashIndex);
