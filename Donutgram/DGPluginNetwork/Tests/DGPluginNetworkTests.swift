@@ -99,6 +99,16 @@ final class DGPluginNetworkTests: XCTestCase {
     }
 
     func testHeadAndJsonBridgeBounds() throws {
+        for (method, header) in [("HEAD", "200 OK\r\nContent-Length: xyz"), ("GET", "204 No Content\r\nTransfer-Encoding: chunked"), ("GET", "205 Reset Content\r\nContent-Length: 1")] {
+            XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data(("HTTP/1.1 " + header + "\r\n\r\n").utf8), method: method, endOfStream: true))
+        }
+        let reset = "HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n"
+        let wire = Data((reset + "0\r\n\r\n").utf8)
+        for count in 0 ..< wire.count {
+            XCTAssertNil(try DGPluginHTTPResponse.parse(wire.prefix(count), method: "GET", endOfStream: false))
+        }
+        XCTAssertEqual(try DGPluginHTTPResponse.parse(wire, method: "GET", endOfStream: false)?.body, Data())
+        XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data((reset + "1\r\nx\r\n0\r\n\r\n").utf8), method: "GET", endOfStream: true))
         XCTAssertEqual(try DGPluginHTTPResponse.parse(Data("HTTP/1.1 200 OK\r\nContent-Length: 2000000\r\n\r\n".utf8), method: "HEAD", endOfStream: false)?.body, Data())
         XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data("HTTP/1.1 204 No Content\r\n\r\nx".utf8), method: "GET", endOfStream: true))
         let binary = try XCTUnwrap(DGPluginHTTPResponse.parse(Data("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n".utf8) + Data([255]), method: "GET", endOfStream: true))

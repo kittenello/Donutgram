@@ -63,14 +63,23 @@ public struct DGPluginHTTPResponse {
         guard headers["transfer-encoding"] == nil || headers["transfer-encoding"]?.lowercased() == "chunked", headers["transfer-encoding"] == nil || headers["content-length"] == nil else { throw DGPluginError(code: "invalid_response", message: "ambiguous response framing") }
         let remaining = Data(data[boundary.upperBound...])
         let body: Data
-        if method == "HEAD" || status == 204 || status == 205 {
+        if let length = headers["content-length"] {
+            guard !length.isEmpty, length.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+                  status != 204, status != 205 || length.utf8.allSatisfy({ $0 == 48 }) else {
+                throw DGPluginError(code: "invalid_response", message: "invalid response length")
+            }
+        }
+        if status == 204 && headers["transfer-encoding"] != nil {
+            throw DGPluginError(code: "invalid_response", message: "unexpected no-content framing")
+        }
+        if method == "HEAD" || status == 204 {
             guard remaining.isEmpty else { throw DGPluginError(code: "invalid_response", message: "unexpected response body") }
             body = Data()
         } else if headers["transfer-encoding"] != nil {
             guard let decoded = try decodeChunks(remaining, endOfStream: endOfStream) else { return nil }
             body = decoded
         } else if let lengthValue = headers["content-length"] {
-            guard !lengthValue.isEmpty, lengthValue.utf8.count <= 10, lengthValue.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let length = Int(lengthValue), length <= 48 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "public response body exceeds quota") }
+            guard let length = Int(lengthValue), length <= 48 * 1024 else { throw DGPluginError(code: "quota_exceeded", message: "public response body exceeds quota") }
             guard remaining.count <= length else { throw DGPluginError(code: "invalid_response", message: "response exceeds declared content length") }
             if remaining.count < length {
                 guard !endOfStream else { throw DGPluginError(code: "invalid_response", message: "truncated public response") }
@@ -82,6 +91,7 @@ public struct DGPluginHTTPResponse {
             guard endOfStream else { return nil }
             body = remaining
         }
+        guard status != 205 || body.isEmpty else { throw DGPluginError(code: "invalid_response", message: "unexpected reset-content body") }
         let visible = headers.filter { ["content-type", "etag", "last-modified", "cache-control"].contains($0.key) }
         return DGPluginHTTPResponse(status: status, headers: visible, body: body)
     }
