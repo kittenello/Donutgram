@@ -1541,9 +1541,13 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         let id = try self.install(first)
         let other = DGPluginManager.shared(accountKey: UUID().uuidString)
         try self.result { other.setEnabled(id: id, enabled: true, reviewedDigest: first.digest, completion: $0) }.get()
+        other.setAccountActive(true)
+        defer { self.manager.setAccountActive(true) }
         let second = try self.package(id: pluginId, version: "2.0.0", signed: true, body: "")
         _ = try self.result { self.manager.install(second, completion: $0) }.get()
         XCTAssertEqual(other.installations.first { $0.id == id }?.enabled, true)
+        let updated = try XCTUnwrap(other.installations.first { $0.id == id })
+        XCTAssertTrue(updated.state == .starting || updated.state == .running)
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
         let third = try self.package(id: pluginId, version: "3.0.0", permissions: [ui], signed: true, body: "")
         _ = try self.result { self.manager.install(third, completion: $0) }.get()

@@ -1482,10 +1482,17 @@ public final class DGPluginManager {
                 }
                 self.coordinator.cacheIcon(package)
                 try? self.coordinator.pruneVersions(record)
+                if installed != nil {
+                    for manager in Self.allManagers() where manager !== self { manager.reconcile() }
+                }
                 self.coordinator.publishAll()
                 let installationId = record.id
                 DispatchQueue.main.async { completion(.success(installationId)) }
-            } catch { self.reconcile(); self.coordinator.publishAll(); self.complete(completion, error: error) }
+            } catch {
+                for manager in Self.allManagers() { manager.reconcile() }
+                self.coordinator.publishAll()
+                self.complete(completion, error: error)
+            }
         }
     }
 
