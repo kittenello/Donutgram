@@ -121,6 +121,7 @@ extension ChatControllerImpl {
     }
 
     func dgPluginChatClosing() {
+        DGPluginManager.shared(accountKey: String(context.account.id.int64)).unbindNativeRequest(owner: dgPluginChatState.adapterOwner)
         dgPluginChatState.lifetime.close()
         dgPluginChatState.outgoingSendPending = false
         dgPluginChatState.selectedMessages.removeAll()

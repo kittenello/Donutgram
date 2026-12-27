@@ -325,6 +325,47 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(self.manager.installations.first { $0.id == id }?.grants.isEmpty == true)
     }
 
+    func testClosedChatNoticesDoNotDisableEventSubscribers() throws {
+        let grants = [
+            DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test"),
+            DGPluginPermission(capability: "chats.metadata.read", scope: "selectedChats", reason: "test")
+        ]
+        let plugin = try self.package(permissions: grants, body: """
+            let count = 0;
+            await api.events.on('chat.closed',async()=>{
+                if ((await api.capabilities.list())['ui.toast']) await api.ui.toast('closed');
+                if (++count === 5) await api.commands.register({id:'check',title:'check',placement:'settings',run:()=>{}});
+            });
+            """)
+        let id = try self.install(plugin, permissions: grants)
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let completed = self.expectation(description: "all five events completed")
+        let manager = self.manager!
+        var reported = false
+        let observer = manager.observe {
+            if !reported, manager.commands.contains(where: { $0.installationId == id && $0.id == "check" }) {
+                reported = true
+                completed.fulfill()
+            }
+        }
+        defer { manager.removeObserver(observer) }
+        for _ in 0 ..< 5 {
+            let delivered = self.expectation(description: "toast requested")
+            let owner = UUID()
+            self.manager.bindNativeRequest(owner: owner) { _, _, _, _, done in
+                done(.failure(DGPluginError(code: "cancelled", message: "screen closed")))
+                delivered.fulfill()
+            }
+            self.manager.unbindNativeRequest(owner: UUID())
+            self.manager.emitNativeEvent(name: "chat.closed", payload: .object([:]))
+            self.wait(for: [delivered], timeout: 3)
+            self.manager.unbindNativeRequest(owner: owner)
+            XCTAssertTrue(self.manager.nativeRequest == nil)
+        }
+        self.wait(for: [completed], timeout: 3)
+        XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.state, .running)
+    }
+
     func testStartupNoticesAreBestEffort() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "startup")
         let plugin = try self.package(permissions: [ui], body: """

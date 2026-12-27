@@ -37,6 +37,7 @@ struct DGPluginDraftSnapshot {
 
 final class DGPluginChatState {
     let lifetime = DGPluginChatLifetime()
+    let adapterOwner = UUID()
     var drafts: [String: DGPluginDraftSnapshot] = [:]
     var selectedMessages: [String: EngineMessage] = [:]
     var activeCommands = Set<String>()
@@ -129,7 +130,7 @@ extension ChatControllerImpl {
             self.dgPluginChatState.callbackErrorAlert = alert
             presenter.present(alert, in: .window(.root))
         }
-        manager.nativeRequest = self.dgPluginRequestAdapter()
+        manager.bindNativeRequest(owner: self.dgPluginChatState.adapterOwner, request: self.dgPluginRequestAdapter())
         manager.nativeRender = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
             guard let self, self.isNodeLoaded, self.view.window != nil, validity() else { return .failure(DGPluginError(code: "cancelled", message: "chat is not visible")) }
             do {

@@ -115,6 +115,7 @@ private final class DGPluginExecution {
     }
     var lastUIEvent: (page: UUID, time: TimeInterval)?
     var eventFailures = 0
+    var deliveringEvent = false
     var eventQuotaHit = false
     var eventResumeScheduled = false
     var themeTokens: DGPluginJSON = .object([:])
@@ -550,13 +551,30 @@ public final class DGPluginManager {
     /// foreground stops every runtime, and reconcile starts a settings session again while one of its screens is open.
     private var settingsOwners: [String: Set<UUID>] = [:]
     private var adapter: DGPluginNativeRequest?
+    private var adapterOwner: UUID?
     private var callbackErrorAdapter: ((String, String, DGPluginError) -> Void)?
     private var renderAdapter: DGPluginNativeRenderer?
     private var environment: [String: DGPluginJSON] = ["clientVersion": .string(DGPluginClientVersion.current), "locale": .string("en"), "appearance": .string("light"), "lowPowerMode": .bool(false)]
 
     public var nativeRequest: DGPluginNativeRequest? {
         get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return adapter }
-        set { snapshotLock.lock(); adapter = newValue; snapshotLock.unlock() }
+        set { snapshotLock.lock(); adapterOwner = nil; adapter = newValue; snapshotLock.unlock() }
+    }
+
+    public func bindNativeRequest(owner: UUID, request: @escaping DGPluginNativeRequest) {
+        snapshotLock.lock()
+        adapterOwner = owner
+        adapter = request
+        snapshotLock.unlock()
+    }
+
+    public func unbindNativeRequest(owner: UUID) {
+        snapshotLock.lock()
+        if adapterOwner == owner {
+            adapterOwner = nil
+            adapter = nil
+        }
+        snapshotLock.unlock()
     }
 
     public var nativeRender: DGPluginNativeRenderer? {
@@ -847,10 +865,12 @@ public final class DGPluginManager {
         guard execution.subscriptions.contains(name) else { drainEvents(id: id); return }
         execution.busy = true
         execution.gestureUntil = 0
+        execution.deliveringEvent = true
         execution.runtime?.dispatch(kind: "event", payloadJSON: event) { outcome in
             self.coordinator.queue.async {
                 guard self.current(id, execution.generation) else { return }
                 execution.busy = false
+                execution.deliveringEvent = false
                 switch outcome {
                 case .success: execution.eventFailures = 0
                 case let .failure(error):
@@ -2097,7 +2117,7 @@ public final class DGPluginManager {
                     throw DGPluginError(code: "invalid_argument", message: "invalid plugin notice")
                 }
                 execution.limits.noticeTimes.removeAll { now - $0 >= 10 }
-                if execution.state == .starting && (nativeRequest == nil || execution.limits.noticeTimes.count >= 5) {
+                if (execution.state == .starting || execution.deliveringEvent) && (nativeRequest == nil || execution.limits.noticeTimes.count >= 5) {
                     respond(.success(.null), reply)
                     return
                 }
@@ -2198,8 +2218,11 @@ public final class DGPluginManager {
                 }
                 return
             }
-            let startupNotice = method == "ui.toast" && execution.state == .starting
-            guard let adapter = execution.chatCommandRequest ?? nativeRequest else { throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen") }
+            let optionalNotice = method == "ui.toast" && (execution.state == .starting || execution.deliveringEvent)
+            guard let adapter = execution.chatCommandRequest ?? nativeRequest else {
+                if optionalNotice { respond(.success(.null), reply); return }
+                throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen")
+            }
             DispatchQueue.main.async {
                 guard validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "native operation cancelled")), reply); return }
                 adapter(installationId, method, params, validity) { result in
@@ -2210,7 +2233,7 @@ public final class DGPluginManager {
                             guard !rule.requiresGesture || execution.commandEpoch == epoch else { throw DGPluginError(code: "cancelled", message: "native action no longer belongs to this gesture") }
                             try self.authorize(rule, record: currentRecord, account: self.account(currentRecord), execution: execution, allowNativeWait: waitsForUser || method == "messages.send")
                             if method == "ui.toast", case let .failure(error) = result,
-                               (execution.editingClosedPage && error.code == "cancelled") || (startupNotice && ["cancelled", "feature_unavailable", "rate_limited"].contains(error.code)) {
+                               (execution.editingClosedPage && error.code == "cancelled") || (optionalNotice && ["cancelled", "feature_unavailable", "rate_limited"].contains(error.code)) {
                                 self.respond(.success(.null), reply)
                             } else {
                                 self.respond(result, reply)

@@ -198,6 +198,7 @@ private final class DGPluginPage {
         }
         if case let .settings(id) = self.mode { self.manager.closeSettings(id: id, owner: self.settingsOwner) }
         if case let .rendered(state) = self.mode { state.close() }
+        self.unbindNativeHost()
         if let observer = self.observer { self.manager.removeObserver(observer) }
         if let logObserver = self.logObserver { self.manager.removeObserver(logObserver) }
     }
@@ -252,6 +253,10 @@ private final class DGPluginPage {
         }
     }
 
+    func unbindNativeHost() {
+        self.manager.unbindNativeRequest(owner: self.settingsOwner)
+    }
+
     func closeSettings() {
         guard case let .settings(id) = self.mode else { return }
         for (setting, save) in self.settingDraftSaves { save.cancel(); self.saveSettingDraft(setting) }
@@ -273,7 +278,7 @@ private final class DGPluginPage {
             self.callbackErrorAlert = alert
             presenter.present(alert, in: .window(.root))
         }
-        self.manager.nativeRequest = { [weak self] installationId, method, params, validity, completion in
+        self.manager.bindNativeRequest(owner: self.settingsOwner) { [weak self] installationId, method, params, validity, completion in
             guard let self, let controller = self.controller, controller.isNodeLoaded, controller.view.window != nil, validity() else { completion(.failure(DGPluginError(code: "cancelled", message: "plugin management screen is not active"))); return }
             guard method == "ui.toast" else { completion(.failure(DGPluginError(code: "feature_unavailable", message: "this adapter requires an active chat"))); return }
             guard let values = params.objectValue, Set(values.keys) == ["text"], let text = values["text"]?.stringValue, !text.isEmpty, text.utf16.count <= 512 else { completion(.failure(DGPluginError(code: "invalid_argument", message: "invalid plugin notice"))); return }
@@ -912,6 +917,7 @@ private func dgMakePluginPage(page: DGPluginPage, standalone: Bool = false) -> I
     controller.didDisappear = { [weak page, weak controller] _ in
         guard let page, let controller else { return }
         if let navigation = controller.navigationController, navigation.viewControllers.contains(where: { $0 === controller }) { return }
+        page.unbindNativeHost()
         page.closeSettings()
         if case let .rendered(state) = page.mode { state.close() }
     }
