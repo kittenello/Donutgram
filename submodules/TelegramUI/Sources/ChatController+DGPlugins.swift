@@ -62,8 +62,8 @@ extension ChatControllerImpl {
     /// opens the scheduled messages.
     func dgPluginInterceptOutgoingSend(resume: @escaping (ChatTextInputState) -> Void) -> Bool {
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
+        guard manager.interceptsOutgoingMessages, self.dgPluginSafeComposer(), let peerId = self.chatLocation.peerId else { return false }
         let tokens = manager.outgoingTokens
-        guard !tokens.isEmpty, self.dgPluginSafeComposer(), let peerId = self.chatLocation.peerId else { return false }
         if self.dgPluginChatState.outgoingSendPending { return true }
         let draft = self.chatDisplayNode.textInputPanelNode?.inputTextState ?? self.presentationInterfaceState.interfaceState.effectiveInputState
         let text = draft.content.plainText

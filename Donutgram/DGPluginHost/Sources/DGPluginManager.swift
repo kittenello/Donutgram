@@ -58,7 +58,7 @@ private final class DGPluginRateLimits {
     var messageActionTimes: [TimeInterval] = []
     var noticeTimes: [TimeInterval] = []
     var retryScheduled = false
-    var suspendedInterceptors: [UUID] = []
+    let pendingInterceptor = UUID()
 
     func refresh(at now: TimeInterval) {
         if now - windowStart >= 60 {
@@ -525,6 +525,7 @@ public final class DGPluginManager {
     private var snapshotTransformSlots = Set<String>()
     private var snapshotViewRevision: UInt64 = 0
     private var snapshotInterceptors: [UUID] = []
+    private var snapshotOutgoingReady = false
     private var snapshotPublishers: [String: String] = [:]
     private var snapshotBlockedPublishers: [String] = []
     private var consoleLines: [String: [String]] = [:]
@@ -951,10 +952,14 @@ public final class DGPluginManager {
 
     /// Read on every send from the main thread, so it comes from the snapshot.
     public var outgoingTokens: [UUID] { snapshotLock.lock(); defer { snapshotLock.unlock() }; return snapshotInterceptors }
-    public var interceptsOutgoingMessages: Bool { !outgoingTokens.isEmpty }
+    public var interceptsOutgoingMessages: Bool {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return !snapshotOutgoingReady || !snapshotInterceptors.isEmpty
+    }
 
     private func awaitingInterceptors(_ record: DGPluginStoredRecord) -> Bool {
-        guard let limits = rateLimits[record.id], !limits.suspendedInterceptors.isEmpty,
+        guard let limits = rateLimits[record.id],
               coordinator.activeAccountKey == accountKey, coordinator.foreground, !coordinator.powerSaving,
               coordinator.state.globallyEnabled, !record.removing, account(record).enabled,
               account(record).grants.contains(where: { $0.capability == "messages.intercept" && $0.scope == "activeComposer" }) else { return false }
@@ -997,6 +1002,10 @@ public final class DGPluginManager {
                 }
             }
             do {
+                if tokens.isEmpty && self.interceptsOutgoingMessages {
+                    finish(.failure(DGPluginError(code: "interceptor_starting", message: "outgoing plugins are starting")))
+                    return
+                }
                 if let waiting = self.coordinator.state.installations.first(where: self.awaitingInterceptors) {
                     operation.currentInstallation = waiting.id
                     finish(.failure(DGPluginError(code: "interceptor_starting", message: "outgoing plugin is restarting")))
@@ -1328,7 +1337,7 @@ public final class DGPluginManager {
         }
         var intercepts = outgoingRegistrations().map { $0.2.token }
         for record in coordinator.state.installations where awaitingInterceptors(record) {
-            intercepts.append(contentsOf: rateLimits[record.id]?.suspendedInterceptors ?? [])
+            if let token = rateLimits[record.id]?.pendingInterceptor { intercepts.append(token) }
         }
         let publishers = Dictionary(coordinator.state.installations.map { ($0.id, $0.publisherIdentity) }, uniquingKeysWith: { first, _ in first })
         rateLimits = rateLimits.filter { publishers[$0.key] != nil }
@@ -1344,6 +1353,9 @@ public final class DGPluginManager {
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision &+ viewRefreshRevision
         snapshotSlotRevisions = slotRevisions
         snapshotBlockedPublishers = coordinator.state.revokedPublishers ?? []
+        snapshotOutgoingReady = (coordinator.activeAccountKey == accountKey && coordinator.foreground) || !coordinator.state.globallyEnabled || coordinator.powerSaving || !values.contains { item in
+            item.enabled && item.grants.contains { $0.capability == "messages.intercept" && $0.scope == "activeComposer" }
+        }
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
         snapshotRollbackIds = Set(coordinator.state.installations.filter { $0.previous != nil && !$0.removing }.map { $0.id })
@@ -1745,9 +1757,6 @@ public final class DGPluginManager {
 
     fileprivate func stop(id: String) {
         guard let execution = executions.removeValue(forKey: id) else { return }
-        if execution.state == .running && !execution.settingsOnly {
-            execution.limits.suspendedInterceptors = execution.transforms.values.filter { $0.slot == "outgoing" }.map { $0.token }
-        }
         let removed = Set(execution.transforms.values.map { $0.token })
         snapshotLock.lock()
         snapshotInterceptors.removeAll { removed.contains($0) }

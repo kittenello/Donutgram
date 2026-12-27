@@ -180,6 +180,26 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(self.manager.logs(id: id).isEmpty)
     }
 
+    func testFirstActivationHoldsOutgoingTextUntilRegistrationCompletes() throws {
+        let grants = [
+            DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "test"),
+            DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+        ]
+        let plugin = try self.package(permissions: grants, body: "await api.ui.toast('wait'); await api.messages.beforeSend({id:'stop'},()=>({cancel:true}));")
+        let id = try self.install(plugin, permissions: grants)
+        let manager = self.manager!
+        manager.nativeRequest = { _, _, _, _, reply in
+            XCTAssertTrue(manager.interceptsOutgoingMessages)
+            manager.interceptOutgoingText("abc") { result in
+                if case let .failure(error) = result { XCTAssertEqual(error.code, "interceptor_starting") }
+                else { XCTFail("text passed while starting") }
+                reply(.success(.null))
+            }
+        }
+        try self.result { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        XCTAssertNil(try self.result { manager.interceptOutgoingText("abc", completion: $0) }.get())
+    }
+
     func testMemoryWarningPreservesRunningCommands() throws {
         let permission = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "commands")
         let plugin = try self.package(permissions: [permission], body: "let value=0;await api.commands.register({id:'step',title:'step',placement:'settings',run:n=>{if(++value!==n) throw Error('lost state')}})")
