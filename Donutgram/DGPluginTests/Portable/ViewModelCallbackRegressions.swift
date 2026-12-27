@@ -373,7 +373,49 @@ private func checkCrossSlotStorage() throws {
     try hostResult { manager.remove(id: id, completion: $0) }
 }
 
+private func checkStorageFeedback() throws {
+    let manager = DGPluginManager.shared(accountKey: "storage-feedback")
+    manager.setAccountActive(true)
+    manager.setForegroundActive(true)
+    manager.setGloballyEnabled(true)
+    let id = try installFixture(manager, fixture("""
+        let counter = 0;
+        async function write() {
+            try { await api.storage.set('updates', ++counter); }
+            catch(e) { if(e.code !== 'rate_limited')throw e; }
+        }
+        await api.transforms.register({id:'profile',slot:'profile'},async () => {
+            await write(); return {hide:['media']};
+        });
+        await api.transforms.register({id:'list',slot:'chatList'},async () => {
+            await write(); return {hidden:['item']};
+        });
+        """, permissions: [
+            DGPluginPermission(capability: "ui.transform", scope: "chatList", reason: "test"),
+            DGPluginPermission(capability: "ui.transform", scope: "profile", reason: "test"),
+            DGPluginPermission(capability: "storage.local", scope: "pluginAccount", reason: "test")
+        ]))
+    let profile = DGPluginJSON.object(["panes": .array([.object(["id": .string("media"), "empty": .bool(true)])])])
+    let list = DGPluginJSON.object(["items": .array([.object(["handle": .string("item"), "title": .string("chat"), "unread": .number(1), "pinned": .bool(false)])])])
+    var settled = false
+    for i in 0 ..< 32 {
+        let done = DispatchSemaphore(value: 0)
+        let slot = i % 2 == 0 ? "profile" : "chatList"
+        let input = i % 2 == 0 ? profile : list
+        if let result = manager.resolvedViewModel(slot: slot, input: input, update: { done.signal() }) {
+            XCTAssertNotEqual(result, input)
+            settled = true
+            break
+        }
+        XCTAssertEqual(done.wait(timeout: .now() + 4), .success)
+    }
+    XCTAssertTrue(settled)
+    XCTAssertEqual(manager.installations.first { $0.id == id }?.state, .running)
+    try hostResult { manager.remove(id: id, completion: $0) }
+}
+
 func runViewModelCallbackRegressions() throws {
+    try checkStorageFeedback()
     try checkSameSlotStorage()
     try checkCrossSlotStorage()
     try checkInterceptorResume()

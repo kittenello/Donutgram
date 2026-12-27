@@ -117,6 +117,7 @@ private final class DGPluginExecution {
     var pendingTransforms: [String: DGPluginPendingTransform] = [:]
     var refreshAfterQuota = false
     var lastTransformSettingsWrite: TimeInterval?
+    var storageTransformTimes: [TimeInterval] = []
     var events: [(String, String)] = []
     var startupEnvironment: [String: DGPluginJSON] = [:]
     var uiCallbacks: [DGPluginPendingUICallback] = []
@@ -181,6 +182,7 @@ private final class DGPluginPendingTransform {
     let input: DGPluginJSON
     var result: DGPluginJSON?
     var requestLimitReached = false
+    var wroteStorage = false
     init(registrationId: String, slot: String, input: DGPluginJSON) { self.registrationId = registrationId; self.slot = slot; self.input = input }
 }
 
@@ -2462,6 +2464,16 @@ public final class DGPluginManager {
             totalBytes = try JSONEncoder().encode(candidate).count
         } else { totalBytes += stateDelta }
         guard totalBytes <= 31 * 1024 * 1024 || totalBytes <= originalBytes else { throw DGPluginError(code: "quota_exceeded", message: "device plugin storage quota exceeded") }
+        if updatedStorageBytes != nil, let key = arguments["key"]?.dgString, account.storage[key] != self.account(record).storage[key],
+           let transform = execution.pendingTransforms.values.first(where: { $0.slot != "outgoing" }), !transform.wroteStorage {
+            let now = ProcessInfo.processInfo.systemUptime
+            execution.storageTransformTimes.removeAll { now - $0 >= 1 }
+            guard execution.storageTransformTimes.count < 8 else {
+                throw DGPluginError(code: "rate_limited", message: "repeated storage changes during view updates")
+            }
+            execution.storageTransformTimes.append(now)
+            transform.wroteStorage = true
+        }
         coordinator.state.installations[index].accounts[accountKey] = account
         if execution.settingsOnly && record.updateUnconfirmed == true {
             let previous = self.account(record)
