@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import vm from 'node:vm';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -25,6 +26,7 @@ const grants = [...snapshot.manifest.permissions, ...optional].filter(grant => !
 if (settingsOnly) requireHost(grants.some(grant => grant.capability === 'ui.contribute'), 'permission_denied');
 const pluginEnvironment = {...environment};
 if (!grants.some(grant => grant.capability === 'theme.read' && grant.scope === 'currentTheme')) delete pluginEnvironment.appearance;
+const subscriptions = new Set();
 const registered = new Map();
 const storage = new Map();
 const toasts = [];
@@ -236,8 +238,8 @@ function host(method, params) {
   }
   if (method === 'environment.get') return pluginEnvironment;
   if (method === 'theme.get') return {appearance: environment.appearance};
-  if (method === 'events.subscribe') { requireHost(eventNames.has(params.name), 'feature_unavailable'); return null; }
-  if (method === 'events.unsubscribe') return null;
+  if (method === 'events.subscribe') { requireHost(eventNames.has(params.name), 'feature_unavailable'); subscriptions.add(params.name); return null; }
+  if (method === 'events.unsubscribe') { subscriptions.delete(params.name); return null; }
   throw Object.assign(new Error('feature_unavailable'), {code: 'feature_unavailable'});
 }
 function* walkNodes(nodes) { for (const node of nodes) { yield node; if (node.children) yield* walkNodes(node.children); } }
@@ -268,6 +270,15 @@ await entry.link((specifier, referencing) => {
 });
 await entry.evaluate({timeout: 250});
 await vm.runInContext('__dgActivate()', context, {timeout: 250});
+if (!settingsOnly) {
+  const events = ['plugin.activated', 'account.contextChanged', 'app.foreground'].filter(name => subscriptions.has(name));
+  for (const name of events) {
+    if (!subscriptions.has(name)) continue;
+    const data = name === 'plugin.activated' ? {} : {active: true};
+    const payload = {id: randomUUID(), timestamp: Date.now() / 1000, version: 1, data};
+    await vm.runInContext('__dgDispatch("event", ' + JSON.stringify({name, payload}) + ')', context, {timeout: 250});
+  }
+}
 for (const command of fixture.commands || []) {
   assert(registered.has(command), 'command_not_registered');
   gesture = true;

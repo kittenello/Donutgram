@@ -109,6 +109,21 @@ class SDKTests(unittest.TestCase):
             else:
                 os.environ["PYTHON"] = previous
 
+    def test_mock_activation_events_precede_commands(self):
+        target = self.directory / "events"
+        tool.create(target, "dev.example.events")
+        (target / "main.js").write_text("""const _plugin="donutgram"; definePlugin({async activate(api){
+            const seen=[];
+            await api.events.on("plugin.activated",async e=>{
+                seen.push(e.version);
+                await api.commands.register({id:"check",title:"Check",placement:"composer",run:()=>api.ui.toast(seen.join(","))})
+            });
+            await api.events.on("account.contextChanged",e=>seen.push("account="+e.data.active));
+            await api.events.on("app.foreground",e=>seen.push("foreground="+e.data.active))
+        }});""", encoding="utf-8")
+        fixture = {"commands":["check"],"expectedToasts":["1,account=true,foreground=true"]}
+        self.assertTrue(tool.mock_test(target, self.single(json.dumps(fixture), "fixture.json"))["passed"])
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
