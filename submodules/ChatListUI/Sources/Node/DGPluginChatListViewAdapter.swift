@@ -31,6 +31,7 @@ final class DGPluginChatListViewAdapter {
         if changed {
             self.window.removeAll()
             self.hidden.removeAll()
+            if !state.active { self.visible.removeAll() }
         }
         self.transformState = state
         self.lock.unlock()
@@ -70,7 +71,12 @@ final class DGPluginChatListViewAdapter {
         if enabled { self.didChange?() }
     }
 
+    var hasTransform: Bool {
+        return self.manager.viewTransformState(slot: "chatList").active
+    }
+
     func updateVisible(_ entries: [ChatListNodeEntry], first: Int, last: Int, resumeAfterScroll: Bool = false) {
+        guard self.hasTransform else { return }
         let ids = DGPluginLocalChatProjection.visibleIds(first: first, last: last, count: entries.count) {
             self.eligible(entries[$0])?.peer.peerId
         }

@@ -56,6 +56,18 @@ public enum DGPluginLocalChatProjection {
         return start..<(min(count - 1, last) + 1)
     }
 
+    public static func nativeRange(loaded: Range<Int>, indices: [Int?], peers: ClosedRange<Int>, count: Int) -> ClosedRange<Int>? {
+        var lower = count
+        var upper = -1
+        for position in loaded.clamped(to: indices.indices) {
+            guard let index = indices[position] else { continue }
+            lower = min(lower, index)
+            upper = max(upper, index)
+        }
+        guard lower <= upper else { return nil }
+        return paginationRange(loaded: loaded, peers: peers, native: lower...upper, count: count)
+    }
+
     public static func paginationRange(loaded: Range<Int>, peers: ClosedRange<Int>, native: ClosedRange<Int>, count: Int) -> ClosedRange<Int> {
         guard count > 0, !loaded.isEmpty, loaded.overlaps(peers) else { return native }
         let first = loaded.lowerBound <= peers.lowerBound ? 0 : native.lowerBound

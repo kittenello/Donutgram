@@ -98,6 +98,17 @@ struct DGPluginViewAdapterChecks {
 
     static func main() throws {
         try viewportChecks()
+        let mapping: [Int?] = [nil] + (0..<200).map { $0 % 7 == 0 ? nil : 199 - $0 } + [nil]
+        for first in mapping.indices {
+            for last in first..<mapping.count {
+                let loaded = first..<(last + 1)
+                let native = mapping[loaded].compactMap { $0 }
+                let expected = native.min().flatMap { lower in native.max().map { upper in
+                    DGPluginLocalChatProjection.paginationRange(loaded: loaded, peers: 1...200, native: lower...upper, count: 200)
+                } }
+                try require(DGPluginLocalChatProjection.nativeRange(loaded: loaded, indices: mapping, peers: 1...200, count: 200) == expected, "cached pagination diverged")
+            }
+        }
         let runs = [[0, 1], [3, 4, 5]]
         try require(DGPluginLocalChatProjection.groupedOrder(runs: runs, displayOrder: [5, 3, 0]) == [[0], [3, 5]], "filter skipped rows across a service chat")
         try require(DGPluginLocalChatProjection.groupedOrder(runs: runs, displayOrder: [0, 3, 1, 5, 4]) == [[1, 0], [4, 5, 3]], "sorting crossed a fixed row")
