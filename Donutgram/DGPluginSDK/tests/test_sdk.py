@@ -92,6 +92,14 @@ class SDKTests(unittest.TestCase):
             with self.assertRaisesRegex(tool.ValidationError, "manifest limit"):
                 tool.read_package(output)
 
+    def test_integer_settings_require_a_reachable_value(self):
+        field = {"type": "integer", "title": "count", "minimum": 0.2, "maximum": 0.8}
+        self.manifest["settingsSchema"] = {"type": "object", "properties": {"count": field}}
+        with self.assertRaisesRegex(tool.ValidationError, "no integer"):
+            tool.manifest(self.manifest)
+        field["maximum"] = 1
+        tool.manifest(self.manifest)
+
     def test_default_reply_boundary(self):
         manifest = json.loads((SDK / "examples/templates/manifest.json").read_text(encoding="utf-8"))
         fields = {f"a{i}": {"title": "a", "type": "string", "default": "a" * 4096} for i in range(16)}

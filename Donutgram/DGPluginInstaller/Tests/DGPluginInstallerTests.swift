@@ -24,6 +24,21 @@ final class DGPluginInstallerTests: XCTestCase {
         }
     }
 
+    func testIntegerRangeMustContainAnInteger() throws {
+        for maximum in [0.8, 1.0] {
+            let field = DGPluginJSON.object(["type": .string("integer"), "title": .string("count"), "minimum": .number(0.2), "maximum": .number(maximum)])
+            let schema = DGPluginJSON.object(["type": .string("object"), "properties": .object(["count": field])])
+            let manifest = DGPluginManifest(id: "dev.example.range", name: "test", version: "1.0.0", description: "test", settingsSchema: schema)
+            let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
+            let data = self.source(json)
+            if maximum < 1 {
+                XCTAssertThrowsError(try DGPluginInstaller.preview(data: data, fileName: "test.donut.js"))
+            } else {
+                XCTAssertNoThrow(try DGPluginInstaller.preview(data: data, fileName: "test.donut.js"))
+            }
+        }
+    }
+
     func testCombinedDefaultReplyLimit() throws {
         var fields: [String: DGPluginJSON] = [:]
         for i in 0 ..< 16 {

@@ -176,7 +176,12 @@ public enum DGPluginInstaller {
                 guard type == "number" || type == "integer", case let .number(number) = value else { throw self.error("invalid_settings", "invalid settings maximum") }
                 maximum = number
             }
-            if let minimum, let maximum, minimum > maximum { throw self.error("invalid_settings", "inverted settings bounds") }
+            if let minimum, let maximum {
+                guard minimum <= maximum else { throw self.error("invalid_settings", "inverted settings bounds") }
+                if type == "integer", minimum.rounded(.up) > maximum.rounded(.down) {
+                    throw self.error("invalid_settings", "settings bounds contain no integer")
+                }
+            }
             var maxLength = 4096
             if let value = field["maxLength"] {
                 guard type == "string", case let .number(number) = value, number.rounded() == number, number >= 1, number <= 4096 else { throw self.error("invalid_settings", "invalid settings length") }

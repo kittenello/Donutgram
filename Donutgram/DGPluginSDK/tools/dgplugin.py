@@ -284,6 +284,8 @@ def manifest(value):
                     require(kind in {"number", "integer"} and type(field[bound]) in {int, float} and math.isfinite(field[bound]), "invalid setting numeric bound")
             minimum, maximum = field.get("minimum", -sys.float_info.max), field.get("maximum", sys.float_info.max)
             require(minimum <= maximum, "inverted setting bounds")
+            if kind == "integer":
+                require(math.ceil(minimum) <= math.floor(maximum), "setting bounds contain no integer")
             max_length = field.get("maxLength", 4096)
             if "maxLength" in field:
                 require(kind == "string" and type(max_length) in {int, float} and math.isfinite(max_length) and int(max_length) == max_length and 1 <= max_length <= 4096, "invalid setting length bound")
