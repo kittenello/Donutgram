@@ -253,6 +253,16 @@ class SDKTests(unittest.TestCase):
         fixture.write_text("{}")
         self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_oversized_replacements_leave_the_draft_unchanged(self):
+        link = "https://example.com/?utm_source=abc&keep=" + "a" * 4100
+        for name, command, original, settings, notice in [
+            ("quiet-links", "clean-selected-link", link, {}, "очищенная ссылка слишком длинная для вставки"),
+            ("templates", "insert-template", "original", {"template": "\U00010348" * 2049}, "шаблон слишком длинный для вставки")
+        ]:
+            draft = {"handle": "draft", "revision": "1", "text": original, "selection": {"start": 0, "end": len(original)}}
+            fixture = {"commands": [command], "settings": settings, "draft": draft, "expectedText": original, "expectedToasts": [notice]}
+            self.assertTrue(tool.mock_test(SDK / "examples" / name, self.single(json.dumps(fixture), "length.json"))["passed"])
+
     def test_mock_requires_dispose_before_another_page(self):
         target = self.directory / "pages"
         tool.create(target, "dev.example.pages")

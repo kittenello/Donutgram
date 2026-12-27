@@ -234,9 +234,11 @@ extension ChatControllerImpl {
                 self.dgPluginChatState.drafts[handle] = DGPluginDraftSnapshot(owner: installationId, runtimeScope: scope, revision: revision, state: state, expires: now + 30)
                 completion(.success(.object(["handle": .string(handle), "revision": .string(revision), "text": .string(text), "selection": .object(["start": .number(Double(state.selectionRange.lowerBound)), "end": .number(Double(state.selectionRange.upperBound))]), "entities": .array([]), "entitiesComplete": .bool(false), "plainTextComplete": .bool(false)])))
             case "composer.replaceSelection":
+                guard let text = arguments["text"]?.stringValue else { throw DGPluginError(code: "invalid_argument", message: "expected replacement text") }
+                guard text.utf16.count <= 4096 else { throw DGPluginError(code: "quota_exceeded", message: "replacement text exceeds the composer limit") }
                 guard Set(arguments.keys).isSubset(of: ["composer", "handle", "expectedRevision", "text", "range"]), self.dgPluginSafeComposer(), let handle = arguments["composer"]?.stringValue ?? arguments["handle"]?.stringValue,
                       (arguments["composer"] == nil || arguments["handle"] == nil || arguments["composer"] == arguments["handle"]),
-                      let revision = arguments["expectedRevision"]?.stringValue, let text = arguments["text"]?.stringValue, text.utf16.count <= 4096,
+                      let revision = arguments["expectedRevision"]?.stringValue,
                       let snapshot = self.dgPluginChatState.drafts[handle], snapshot.owner == installationId, snapshot.revision == revision,
                       DGPluginManager.shared(accountKey: String(self.context.account.id.int64)).nativeScope(installationId: installationId) == snapshot.runtimeScope,
                       snapshot.expires >= ProcessInfo.processInfo.systemUptime else { throw DGPluginError(code: "stale_handle", message: "draft handle expired or does not match this plugin") }

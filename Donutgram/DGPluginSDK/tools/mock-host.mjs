@@ -189,6 +189,8 @@ function host(method, params) {
   }
   if (method === 'composer.getActiveDraft') return draft;
   if (method === 'composer.replaceSelection') {
+    requireHost(typeof params.text === 'string', 'invalid_argument');
+    requireHost(params.text.length <= 4096, 'quota_exceeded');
     if (params.composer && params.handle) assert.equal(params.composer, params.handle, 'conflicting_handle');
     assert(draft && (params.composer || params.handle) === draft.handle && params.expectedRevision === draft.revision, 'stale_revision');
     params.range ||= draft.selection;
