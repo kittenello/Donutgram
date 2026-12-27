@@ -245,6 +245,25 @@ class SDKTests(unittest.TestCase):
         fixture.write_text("{}")
         self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_mock_rejects_bad_settings_without_partial_writes(self):
+        target = self.directory / "settings"
+        target.mkdir()
+        manifest = tool.read_package(SDK / "examples/native-controls")[0]
+        (target / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (target / "main.js").write_text("""
+            const _plugin = "donutgram";
+            export default definePlugin({async activate(api){
+                await api.settings.set({count: 3});
+                for (const bad of [{label:'x'.repeat(201)}, {mode:'bad'}, {count:0.5}, {level:2}, {extra:1}, {enabled:1}]) {
+                    try { await api.settings.set({enabled:false, ...bad}); throw Error('accepted'); }
+                    catch (e) { if (e.code !== 'invalid_argument') throw e; }
+                }
+                const values = await api.settings.get();
+                if (values.count !== 3 || !values.enabled) throw Error('partial write');
+            }});
+        """, encoding="utf-8")
+        self.assertTrue(tool.mock_test(target, self.single("{}", "settings.json"))["passed"])
+
     def test_native_controls_restore_rejected_label(self):
         source = SDK / "examples/native-controls"
         fields = tool.read_package(source)[0]["settingsSchema"]["properties"]

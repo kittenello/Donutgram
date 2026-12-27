@@ -84,6 +84,28 @@ function validateObjectKeys(value) {
   requireHost(new Set(keys.map(key => key.normalize('NFC'))).size === keys.length, 'invalid_argument');
   for (const child of Object.values(value)) validateObjectKeys(child);
 }
+function updateSettings(patch) {
+  requireHost(patch && typeof patch === 'object' && !Array.isArray(patch), 'invalid_argument');
+  validateObjectKeys(patch);
+  const next = {...settings, ...patch};
+  const fields = snapshot.manifest.settingsSchema?.properties || {};
+  for (const [key, value] of Object.entries(next)) {
+    requireHost(Object.hasOwn(fields, key), 'invalid_argument');
+    const field = fields[key];
+    if (field.type === 'boolean') {
+      requireHost(typeof value === 'boolean', 'invalid_argument');
+    } else if (field.type === 'string') {
+      requireHost(typeof value === 'string' && [...value].length <= (field.maxLength ?? 4096), 'invalid_argument');
+    } else {
+      requireHost(Number.isFinite(value) && (field.type !== 'integer' || Number.isInteger(value)) &&
+        value >= (field.minimum ?? -Infinity) && value <= (field.maximum ?? Infinity), 'invalid_argument');
+    }
+    requireHost(!field.enum || field.enum.includes(value), 'invalid_argument');
+  }
+  requireHost(Buffer.byteLength(JSON.stringify({result: next})) <= 65536, 'quota_exceeded');
+  settings = next;
+  return null;
+}
 function validatePage(page) {
   const validated = spawnSync(process.env.PYTHON || 'python', [path.join(root, 'dgplugin.py'), 'validate-ui', '-'], {input: JSON.stringify(page), encoding: 'utf8', timeout: 1000, maxBuffer: 65536});
   requireHost(validated.status === 0, 'invalid_argument');
@@ -177,8 +199,8 @@ function host(method, params) {
   }
   if (method === 'selection.get') return fixture.selection || null;
   if (method === 'settings.get') return settings;
-  if (method === 'settings.set') { settings = {...settings, ...params.values}; return null; }
-  if (method === 'storage.set' || method === 'settings.set') validateObjectKeys(params);
+  if (method === 'settings.set') return updateSettings(params.values);
+  if (method === 'storage.set') validateObjectKeys(params);
   if (['storage.get', 'storage.set', 'storage.remove'].includes(method)) {
     const key = params.key;
     requireHost(typeof key === 'string' && ![...storage.keys()].some(existing => existing !== key && existing.normalize('NFC') === key.normalize('NFC')), 'invalid_argument');
