@@ -5,7 +5,7 @@ public struct DGPluginSemanticVersion: Comparable {
     private let prerelease: [String]
 
     public init?(_ value: String) {
-        guard value.utf8.count <= 64, value.range(of: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$", options: .regularExpression) != nil else { return nil }
+        guard value.utf8.count <= 64, value.range(of: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?\\z", options: .regularExpression) != nil else { return nil }
         let core = value.split(separator: "+", maxSplits: 1)[0].split(separator: "-", maxSplits: 1)
         self.components = core[0].split(separator: ".").map(String.init)
         self.prerelease = core.count == 2 ? core[1].split(separator: ".").map(String.init) : []

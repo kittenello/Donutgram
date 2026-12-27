@@ -133,7 +133,7 @@ final class DGPluginRenderedState {
     }
 
     private static func validId(_ id: String) -> Bool {
-        return id.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$", options: .regularExpression) != nil
+        return id.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\\z", options: .regularExpression) != nil
     }
 
     private static func validText(_ text: String, multiline: Bool) -> Bool {
@@ -173,7 +173,7 @@ final class DGPluginRenderedState {
             } else if node["minimum"] != nil || node["maximum"] != nil || node["step"] != nil { throw DGPluginError(code: "invalid_argument", message: "numeric bounds require a numeric control") }
             let asset = node["asset"]?.stringValue
             if type == "image" {
-                guard let asset, !asset.isEmpty, asset.utf8.count <= 128, asset.range(of: "^[a-zA-Z0-9._-]+$", options: .regularExpression) != nil else { throw DGPluginError(code: "invalid_argument", message: "image requires an opaque local asset handle") }
+                guard let asset, !asset.isEmpty, asset.utf8.count <= 128, asset.range(of: "^[a-zA-Z0-9._-]+\\z", options: .regularExpression) != nil else { throw DGPluginError(code: "invalid_argument", message: "image requires an opaque local asset handle") }
             } else if node["asset"] != nil { throw DGPluginError(code: "invalid_argument", message: "asset handles require image nodes") }
             var options: [DGPluginRenderChoice] = []
             if type == "select" {

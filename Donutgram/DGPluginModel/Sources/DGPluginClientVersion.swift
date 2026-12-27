@@ -20,7 +20,7 @@ public enum DGPluginClientVersion {
     }
 
     public static func valid(_ value: String) -> Bool {
-        return value.range(of: "^[0-9]{1,3}\\.[0-9]{1,3}(\\.[0-9]{1,3})?$", options: .regularExpression) != nil
+        return value.range(of: "^[0-9]{1,3}\\.[0-9]{1,3}(\\.[0-9]{1,3})?\\z", options: .regularExpression) != nil
     }
 
     private static func components(_ value: String) -> [Int] {

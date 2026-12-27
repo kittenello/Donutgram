@@ -24,6 +24,17 @@ final class DGPluginInstallerTests: XCTestCase {
         }
     }
 
+    func testIdentifiersAndVersionsRequireAnExactMatch() {
+        for suffix in ["\n", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
+            XCTAssertFalse(DGPluginClientVersion.valid("13.2" + suffix))
+            for field in ["dev.example.test", "1.0.0"] {
+                let escaped = suffix.unicodeScalars.map { String(format: "\\u%04x", $0.value) }.joined()
+                let metadata = self.metadata.replacingOccurrences(of: "\"" + field + "\"", with: "\"" + field + escaped + "\"")
+                XCTAssertThrowsError(try DGPluginInstaller.preview(data: self.source(metadata), fileName: "test.donut.js"))
+            }
+        }
+    }
+
     func testIntegerRangeMustContainAnInteger() throws {
         for maximum in [0.8, 1.0] {
             let field = DGPluginJSON.object(["type": .string("integer"), "title": .string("count"), "minimum": .number(0.2), "maximum": .number(maximum)])

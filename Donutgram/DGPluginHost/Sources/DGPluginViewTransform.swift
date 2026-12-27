@@ -89,6 +89,6 @@ public enum DGPluginViewTransform {
         return result
     }
 
-    private static func validId(_ value: String) -> Bool { return value.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$", options: .regularExpression) != nil }
+    private static func validId(_ value: String) -> Bool { return value.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\\z", options: .regularExpression) != nil }
     private static func invalid() -> DGPluginError { return DGPluginError(code: "invalid_argument", message: "invalid local view-model transform") }
 }

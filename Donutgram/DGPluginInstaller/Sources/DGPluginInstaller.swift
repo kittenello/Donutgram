@@ -99,7 +99,7 @@ public enum DGPluginInstaller {
         do { manifest = try JSONDecoder().decode(DGPluginManifest.self, from: encoded) }
         catch { throw self.error("invalid_manifest", "manifest fields are missing or invalid") }
         guard manifest.kind == "donutgram.plugin", manifest.schemaVersion == 1 else { throw self.error("incompatible", "unsupported plugin schema") }
-        guard manifest.id.range(of: "^[a-z](?:[a-z0-9-]*[a-z0-9])?(\\.[a-z](?:[a-z0-9-]*[a-z0-9])?){2,}$", options: .regularExpression) != nil, manifest.id.utf8.count <= 128 else { throw self.error("invalid_identity", "invalid plugin id") }
+        guard manifest.id.range(of: "^[a-z](?:[a-z0-9-]*[a-z0-9])?(\\.[a-z](?:[a-z0-9-]*[a-z0-9])?){2,}\\z", options: .regularExpression) != nil, manifest.id.utf8.count <= 128 else { throw self.error("invalid_identity", "invalid plugin id") }
         guard (1 ... 80).contains(manifest.name.count), !manifest.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               manifest.description.count <= 4096, manifest.changelog?.count ?? 0 <= 8192,
               manifest.author?.name.count ?? 0 <= 128, manifest.author?.username?.count ?? 0 <= 64 else { throw self.error("invalid_manifest", "plugin metadata exceeds limits") }
@@ -146,7 +146,7 @@ public enum DGPluginInstaller {
 
     private static func validateOrigin(_ value: String) throws {
         guard let url = URLComponents(string: value), url.scheme == "https", let host = url.host,
-              host == host.lowercased(), host.range(of: "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,63}$", options: .regularExpression) != nil,
+              host == host.lowercased(), host.range(of: "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,63}\\z", options: .regularExpression) != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty,
               url.port == nil || url.port == 443, !host.hasSuffix(".localhost"), !host.hasSuffix(".local"), !host.hasSuffix(".internal"),
               value == "https://" + host else { throw self.error("invalid_origin", "network origins must be exact public https origins") }
@@ -160,7 +160,7 @@ public enum DGPluginInstaller {
             throw self.error("invalid_settings", "combined settings defaults exceed the reply limit")
         }
         for (key, value) in properties {
-            guard key.range(of: "^[A-Za-z][A-Za-z0-9_-]{0,63}$", options: .regularExpression) != nil, let field = value.objectValue, let type = field["type"]?.stringValue, ["boolean", "string", "number", "integer"].contains(type), let title = field["title"]?.stringValue, (1 ... 128).contains(title.count) else { throw self.error("invalid_settings", "invalid settings field") }
+            guard key.range(of: "^[A-Za-z][A-Za-z0-9_-]{0,63}\\z", options: .regularExpression) != nil, let field = value.objectValue, let type = field["type"]?.stringValue, ["boolean", "string", "number", "integer"].contains(type), let title = field["title"]?.stringValue, (1 ... 128).contains(title.count) else { throw self.error("invalid_settings", "invalid settings field") }
             try self.keys(field, allowed: ["type", "title", "description", "default", "minimum", "maximum", "maxLength", "enum"])
             guard self.displayText(title) else { throw self.error("invalid_settings", "invalid settings title") }
             if let description = field["description"] {
@@ -257,7 +257,7 @@ public enum DGPluginInstaller {
 
     private static func semver(_ value: String) -> Bool {
         guard value.utf8.count <= 64 else { return false }
-        guard value.range(of: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$", options: .regularExpression) != nil else { return false }
+        guard value.range(of: "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?\\z", options: .regularExpression) != nil else { return false }
         if let prerelease = value.split(separator: "+", maxSplits: 1).first?.split(separator: "-", maxSplits: 1).dropFirst().first {
             for identifier in prerelease.split(separator: ".") {
                 if identifier.allSatisfy({ $0.isNumber }), identifier.count > 1, identifier.first == "0" { return false }
