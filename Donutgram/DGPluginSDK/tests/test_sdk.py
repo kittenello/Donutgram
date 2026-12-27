@@ -39,6 +39,14 @@ class SDKTests(unittest.TestCase):
             with self.assertRaises(tool.ValidationError):
                 tool.manifest(self.manifest)
 
+    def test_granted_origins_must_be_usable_by_network_policy(self):
+        metadata = tool.read_package(SDK / "examples/public-repository")[0]
+        grant = next(p for p in metadata["permissions"] if p["capability"] == "network.public")
+        for host in ["a..b.org", "a.-b.org", "a.b-.org", "a.test", "a.onion", "a.alt", "a.arpa", "a.invalid", "[broken", "x" * 64 + ".org", ("x" * 62 + ".") * 4 + "org"]:
+            grant["origins"] = ["https://" + host]
+            with self.subTest(host=host), self.assertRaises(tool.ValidationError):
+                tool.manifest(metadata)
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

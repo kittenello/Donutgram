@@ -12,7 +12,6 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -263,9 +262,9 @@ def manifest(value):
             if capability == "network.public":
                 require(origins and profile == "publicNetwork", "network requires origins and publicNetwork")
                 for origin in origins:
-                    parsed = urlsplit(origin)
-                    host = parsed.hostname or ""
-                    require(origin == "https://" + host and re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}", host) and not host.endswith((".local", ".internal", ".localhost")), "invalid public https origin")
+                    host = origin.removeprefix("https://")
+                    require(len(host) <= 253 and all(0 < len(label) <= 63 and not label.startswith("-") and not label.endswith("-") for label in host.split(".")), "invalid public hostname")
+                    require(origin == "https://" + host and re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}", host) and not host.endswith((".local", ".internal", ".localhost", ".invalid", ".test", ".onion", ".alt", ".arpa")), "invalid public https origin")
             else:
                 require(not origins, "unexpected origins")
     if "settingsSchema" in value:

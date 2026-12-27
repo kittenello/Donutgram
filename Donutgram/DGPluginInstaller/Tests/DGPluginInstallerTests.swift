@@ -37,6 +37,15 @@ final class DGPluginInstallerTests: XCTestCase {
         }
     }
 
+    func testGrantedOriginsMustBeUsableByNetworkPolicy() throws {
+        for host in ["a..b.org", "a.-b.org", "a.b-.org", "a.test", "a.onion", "a.alt", "a.arpa", "a.invalid", String(repeating: "x", count: 64) + ".org", String(repeating: String(repeating: "x", count: 62) + ".", count: 4) + "org"] {
+            let grant = DGPluginPermission(capability: "network.public", scope: "declaredOrigins", reason: "test", origins: ["https://" + host])
+            let manifest = DGPluginManifest(id: "dev.example.origin", name: "test", version: "1.0.0", description: "test", permissions: [grant], profile: "publicNetwork")
+            let data = self.source(String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self))
+            XCTAssertThrowsError(try DGPluginInstaller.preview(data: data, fileName: "test.donut.js"))
+        }
+    }
+
     func testIdentifiersAndVersionsRequireAnExactMatch() {
         for suffix in ["\n", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
             XCTAssertFalse(DGPluginClientVersion.valid("13.2" + suffix))

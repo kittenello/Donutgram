@@ -148,7 +148,9 @@ public enum DGPluginInstaller {
         guard let url = URLComponents(string: value), url.scheme == "https", let host = url.host,
               host == host.lowercased(), host.range(of: "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,63}\\z", options: .regularExpression) != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty,
-              url.port == nil || url.port == 443, !host.hasSuffix(".localhost"), !host.hasSuffix(".local"), !host.hasSuffix(".internal"),
+              url.port == nil || url.port == 443, host.utf8.count <= 253,
+              host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0.utf8.count <= 63 && $0.first != "-" && $0.last != "-" }),
+              !["localhost", "local", "internal", "invalid", "test", "onion", "alt", "arpa"].contains(String(host.split(separator: ".").last ?? "")),
               value == "https://" + host else { throw self.error("invalid_origin", "network origins must be exact public https origins") }
     }
 
