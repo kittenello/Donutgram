@@ -93,7 +93,20 @@ private final class DGPluginExecution {
     var assetFiles: [String: Data] = [:]
     var assets: [String: Data] = [:]
     var assetHandles: [String: String] = [:]
-    var pageTokens: [String: UUID] = [:]
+    private let pageLock = NSLock()
+    private var visibleTokens: [String: UUID] = [:]
+    var pageTokens: [String: UUID] = [:] {
+        didSet {
+            pageLock.lock()
+            visibleTokens = pageTokens
+            pageLock.unlock()
+        }
+    }
+    func pageIsCurrent(_ id: String, token: UUID) -> Bool {
+        pageLock.lock()
+        defer { pageLock.unlock() }
+        return visibleTokens[id] == token
+    }
     var pageCleanup: [String: () -> Void] = [:]
     var pagesPending = Set<String>()
     /// Pages that closed while a render of the same id was on its way: they share its token, so the render decides.
@@ -1792,6 +1805,7 @@ public final class DGPluginManager {
 
     fileprivate func stop(id: String) {
         guard let execution = executions.removeValue(forKey: id) else { return }
+        execution.pageTokens = [:]
         let removed = Set(execution.transforms.values.map { $0.token })
         snapshotLock.lock()
         if snapshotInterceptors.contains(where: { removed.contains($0) }) {
@@ -1811,7 +1825,7 @@ public final class DGPluginManager {
         for cancel in execution.networkRequests.values { cancel() }
         execution.networkRequests = [:]
         execution.cleanup = []
-        execution.pageCleanup = [:]; execution.pageTokens = [:]; execution.assets = [:]
+        execution.pageCleanup = [:]; execution.assets = [:]
         DispatchQueue.main.async { cleanup.forEach { $0() } }
     }
 
@@ -2180,12 +2194,12 @@ public final class DGPluginManager {
                 renderedPage["__dgInputTime"] = .number(execution.lastUIEvent.flatMap { $0.page == pageToken ? $0.time : nil } ?? 0)
                 let nativePage = DGPluginJSON.object(renderedPage)
                 let reportCallbackError = self.nativeCallbackError
-                let assetProvider = { [weak self] (handle: String) -> Data? in
-                    guard let self = self else { return nil }
-                    return self.coordinator.queue.sync {
-                        guard self.current(installationId, generation) else { return nil }
-                        return self.executions[installationId]?.assets[handle]
-                    }
+                let pageCurrent = { [weak execution] in
+                    commandCurrent?() != false && execution?.pageIsCurrent(pageId, token: pageToken) == true
+                }
+                let assets = execution.assets
+                let assetProvider = { (handle: String) -> Data? in
+                    return pageCurrent() ? assets[handle] : nil
                 }
                 let closed = { [weak self] in
                     guard let self = self else { return }
@@ -2201,12 +2215,6 @@ public final class DGPluginManager {
                         execution.pageTokens.removeValue(forKey: pageId)
                         execution.pageCleanup.removeValue(forKey: pageId)
                         execution.contributions.removeValue(forKey: pageId)
-                    }
-                }
-                let pageCurrent = { [weak self, weak execution] in
-                    guard let self, let execution else { return false }
-                    return self.coordinator.queue.sync {
-                        commandCurrent?() != false && self.current(installationId, generation) && execution.pageTokens[pageId] == pageToken
                     }
                 }
                 DispatchQueue.main.async { [self] in

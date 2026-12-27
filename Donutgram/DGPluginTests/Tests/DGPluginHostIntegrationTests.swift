@@ -1044,6 +1044,30 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testPageValidityTracksDisposalAndRestart() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
+        let plugin = try self.package(permissions: [ui], body: """
+            await api.commands.register({id:'show',title:'show',placement:'settings',run:()=>api.ui.render({id:'page',title:'page',nodes:[]})});
+            await api.commands.register({id:'close',title:'close',placement:'settings',run:()=>api.ui.dispose({id:'page'})});
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        var pages: [() -> Bool] = []
+        self.manager.nativeRender = { _, _, _, valid, _, _, _ in
+            pages.append(valid)
+            return .success({})
+        }
+        defer { self.manager.nativeRender = nil }
+        for _ in 0 ..< 4 {
+            try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+            for command in ["show", "close", "show"] {
+                try self.result { self.manager.runCommand(installationId: id, commandId: command, completion: $0) }.get()
+                XCTAssertEqual(pages.filter { $0() }.count, command == "close" ? 0 : 1)
+            }
+            try self.result { self.manager.setEnabled(id: id, enabled: false, completion: $0) }.get()
+            XCTAssertFalse(pages.contains { $0() })
+        }
+    }
+
     func testCancelledRenderReleasesPageReservation() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
         let package = try self.package(permissions: [ui], body: """
