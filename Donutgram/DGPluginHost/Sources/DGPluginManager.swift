@@ -204,8 +204,12 @@ private final class DGPluginCoordinator {
 
     func icon(_ record: DGPluginStoredRecord) -> Data? {
         guard !record.removing, record.manifest.icon != nil else { return nil }
-        if thumbnails[record.digest] == nil, let verified = try? package(record) {
-            cacheIcon(verified)
+        if thumbnails[record.digest] == nil {
+            if let verified = try? package(record) {
+                cacheIcon(verified)
+            } else {
+                thumbnails[record.digest] = Data()
+            }
         }
         guard let data = thumbnails[record.digest], !data.isEmpty else { return nil }
         return data
