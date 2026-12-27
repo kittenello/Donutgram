@@ -96,7 +96,6 @@ final class DGPluginChatListViewAdapter {
         let wanted = DGPluginLocalChatProjection.window(visible: visible, retained: self.window)
         let previous = self.transformState == state ? self.hidden : [:]
         self.lock.unlock()
-        guard !visible.isEmpty else { return source }
         var hidden: [EnginePeer.Id: DGPluginLocalChatRow] = [:]
         if !previous.isEmpty {
             for entry in source {
