@@ -92,6 +92,14 @@ class SDKTests(unittest.TestCase):
             with self.assertRaisesRegex(tool.ValidationError, "manifest limit"):
                 tool.read_package(output)
 
+    def test_manifest_schema_limits_match_packaging(self):
+        properties = json.loads((SDK / "schemas/manifest.schema.json").read_text(encoding="utf-8"))["properties"]
+        fields = properties["settingsSchema"]["properties"]["properties"]["additionalProperties"]["properties"]
+        self.assertEqual(properties["author"]["properties"]["name"]["minLength"], 1)
+        self.assertEqual(fields["description"]["maxLength"], 512)
+        self.assertEqual(fields["maxLength"]["minimum"], 1)
+        self.assertEqual((fields["enum"]["minItems"], fields["enum"]["maxItems"]), (1, 32))
+
     def test_integer_settings_require_a_reachable_value(self):
         field = {"type": "integer", "title": "count", "minimum": 0.2, "maximum": 0.8}
         self.manifest["settingsSchema"] = {"type": "object", "properties": {"count": field}}

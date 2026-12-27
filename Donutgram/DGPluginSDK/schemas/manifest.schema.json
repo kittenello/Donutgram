@@ -49,7 +49,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "minLength": 0,
+          "minLength": 1,
           "maxLength": 128
         },
         "username": {
@@ -140,7 +140,7 @@
               "description": {
                 "type": "string",
                 "minLength": 0,
-                "maxLength": 4096
+                "maxLength": 512
               },
               "default": {},
               "minimum": {
@@ -151,12 +151,13 @@
               },
               "maxLength": {
                 "type": "integer",
-                "minimum": 0,
+                "minimum": 1,
                 "maximum": 4096
               },
               "enum": {
                 "type": "array",
-                "maxItems": 64
+                "minItems": 1,
+                "maxItems": 32
               }
             }
           }
