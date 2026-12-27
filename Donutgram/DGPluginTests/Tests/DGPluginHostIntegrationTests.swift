@@ -899,6 +899,35 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
     }
 
+    func testOutgoingInterceptionSurvivesRapidForegroundCycles() throws {
+        let first = try self.install(self.package(body: ""))
+        try self.result { self.manager.setEnabled(id: first, enabled: true, completion: $0) }.get()
+        let permission = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "test")
+        let plugin = try self.package(permissions: [permission], body: "await api.messages.beforeSend({id:'stop'},()=>({cancel:true}));")
+        let id = try self.install(plugin, permissions: [permission])
+        let manager = self.manager!
+        try self.result { manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let done = self.expectation(description: "interceptor resumed")
+        DispatchQueue.global().async {
+            defer { done.fulfill() }
+            for _ in 0 ..< 16 {
+                let previous = manager.outgoingTokens
+                manager.setForegroundActive(false)
+                manager.setForegroundActive(true)
+                let deadline = ProcessInfo.processInfo.systemUptime + 5
+                while true {
+                    guard manager.interceptsOutgoingMessages else { return XCTFail("unprotected outgoing snapshot") }
+                    let tokens = manager.outgoingTokens
+                    if !tokens.isEmpty && tokens != previous && manager.installations.first(where: { $0.id == id })?.state == .running && manager.outgoingTokens == tokens { break }
+                    guard ProcessInfo.processInfo.systemUptime < deadline else { return XCTFail("interceptor did not resume") }
+                    Thread.sleep(forTimeInterval: 0.0001)
+                }
+            }
+        }
+        self.wait(for: [done], timeout: 30)
+        XCTAssertNil(try self.result { manager.interceptOutgoingText("abc", completion: $0) }.get())
+    }
+
     func testOutgoingTextRunsBeforeSendAndCanCancel() throws {
         let permission = DGPluginPermission(capability: "messages.intercept", scope: "activeComposer", reason: "replace a typed command")
         let package = try self.package(permissions: [permission], body: "await api.messages.beforeSend({id:'text-command'},input=>input.text==='.testdonut'?{text:'replacement'}:input.text==='.cancel'?{cancel:true}:{});")

@@ -1373,8 +1373,8 @@ public final class DGPluginManager {
         snapshotTransformSlots = transformSlots; snapshotViewRevision = viewModelRevision &+ viewRefreshRevision
         snapshotSlotRevisions = slotRevisions
         snapshotBlockedPublishers = coordinator.state.revokedPublishers ?? []
-        snapshotOutgoingReady = (coordinator.activeAccountKey == accountKey && coordinator.foreground) || !coordinator.state.globallyEnabled || coordinator.powerSaving || !values.contains { item in
-            item.enabled && item.grants.contains { $0.capability == "messages.intercept" && $0.scope == "activeComposer" }
+        snapshotOutgoingReady = !coordinator.state.globallyEnabled || coordinator.powerSaving || !values.contains { item in
+            item.enabled && item.state != .running && item.state != .removing && item.grants.contains { $0.capability == "messages.intercept" && $0.scope == "activeComposer" }
         }
         snapshotInterceptors = intercepts; snapshotPublishers = publishers; snapshotDiagnostics = diagnostics
         snapshotInstallations = values; snapshotCommands = commands; snapshotIcons = icons; snapshotEnabled = coordinator.state.globallyEnabled; snapshotPowerSaving = coordinator.powerSaving
@@ -1786,7 +1786,10 @@ public final class DGPluginManager {
         guard let execution = executions.removeValue(forKey: id) else { return }
         let removed = Set(execution.transforms.values.map { $0.token })
         snapshotLock.lock()
-        snapshotInterceptors.removeAll { removed.contains($0) }
+        if snapshotInterceptors.contains(where: { removed.contains($0) }) {
+            snapshotOutgoingReady = false
+            snapshotInterceptors.removeAll { removed.contains($0) }
+        }
         snapshotLock.unlock()
         coordinator.clearRunning(DGPluginRunningMarker(account: accountKey, installation: id))
         invalidateViewModels()
