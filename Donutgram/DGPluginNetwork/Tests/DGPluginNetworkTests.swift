@@ -86,6 +86,10 @@ final class DGPluginNetworkTests: XCTestCase {
     }
 
     func testDeniesRedirectsAmbiguousHeadersAndUnboundedBodies() {
+        for separator in ["\r", "\n"] {
+            let response = "HTTP/1.1 200 OK" + separator + "Test: value\r\nContent-Length: 0\r\n\r\n"
+            XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data(response.utf8), method: "GET", endOfStream: true))
+        }
         for headers in ["HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1/", "HTTP/1.1 101 Upgrade", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nContent-Length: 0", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 0", "HTTP/1.1 200 OK\r\nContent-Encoding: gzip", "HTTP/1.1 200 OK\r\nContent-Length: 9999999999", "HTTP/1.1 200 OK\r\n folded: no"] {
             XCTAssertThrowsError(try DGPluginHTTPResponse.parse(Data((headers + "\r\n\r\n").utf8), method: "GET", endOfStream: true))
         }

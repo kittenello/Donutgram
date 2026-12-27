@@ -28,7 +28,7 @@ public struct DGPluginHTTPResponse {
         }
         guard boundary.lowerBound - data.startIndex <= headerBudget, let headerText = String(data: data[..<boundary.lowerBound], encoding: .utf8), headerText.unicodeScalars.allSatisfy({ $0.value == 9 || $0.value == 10 || $0.value == 13 || ($0.value >= 32 && $0.value <= 126) }) else { throw DGPluginError(code: "invalid_response", message: "invalid public response headers") }
         let lines = headerText.components(separatedBy: "\r\n")
-        guard let statusLine = lines.first, statusLine.utf8.count <= 256 else { throw DGPluginError(code: "invalid_response", message: "invalid status line") }
+        guard let statusLine = lines.first, statusLine.utf8.count <= 256, !statusLine.utf8.contains(13), !statusLine.utf8.contains(10) else { throw DGPluginError(code: "invalid_response", message: "invalid status line") }
         let pieces = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false)
         guard pieces.count >= 2, ["HTTP/1.1", "HTTP/1.0"].contains(String(pieces[0])), pieces[1].count == 3, pieces[1].utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let status = Int(pieces[1]), status >= 100, status <= 599 else { throw DGPluginError(code: "invalid_response", message: "unsupported public response status") }
         guard !(300 ... 399).contains(status) else { throw DGPluginError(code: "redirect_denied", message: "public request redirects are not followed") }
