@@ -551,9 +551,17 @@ private final class DGPluginPage {
     }
 
     func icon(_ key: String, size: CGFloat = 40) -> UIImage {
-        let manifest = self.installation(key)?.manifest ?? (self.pendingRemoval?.id == key ? self.pendingRemoval?.manifest : nil)
+        guard let item = self.installation(key) ?? (self.pendingRemoval?.id == key ? self.pendingRemoval : nil) else {
+            return dgPluginIcon(data: nil, id: key, name: "dg", size: size)
+        }
+        let cacheKey = (item.digest + ":" + String(describing: size)) as NSString
+        if let image = dgPluginInstalledIconCache.object(forKey: cacheKey) { return image }
         let data = self.manager.iconData(id: key)
-        return dgPluginIcon(data: data, id: manifest?.id ?? key, name: manifest?.name ?? "dg", size: size)
+        let image = dgPluginIcon(data: data, id: item.manifest.id, name: item.manifest.name, size: size)
+        if let bitmap = image.cgImage, self.installation(key)?.digest == item.digest, data != nil || item.manifest.icon == nil {
+            dgPluginInstalledIconCache.setObject(image, forKey: cacheKey, cost: bitmap.bytesPerRow * bitmap.height)
+        }
+        return image
     }
 
     func action(_ key: String) {
@@ -984,6 +992,7 @@ private func dgPluginResolveImages(_ state: DGPluginRenderedState) throws -> [St
 
 private let dgPluginMemoryObserver = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
     dgPluginDocumentIconCache.removeAllObjects()
+    dgPluginInstalledIconCache.removeAllObjects()
     DGPluginManager.handleMemoryWarning()
 }
 
@@ -1064,12 +1073,15 @@ public func dgOpenPluginDocument(context: AccountContext, file: FileMediaReferen
     return true
 }
 
-private let dgPluginDocumentIconCache: NSCache<NSString, UIImage> = {
+private let dgPluginInstalledIconCache = dgPluginIconCache()
+private let dgPluginDocumentIconCache = dgPluginIconCache()
+
+private func dgPluginIconCache() -> NSCache<NSString, UIImage> {
     let cache = NSCache<NSString, UIImage>()
     cache.countLimit = 64
     cache.totalCostLimit = 4 * 1024 * 1024
     return cache
-}()
+}
 
 private let dgPluginDocumentIconQueue = Queue(name: "donutgram.plugin.document-icon", qos: .utility)
 
