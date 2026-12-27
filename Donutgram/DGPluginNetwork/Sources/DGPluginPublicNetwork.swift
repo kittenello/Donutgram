@@ -39,7 +39,7 @@ private final class DGPluginNetworkOperation {
     private let validity: () -> Bool
     private let completion: (Result<DGPluginJSON, DGPluginError>) -> Void
     private var connection: NWConnection?
-    private var response = Data()
+    private var response = DGPluginHTTPResponse.Decoder()
     private var timer: DispatchSourceTimer?
     private var request: DGPluginPublicRequest?
     private var attempts: DGPluginNetworkAttempts?
@@ -191,11 +191,7 @@ private final class DGPluginNetworkOperation {
             guard self.current() else { self.finish(.failure(DGPluginError(code: "cancelled", message: "public request was cancelled"))); return }
             do {
                 guard error == nil else { throw DGPluginError(code: "network_error", message: "public response connection failed") }
-                if let data {
-                    guard data.count <= 96 * 1024 - self.response.count else { throw DGPluginError(code: "quota_exceeded", message: "public response exceeds wire quota") }
-                    self.response.append(data)
-                }
-                if let parsed = try DGPluginHTTPResponse.parse(self.response, method: request.method, endOfStream: complete) {
+                if let parsed = try self.response.append(data ?? Data(), method: request.method, endOfStream: complete) {
                     let result = try parsed.json(url: request.url)
                     guard self.current() else { throw DGPluginError(code: "cancelled", message: "public request was cancelled") }
                     self.finish(.success(result))
@@ -211,7 +207,7 @@ private final class DGPluginNetworkOperation {
         timer?.setEventHandler {}; timer?.cancel(); timer = nil
         connection?.stateUpdateHandler = nil
         connection?.cancel(); connection = nil
-        response.removeAll(keepingCapacity: false)
+        response = DGPluginHTTPResponse.Decoder()
         completion(result)
         keepAlive = nil
     }

@@ -75,6 +75,29 @@ final class DGPluginNetworkTests: XCTestCase {
     }
 
     func testChunkedBodyAndClosureFraming() throws {
+        let start = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        let stream = Data((start + String(repeating: "1\r\nx\r\n", count: 1000) + "0\r\n\r\n").utf8)
+        for size in [1, 2, 5, 6, 127, 1024] {
+            var decoder = DGPluginHTTPResponse.Decoder()
+            for offset in stride(from: 0, to: stream.count, by: size) {
+                let end = min(offset + size, stream.count)
+                let response = try decoder.append(stream[offset..<end], method: "GET", endOfStream: end == stream.count)
+                if end == stream.count { XCTAssertEqual(response?.body, Data(repeating: 120, count: 1000)) }
+                else { XCTAssertNil(response) }
+            }
+        }
+        for header in ["HTTP/1.1 200 OK\r\nContent-Length: 4096", "HTTP/1.0 200 OK"] {
+            var decoder = DGPluginHTTPResponse.Decoder()
+            XCTAssertNil(try decoder.append(Data((header + "\r\n\r\n").utf8), method: "GET", endOfStream: false))
+            for _ in 0 ..< 4095 {
+                XCTAssertNil(try decoder.append(Data([65]), method: "GET", endOfStream: false))
+            }
+            XCTAssertEqual(try decoder.append(Data([65]), method: "GET", endOfStream: true)?.body, Data(repeating: 65, count: 4096))
+        }
+        var over = DGPluginHTTPResponse.Decoder()
+        XCTAssertNil(try over.append(Data((start + String(repeating: "1\r\nx\r\n", count: 1023)).utf8), method: "GET", endOfStream: false))
+        XCTAssertThrowsError(try over.append(Data("1\r\nx\r\n0\r\n\r\n".utf8), method: "GET", endOfStream: true))
+
         let prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
         let wire = Data((prefix + "2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n").utf8)
         for count in 1 ..< wire.count { XCTAssertNil(try DGPluginHTTPResponse.parse(wire.prefix(count), method: "GET", endOfStream: false), "prefix \(count)") }
