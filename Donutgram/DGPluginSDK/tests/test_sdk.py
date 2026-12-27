@@ -245,6 +245,18 @@ class SDKTests(unittest.TestCase):
         fixture.write_text("{}")
         self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_native_controls_restore_rejected_label(self):
+        source = SDK / "examples/native-controls"
+        fields = tool.read_package(source)[0]["settingsSchema"]["properties"]
+        values = {key: field["default"] for key, field in fields.items()}
+        events = [{"page": "controls", "node": "label", "value": "a" * 201},
+                  {"page": "controls", "node": "notice", "value": None}]
+        fixture = {"commands": ["show-controls"], "uiEvents": events, "expectedSettings": values,
+                   "expectedToasts": ["подпись не может быть длиннее 200 символов", "не все изменения сохранены"]}
+        result = tool.mock_test(source, self.single(json.dumps(fixture), "rejected.json"))
+        controls = next(node for node in result["pages"][0]["nodes"] if node["id"] == "controls")
+        self.assertEqual(next(node["value"] for node in controls["children"] if node["id"] == "label"), values["label"])
+
     def test_native_controls_callbacks_preserve_schema_values(self):
         result = tool.mock_test(SDK / "examples/native-controls", SDK / "tests/native-controls.json")
         page = result["pages"][0]

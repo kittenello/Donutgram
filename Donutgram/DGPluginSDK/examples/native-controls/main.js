@@ -5,8 +5,19 @@ export default definePlugin({
     let settings;
     let canContributeTheme;
     const callbacks = {};
+    const rejected = new Set();
     async function update(key, value) {
-      await api.settings.set({[key]: value});
+      try {
+        if (key === "label" && [...value].length > 200) throw new RangeError();
+        await api.settings.set({[key]: value});
+      } catch (error) {
+        rejected.add(key);
+        settings = await api.settings.get();
+        await render();
+        await api.ui.toast(error instanceof RangeError ? "подпись не может быть длиннее 200 символов" : "изменение не сохранено");
+        return;
+      }
+      rejected.delete(key);
       settings[key] = value;
       if (key === "accent" && canContributeTheme) await api.theme.contribute({accent: value});
       if (key === "accent" || key === "label") await render();
@@ -14,8 +25,13 @@ export default definePlugin({
     for (const key of ["enabled", "label", "note", "level", "count", "mode", "accent"]) {
       callbacks[key] = api.ui.callback(value => update(key, value));
     }
-    const notice = api.ui.callback(async () => { await api.ui.toast("значения сохранены в настройках плагина"); });
+    const notice = api.ui.callback(async () => {
+      const current = await api.settings.get();
+      const saved = rejected.size === 0 && Object.keys(settings).every(key => settings[key] === current[key]);
+      await api.ui.toast(saved ? "значения сохранены в настройках плагина" : "не все изменения сохранены");
+    });
     async function show() {
+      rejected.clear();
       settings = await api.settings.get();
       canContributeTheme = (await api.capabilities.list())["theme.contribute"];
       if (canContributeTheme) await api.theme.contribute({accent: settings.accent});
