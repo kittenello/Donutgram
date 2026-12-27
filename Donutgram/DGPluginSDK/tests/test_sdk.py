@@ -124,6 +124,23 @@ class SDKTests(unittest.TestCase):
         fixture = {"commands":["check"],"expectedToasts":["1,account=true,foreground=true"]}
         self.assertTrue(tool.mock_test(target, self.single(json.dumps(fixture), "fixture.json"))["passed"])
 
+    def test_mock_startup_notices_are_best_effort(self):
+        target = self.directory / "notices"
+        tool.create(target, "dev.example.notices")
+        (target / "main.js").write_text("""const _plugin="donutgram"; definePlugin({async activate(api){
+            for(let i=0;i<6;i++)await api.ui.toast("startup");
+            if((await api.capabilities.list())["ui.toast"])throw Error("notice still available");
+            await api.events.on("plugin.activated",()=>api.ui.toast("event"));
+            await api.commands.register({id:"check",title:"check",placement:"composer",async run(){
+                try { await api.ui.toast("command") }
+                catch(e) { if(["rate_limited","feature_unavailable"].includes(e.code))return; throw e }
+                throw Error("command notice should fail")
+            }})
+        }});""", encoding="utf-8")
+        for unavailable in [[], ["ui.toast"]]:
+            fixture = {"commands":["check"],"unavailable": unavailable,"expectedToasts":[] if unavailable else ["startup"]*5}
+            self.assertTrue(tool.mock_test(target, self.single(json.dumps(fixture), "fixture.json"))["passed"])
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"

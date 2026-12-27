@@ -30,6 +30,7 @@ const subscriptions = new Set();
 const registered = new Map();
 const storage = new Map();
 const toasts = [];
+let activating = true;
 const pages = new Map();
 const chatPages = new Set();
 const networkCalls = [];
@@ -125,6 +126,15 @@ function host(method, params) {
     requireHost(grants.some((grant) => grant.capability === rule[0] && grant.scope === rule[1]), 'permission_denied');
     if (rule[2]) requireHost(gesture, 'permission_denied');
   }
+  if (method === 'ui.toast') {
+    requireHost(grants.some(grant => grant.capability === 'ui.contribute'), 'permission_denied');
+    requireHost(typeof params.text === 'string' && params.text.length > 0 && params.text.length <= 512, 'invalid_argument');
+    if (activating && (fixture.unavailable?.includes(method) || toasts.length >= 5)) return null;
+    requireHost(!fixture.unavailable?.includes(method), 'feature_unavailable');
+    requireHost(toasts.length < 5, 'rate_limited');
+    toasts.push(params.text);
+    return null;
+  }
   requireHost(!fixture.unavailable?.includes(method), 'feature_unavailable');
   if (method === 'messages.send') requireHost(chatAdapter && placement !== null, 'scope_denied');
   if (['composer.getActiveDraft', 'composer.replaceSelection', 'selection.get'].includes(method)) requireHost(chatAdapter, 'feature_unavailable');
@@ -138,10 +148,6 @@ function host(method, params) {
     return params.id;
   }
   if (method === 'ui.command.unregister') { registered.delete(params.id); return null; }
-  if (method === 'ui.toast') {
-    assert(grants.some((grant) => grant.capability === 'ui.contribute'), 'permission_denied');
-    toasts.push(params.text); return null;
-  }
   if (method === 'ui.render') {
     requireHost(pages.size === 0 || pages.has(params.id), 'feature_unavailable');
     validatePage(params);
@@ -233,7 +239,7 @@ function host(method, params) {
       'ui.transform.register': ['ui.transform'], 'ui.transform.unregister': ['ui.transform'], 'ui.transform.result': ['ui.transform']
     };
     return Object.fromEntries(Object.entries(methods).map(([name, [capability, scope]]) => [name,
-      (!settingsOnly || settingsMethods.has(name)) && !fixture.unavailable?.includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
+      (name !== 'ui.toast' || toasts.length < 5) && (!settingsOnly || settingsMethods.has(name)) && !fixture.unavailable?.includes(name) && (capability === null || grants.some((grant) => grant.capability === capability && (!scope || grant.scope === scope) && (capability !== 'ui.transform' || ['profile', 'chatList'].includes(grant.scope))))
     ]));
   }
   if (method === 'environment.get') return pluginEnvironment;
@@ -279,6 +285,7 @@ if (!settingsOnly) {
     await vm.runInContext('__dgDispatch("event", ' + JSON.stringify({name, payload}) + ')', context, {timeout: 250});
   }
 }
+activating = false;
 for (const command of fixture.commands || []) {
   assert(registered.has(command), 'command_not_registered');
   gesture = true;
