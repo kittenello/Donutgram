@@ -82,14 +82,15 @@ def check_tree(value, depth=0, count=None):
             check_tree(item, depth + 1, count)
 
 def decode_json(text, partial=False):
+    whitespace = " \t\r\n"
     decoder = json.JSONDecoder(object_pairs_hook=pairs, parse_constant=lambda value: (_ for _ in ()).throw(ValidationError("invalid json constant")))
     try:
-        value, end = decoder.raw_decode(text.lstrip())
+        value, end = decoder.raw_decode(text.lstrip(whitespace))
     except (ValueError, RecursionError) as error:
         raise ValidationError(str(error)) from error
     check_tree(value)
-    consumed = len(text) - len(text.lstrip()) + end
-    require(partial or not text[consumed:].strip(), "trailing json content")
+    consumed = len(text) - len(text.lstrip(whitespace)) + end
+    require(partial or not text[consumed:].strip(whitespace), "trailing json content")
     return value, consumed
 
 def token(text, offset, literal):

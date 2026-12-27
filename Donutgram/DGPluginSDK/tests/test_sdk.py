@@ -80,6 +80,13 @@ class SDKTests(unittest.TestCase):
         }});""", encoding="utf-8")
         self.assertTrue(tool.mock_test(target, self.single("{}", "fixture.json"))["passed"])
 
+    def test_static_json_whitespace(self):
+        for space in ["\u00a0", "\v", "\f", "\u2029"]:
+            for raw in [space + "{}", "{}" + space]:
+                with self.assertRaises(tool.ValidationError):
+                    tool.decode_json(raw)
+        self.assertEqual(tool.decode_json(" \r\n\t{} ")[0], {})
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
