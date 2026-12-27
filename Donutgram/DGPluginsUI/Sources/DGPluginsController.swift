@@ -996,13 +996,11 @@ public func dgBindPluginAccount(context: AccountContext) {
     _ = dgPluginMemoryObserver
     guard dgPluginAccountBindings[key] == nil else { return }
     let manager = DGPluginManager.shared(accountKey: key)
-    let accountId = context.account.id
     manager.setPowerSaving(context.sharedContext.energyUsageSettings.enhancedPowerSaving)
-    dgPluginAccountBindings[key] = (combineLatest(context.sharedContext.activeAccountContexts, context.sharedContext.applicationBindings.applicationInForeground, context.sharedContext.presentationData)
-    |> deliverOnMainQueue).start(next: { accounts, foreground, presentation in
-        manager.setAccountActive(accounts.primary?.account.id == accountId)
-        manager.setForegroundActive(foreground)
+    dgPluginAccountBindings[key] = (combineLatest(context.sharedContext.applicationBindings.applicationInForeground, context.sharedContext.presentationData)
+    |> deliverOnMainQueue).start(next: { foreground, presentation in
         manager.updateEnvironment(locale: presentation.strings.primaryComponent.languageCode, appearance: presentation.theme.overallDarkAppearance ? "dark" : "light")
+        manager.setForegroundActive(foreground)
     })
 }
 
