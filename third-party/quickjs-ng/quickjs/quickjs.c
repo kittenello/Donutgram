@@ -43666,8 +43666,8 @@ static __exception int js_get_length32(JSContext *ctx, uint32_t *pres,
     return JS_ToUint32Free(ctx, pres, len_val);
 }
 
-static __exception int js_get_length64(JSContext *ctx, int64_t *pres,
-                                       JSValueConst obj)
+static __exception int js_read_length64(JSContext *ctx, int64_t *pres,
+                                        JSValueConst obj, bool traverses)
 {
     JSValue len_val;
     len_val = JS_GetProperty(ctx, obj, JS_ATOM_length);
@@ -43677,11 +43677,17 @@ static __exception int js_get_length64(JSContext *ctx, int64_t *pres,
     }
     if (JS_ToLengthFree(ctx, pres, len_val))
         return -1;
-    if (js_native_work(ctx, *pres)) {
+    if (js_native_work(ctx, traverses ? *pres : 1)) {
         *pres = 0;
         return -1;
     }
     return 0;
+}
+
+static __exception int js_get_length64(JSContext *ctx, int64_t *pres,
+                                       JSValueConst obj)
+{
+    return js_read_length64(ctx, pres, obj, true);
 }
 
 static __exception int js_set_length64(JSContext *ctx, JSValueConst obj,
@@ -44567,7 +44573,7 @@ static JSValue js_array_at(JSContext *ctx, JSValueConst this_val,
 
     ret = JS_EXCEPTION;
     obj = JS_ToObject(ctx, this_val);
-    if (js_get_length64(ctx, &len, obj))
+    if (js_read_length64(ctx, &len, obj, false))
         goto exception;
 
     if (JS_ToInt64Sat(ctx, &idx, argv[0]))
@@ -45366,7 +45372,7 @@ static JSValue js_array_pop(JSContext *ctx, JSValueConst this_val,
     uint32_t count32;
 
     obj = JS_ToObject(ctx, this_val);
-    if (js_get_length64(ctx, &len, obj))
+    if (js_read_length64(ctx, &len, obj, shift))
         goto exception;
     newLen = 0;
     if (len > 0) {
@@ -45448,7 +45454,7 @@ static JSValue js_array_push(JSContext *ctx, JSValueConst this_val,
     }
 
     obj = JS_ToObject(ctx, this_val);
-    if (js_get_length64(ctx, &len, obj))
+    if (js_read_length64(ctx, &len, obj, unshift && argc > 0))
         goto exception;
     newLen = len + argc;
     if (newLen > MAX_SAFE_INTEGER) {

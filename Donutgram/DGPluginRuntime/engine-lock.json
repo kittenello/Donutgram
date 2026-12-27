@@ -22,7 +22,7 @@
     "third-party/quickjs-ng/quickjs/quickjs-atom.h": "8045b870825a43ecdb50692aac7ad21b43139b288df466ca5f7b780bde4ac13f",
     "third-party/quickjs-ng/quickjs/quickjs-c-atomics.h": "29883c742a5c512278fce54d19b1b9af949006e1d7dfc9ffa2e0946b184d8c5c",
     "third-party/quickjs-ng/quickjs/quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
-    "third-party/quickjs-ng/quickjs/quickjs.c": "1e95ba70e93705129d984de3965075074d49b208b3e8382f1f9c0833bd2ed3bb",
+    "third-party/quickjs-ng/quickjs/quickjs.c": "bbfc3999fdefe84815dd3a5c5239aafbd06a99c87be7f616ce7ad7fed210ba4d",
     "third-party/quickjs-ng/shim/qjs_shim.c": "d739776f544d7030151485a1b04ef16fb5a90dafcecc5fd7356c4899c2322fbb"
   },
   "normalization": "crlf-to-lf"
