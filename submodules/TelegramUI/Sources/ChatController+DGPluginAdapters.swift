@@ -486,10 +486,11 @@ extension ChatControllerImpl {
                         interaction.updateTextInputStateAndMode { current, mode in
                             guard confirmationCurrent(), current == draft, self.presentationInterfaceState.interfaceState.editMessage == nil else { return (current, mode) }
                             let range = current.selectionRange
+                            guard let updated = current.dgPluginReplacing(NSRange(location: range.lowerBound, length: range.count), with: approvedText) else { return (current, mode) }
                             applied = true
-                            return (current.replacingFlatRange(NSRange(location: range.lowerBound, length: range.count), with: approvedText), mode)
+                            return (updated, mode)
                         }
-                        guard applied else { throw DGPluginError(code: "conflict", message: "draft was not changed because the native confirmation became stale") }
+                        guard applied else { throw DGPluginError(code: "conflict", message: "draft changed or the selection cannot be replaced") }
                         finish(.success(.object(["status": .string("draftPrepared")])))
                     } else {
                         let canSend = { confirmationCurrent() && (disclosure != nil || !dgPluginRequiresOnlineConfirmation(peerId)) }

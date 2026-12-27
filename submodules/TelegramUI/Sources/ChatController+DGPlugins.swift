@@ -15,6 +15,18 @@ import DGPluginViewAdapters
 
 private let dgPluginNoticeTag = "donutgram.plugin.notice"
 
+extension ChatTextInputState {
+    func dgPluginReplacing(_ range: NSRange, with text: String) -> ChatTextInputState? {
+        let original = self.content.plainText as NSString
+        guard range.location >= 0, range.location <= original.length, range.length >= 0, range.length <= original.length - range.location else { return nil }
+        let expected = original.replacingCharacters(in: range, with: text)
+        let base = self.content.blocks.isEmpty ? ChatTextInputState(content: ChatInputContent(blocks: [.paragraph(ChatInputParagraph())]), selectionRange: 0 ..< 0) : self
+        let result = base.replacingFlatRange(range, with: text)
+        guard result.content.plainText.utf16.elementsEqual(expected.utf16) else { return nil }
+        return result
+    }
+}
+
 struct DGPluginDraftSnapshot {
     let owner: String
     let runtimeScope: String
@@ -241,10 +253,11 @@ extension ChatControllerImpl {
                 var applied = false
                 interaction.updateTextInputStateAndMode { current, mode in
                     guard validity(), current == snapshot.state, self.presentationInterfaceState.interfaceState.editMessage == nil else { return (current, mode) }
+                    guard let updated = current.dgPluginReplacing(range, with: text) else { return (current, mode) }
                     applied = true
-                    return (current.replacingFlatRange(range, with: text), mode)
+                    return (updated, mode)
                 }
-                guard applied else { throw DGPluginError(code: "revision_conflict", message: "draft changed before the edit was applied") }
+                guard applied else { throw DGPluginError(code: "revision_conflict", message: "draft changed or the selection cannot be replaced") }
                 completion(.success(.null))
             case "selection.get":
                 let text: String
