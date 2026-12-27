@@ -2152,6 +2152,7 @@ public final class DGPluginManager {
                 guard let renderer = (execution.chatCommandRequest == nil ? execution.commandRenderer ?? nativeRender : execution.commandRenderer), case let .object(page) = params, let pageId = page["id"]?.dgString, !pageId.isEmpty, pageId.utf8.count <= 64, !execution.pagesPending.contains(pageId), execution.contributions.isEmpty || execution.contributions[pageId] != nil else { throw DGPluginError(code: "feature_unavailable", message: "one plugin page may be open at a time") }
                 let previousToken = execution.pageTokens[pageId]
                 let pageToken = previousToken ?? UUID()
+                let editingPage = execution.activeUIEdit?.pageToken == pageToken
                 execution.pageTokens[pageId] = pageToken
                 execution.pagesPending.insert(pageId)
                 execution.contributions[pageId] = .null
@@ -2172,9 +2173,13 @@ public final class DGPluginManager {
                     guard let self = self else { return }
                     self.coordinator.queue.async {
                         guard self.current(installationId, generation), execution.pageTokens[pageId] == pageToken else { return }
-                        // A render of the same id is on its way: the page that closed is the one it replaces. Dropping the
-                        // shared token now would leave the page that render shows dead; its outcome decides instead.
-                        if execution.pagesPending.contains(pageId) { execution.pagesClosedDuringRender.insert(pageId); return }
+                        if execution.pagesPending.contains(pageId) {
+                            if execution.activeUIEdit?.pageToken != pageToken {
+                                execution.pagesClosedDuringRender.insert(pageId)
+                                return
+                            }
+                            execution.pagesPending.remove(pageId)
+                        }
                         execution.pageTokens.removeValue(forKey: pageId)
                         execution.pageCleanup.removeValue(forKey: pageId)
                         execution.contributions.removeValue(forKey: pageId)
@@ -2198,7 +2203,11 @@ public final class DGPluginManager {
                     self.coordinator.queue.async {
                         guard self.current(installationId, generation), execution.pageTokens[pageId] == pageToken else {
                             if case let .success(cleanup) = result { DispatchQueue.main.async { cleanup() } }
-                            self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply)
+                            if editingPage && self.current(installationId, generation) {
+                                self.respond(.success(.string(pageId)), reply)
+                            } else {
+                                self.respond(.failure(DGPluginError(code: "cancelled", message: "page cancelled")), reply)
+                            }
                             return
                         }
                         execution.pagesPending.remove(pageId)
