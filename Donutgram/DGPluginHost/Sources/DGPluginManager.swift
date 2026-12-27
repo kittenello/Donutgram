@@ -551,39 +551,42 @@ public final class DGPluginManager {
     /// foreground stops every runtime, and reconcile starts a settings session again while one of its screens is open.
     private var settingsOwners: [String: Set<UUID>] = [:]
     private var adapter: DGPluginNativeRequest?
-    private var adapterOwner: UUID?
+    private struct NativeBinding {
+        let owner: UUID
+        let request: DGPluginNativeRequest
+        let render: DGPluginNativeRenderer?
+        let callbackError: ((String, String, DGPluginError) -> Void)?
+    }
+    private var nativeBindings: [NativeBinding] = []
     private var callbackErrorAdapter: ((String, String, DGPluginError) -> Void)?
     private var renderAdapter: DGPluginNativeRenderer?
     private var environment: [String: DGPluginJSON] = ["clientVersion": .string(DGPluginClientVersion.current), "locale": .string("en"), "appearance": .string("light"), "lowPowerMode": .bool(false)]
 
     public var nativeRequest: DGPluginNativeRequest? {
-        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return adapter }
-        set { snapshotLock.lock(); adapterOwner = nil; adapter = newValue; snapshotLock.unlock() }
+        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return nativeBindings.last?.request ?? adapter }
+        set { snapshotLock.lock(); nativeBindings.removeAll(); adapter = newValue; snapshotLock.unlock() }
     }
 
-    public func bindNativeRequest(owner: UUID, request: @escaping DGPluginNativeRequest) {
+    public func bindNativeRequest(owner: UUID, render: DGPluginNativeRenderer? = nil, callbackError: ((String, String, DGPluginError) -> Void)? = nil, request: @escaping DGPluginNativeRequest) {
         snapshotLock.lock()
-        adapterOwner = owner
-        adapter = request
+        nativeBindings.removeAll { $0.owner == owner }
+        nativeBindings.append(NativeBinding(owner: owner, request: request, render: render, callbackError: callbackError))
         snapshotLock.unlock()
     }
 
     public func unbindNativeRequest(owner: UUID) {
         snapshotLock.lock()
-        if adapterOwner == owner {
-            adapterOwner = nil
-            adapter = nil
-        }
+        nativeBindings.removeAll { $0.owner == owner }
         snapshotLock.unlock()
     }
 
     public var nativeRender: DGPluginNativeRenderer? {
-        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return renderAdapter }
+        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return nativeBindings.last?.render ?? renderAdapter }
         set { snapshotLock.lock(); renderAdapter = newValue; snapshotLock.unlock() }
     }
 
     public var nativeCallbackError: ((String, String, DGPluginError) -> Void)? {
-        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return callbackErrorAdapter }
+        get { snapshotLock.lock(); defer { snapshotLock.unlock() }; return nativeBindings.last?.callbackError ?? callbackErrorAdapter }
         set { snapshotLock.lock(); callbackErrorAdapter = newValue; snapshotLock.unlock() }
     }
 
@@ -673,6 +676,7 @@ public final class DGPluginManager {
             manager.snapshotInstallations.removeAll()
             manager.snapshotCommands.removeAll()
             manager.snapshotDiagnostics.removeAll()
+            manager.nativeBindings.removeAll()
             manager.adapter = nil
             manager.renderAdapter = nil
             manager.callbackErrorAdapter = nil

@@ -267,7 +267,7 @@ private final class DGPluginPage {
 
     func bindNativeHost() {
         if case .rendered = self.mode { return }
-        self.manager.nativeCallbackError = { [weak self] installationId, pageId, error in
+        let reportError: (String, String, DGPluginError) -> Void = { [weak self] installationId, pageId, error in
             guard let self, let owner = self.controller else { return }
             // One alert at a time: a page whose handler fails on every keystroke would stack them.
             if let shown = self.callbackErrorAlert, shown.isNodeLoaded, shown.view.window != nil { return }
@@ -278,7 +278,7 @@ private final class DGPluginPage {
             self.callbackErrorAlert = alert
             presenter.present(alert, in: .window(.root))
         }
-        self.manager.bindNativeRequest(owner: self.settingsOwner) { [weak self] installationId, method, params, validity, completion in
+        let request: DGPluginNativeRequest = { [weak self] installationId, method, params, validity, completion in
             guard let self, let controller = self.controller, controller.isNodeLoaded, controller.view.window != nil, validity() else { completion(.failure(DGPluginError(code: "cancelled", message: "plugin management screen is not active"))); return }
             guard method == "ui.toast" else { completion(.failure(DGPluginError(code: "feature_unavailable", message: "this adapter requires an active chat"))); return }
             guard let values = params.objectValue, Set(values.keys) == ["text"], let text = values["text"]?.stringValue, !text.isEmpty, text.utf16.count <= 512 else { completion(.failure(DGPluginError(code: "invalid_argument", message: "invalid plugin notice"))); return }
@@ -290,7 +290,7 @@ private final class DGPluginPage {
             presenter.present(UndoOverlayController(presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, content: .info(title: String(name.prefix(64)), text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .current)
             completion(.success(.null))
         }
-        self.manager.nativeRender = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
+        let render: DGPluginNativeRenderer = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
             guard let self, let owner = self.controller, owner.isNodeLoaded, owner.view.window != nil, validity(), let pageId = page.objectValue?["id"]?.stringValue else { return .failure(DGPluginError(code: "cancelled", message: "plugin management screen is not active")) }
             do {
                 let key = installationId + ":" + pageId
@@ -314,6 +314,7 @@ private final class DGPluginPage {
             } catch let error as DGPluginError { return .failure(error) }
             catch { return .failure(DGPluginError(code: "invalid_argument", message: "invalid plugin page")) }
         }
+        self.manager.bindNativeRequest(owner: self.settingsOwner, render: render, callbackError: reportError, request: request)
     }
 
     func installation(_ id: String) -> DGPluginInstallation? {

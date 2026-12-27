@@ -366,6 +366,43 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testNestedScreenBindingsRestoreAllAdapters() {
+        let chat = UUID()
+        let settings = UUID()
+        let detail = UUID()
+        var calls: [Int] = []
+        func bind(_ owner: UUID, _ number: Int) {
+            self.manager.bindNativeRequest(owner: owner, render: { _, _, _, _, _, _, _ in
+                calls.append(number)
+                return .success({})
+            }, callbackError: { _, _, _ in calls.append(number) }) { _, _, _, _, reply in
+                calls.append(number)
+                reply(.success(.null))
+            }
+        }
+        func check(_ number: Int) {
+            calls.removeAll()
+            self.manager.nativeRequest?("id", "ui.toast", .null, { true }, { _ in })
+            _ = self.manager.nativeRender?("id", .null, "name", { true }, { _ in nil }, { _, _ in }, {})
+            self.manager.nativeCallbackError?("id", "page", DGPluginError(code: "test", message: "test"))
+            XCTAssertEqual(calls, [number, number, number])
+        }
+        bind(chat, 1)
+        for _ in 0 ..< 500 {
+            bind(settings, 2)
+            bind(settings, 3)
+            bind(detail, 4)
+            self.manager.unbindNativeRequest(owner: settings)
+            check(4)
+            self.manager.unbindNativeRequest(owner: detail)
+            check(1)
+        }
+        self.manager.unbindNativeRequest(owner: chat)
+        XCTAssertTrue(self.manager.nativeRequest == nil)
+        XCTAssertTrue(self.manager.nativeRender == nil)
+        XCTAssertTrue(self.manager.nativeCallbackError == nil)
+    }
+
     func testStartupNoticesAreBestEffort() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "startup")
         let plugin = try self.package(permissions: [ui], body: """

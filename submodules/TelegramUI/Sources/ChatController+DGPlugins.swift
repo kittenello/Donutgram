@@ -118,7 +118,7 @@ extension ChatControllerImpl {
         dgBindPluginAccount(context: self.context)
         let manager = DGPluginManager.shared(accountKey: String(self.context.account.id.int64))
         manager.updateEnvironment(locale: self.presentationData.strings.primaryComponent.languageCode, appearance: self.presentationData.theme.overallDarkAppearance ? "dark" : "light")
-        manager.nativeCallbackError = { [weak self, weak manager] installationId, pageId, error in
+        let reportError: (String, String, DGPluginError) -> Void = { [weak self, weak manager] installationId, pageId, error in
             guard let self else { return }
             // One alert at a time: a page whose handler fails on every keystroke would stack them.
             if let shown = self.dgPluginChatState.callbackErrorAlert, shown.isNodeLoaded, shown.view.window != nil { return }
@@ -130,8 +130,7 @@ extension ChatControllerImpl {
             self.dgPluginChatState.callbackErrorAlert = alert
             presenter.present(alert, in: .window(.root))
         }
-        manager.bindNativeRequest(owner: self.dgPluginChatState.adapterOwner, request: self.dgPluginRequestAdapter())
-        manager.nativeRender = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
+        let render: DGPluginNativeRenderer = { [weak self] installationId, page, pluginName, validity, assets, callback, onClose in
             guard let self, self.isNodeLoaded, self.view.window != nil, validity() else { return .failure(DGPluginError(code: "cancelled", message: "chat is not visible")) }
             do {
                 guard let pageId = page.objectValue?["id"]?.stringValue else { throw DGPluginError(code: "invalid_argument", message: "page id is missing") }
@@ -162,6 +161,7 @@ extension ChatControllerImpl {
             } catch let error as DGPluginError { return .failure(error) }
             catch { return .failure(DGPluginError(code: "invalid_argument", message: "invalid plugin page")) }
         }
+        manager.bindNativeRequest(owner: self.dgPluginChatState.adapterOwner, render: render, callbackError: reportError, request: self.dgPluginRequestAdapter())
     }
 
     var dgPluginRussian: Bool {
