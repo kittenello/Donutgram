@@ -137,6 +137,7 @@ function host(method, params) {
     toasts.push(params.text); return null;
   }
   if (method === 'ui.render') {
+    requireHost(pages.size === 0 || pages.has(params.id), 'feature_unavailable');
     validatePage(params);
     for (const node of walkNodes(params.nodes)) if (node.type === 'image') requireHost(assets.has(node.asset), 'stale_handle');
     if (chatAdapter) chatPages.add(params.id);

@@ -253,6 +253,28 @@ class SDKTests(unittest.TestCase):
         fixture.write_text("{}")
         self.assertTrue(tool.mock_test(plugin, fixture)["passed"])
 
+    def test_mock_requires_dispose_before_another_page(self):
+        target = self.directory / "pages"
+        tool.create(target, "dev.example.pages")
+        path = target / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["permissions"][0]["scope"] = "settings"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        (target / "main.js").write_text("""
+            const _plugin = "donutgram";
+            export default definePlugin({async activate(api){
+                const show = id => api.ui.render({id, title:id, nodes:[{type:'text',id:'text',text:id}]});
+                await show('one');
+                await show('one');
+                try { await show('two'); throw Error('second page opened'); }
+                catch (e) { if (e.code !== 'feature_unavailable') throw e; }
+                await api.ui.dispose({id:'one'});
+                await show('two');
+            }});
+        """, encoding="utf-8")
+        fixture = self.single(json.dumps({"expectedPages": ["two"]}), "pages.json")
+        self.assertTrue(tool.mock_test(target, fixture)["passed"])
+
     def test_mock_rejects_bad_settings_without_partial_writes(self):
         target = self.directory / "settings"
         target.mkdir()
