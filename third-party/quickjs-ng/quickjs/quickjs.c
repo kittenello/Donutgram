@@ -48537,29 +48537,35 @@ static int string_indexof_char(JSString *p, int c, int from)
     return -1;
 }
 
+static int js_budgeted_string_search(JSContext *ctx, JSString *text, JSString *needle,
+                                     int start, int end, int step)
+{
+    int work = 0;
+    for (int i = start; step > 0 ? i <= end : i >= end; i += step) {
+        int j;
+        for (j = 0; j < needle->len; j++) {
+            if (++work == 1024) {
+                if (js_native_work(ctx, work))
+                    return -2;
+                work = 0;
+            }
+            if (string_get(text, i + j) != string_get(needle, j))
+                break;
+        }
+        if (j == needle->len)
+            return work && js_native_work(ctx, work) ? -2 : i;
+    }
+    return work && js_native_work(ctx, work) ? -2 : -1;
+}
+
 static int string_indexof(JSContext *ctx, JSString *p1, JSString *p2, int from)
 {
     /* assuming 0 <= from <= p1->len */
     int c, i, j, len1 = p1->len, len2 = p2->len;
     if (len2 == 0)
         return from;
-    if (ctx->rt->native_work_limit) {
-        int work = 0;
-        for (i = from; i <= len1 - len2; i++) {
-            for (j = 0; j < len2; j++) {
-                if (++work == 1024) {
-                    if (js_native_work(ctx, work))
-                        return -2;
-                    work = 0;
-                }
-                if (string_get(p1, i + j) != string_get(p2, j))
-                    break;
-            }
-            if (j == len2)
-                return work && js_native_work(ctx, work) ? -2 : i;
-        }
-        return work && js_native_work(ctx, work) ? -2 : -1;
-    }
+    if (ctx->rt->native_work_limit)
+        return js_budgeted_string_search(ctx, p1, p2, from, len1 - len2, 1);
     for (i = from, c = string_get(p2, 0); i + len2 <= len1; i = j + 1) {
         j = string_indexof_char(p1, c, i);
         if (j < 0 || j + len2 > len1)
@@ -48708,6 +48714,10 @@ static JSValue js_string_indexOf(JSContext *ctx, JSValueConst this_val,
             if (ret == -2)
                 goto fail;
         }
+    } else if (len >= v_len && ctx->rt->native_work_limit) {
+        ret = js_budgeted_string_search(ctx, p, p1, start, stop, inc);
+        if (ret == -2)
+            goto fail;
     } else if (len >= v_len && inc * (stop - start) >= 0) {
         for (i = start;; i += inc) {
             if (!string_cmp(p, p1, i, 0, v_len)) {
