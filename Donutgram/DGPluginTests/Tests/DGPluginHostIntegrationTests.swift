@@ -403,6 +403,30 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(self.manager.nativeCallbackError == nil)
     }
 
+    func testChatCloseReportsRemainingVisibleChats() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "test")
+        let chat = DGPluginPermission(capability: "chats.metadata.read", scope: "selectedChats", reason: "test")
+        let plugin = try self.package(permissions: [ui, chat], body: """
+            await api.events.on('chat.closed', ({data}) => api.ui.toast(String(data.hasActiveChat)));
+            """)
+        let id = try self.install(plugin, permissions: [ui, chat])
+        let first = self.expectation(description: "another chat remains")
+        let last = self.expectation(description: "last chat closed")
+        var notices: [String] = []
+        self.manager.nativeRequest = { _, _, params, _, done in
+            notices.append(params.objectValue?["text"]?.stringValue ?? "")
+            done(.success(.null))
+            if notices.count == 1 { first.fulfill() }
+            if notices.count == 2 { last.fulfill() }
+        }
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        for open in [true, true, false, false] {
+            self.manager.emitNativeEvent(name: open ? "chat.opened" : "chat.closed", payload: .object(["hasActiveChat": .bool(open)]))
+        }
+        self.wait(for: [first, last], timeout: 5)
+        XCTAssertEqual(notices, ["true", "false"])
+    }
+
     func testStartupNoticesAreBestEffort() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "startup")
         let plugin = try self.package(permissions: [ui], body: """

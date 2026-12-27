@@ -779,11 +779,15 @@ public final class DGPluginManager {
 
     public func emitNativeEvent(name: String, payload: DGPluginJSON, installationId: String? = nil) {
         coordinator.queue.async {
-            if installationId == nil {
-                if name == "chat.opened" { self.activeChatCount += 1 }
-                if name == "chat.closed" { self.activeChatCount = max(0, self.activeChatCount - 1) }
+            var eventPayload = payload
+            if installationId == nil && (name == "chat.opened" || name == "chat.closed") {
+                self.activeChatCount = max(0, self.activeChatCount + (name == "chat.opened" ? 1 : -1))
+                if var fields = payload.objectValue {
+                    fields["hasActiveChat"] = .bool(self.activeChatCount > 0)
+                    eventPayload = .object(fields)
+                }
             }
-            self.enqueueNativeEvent(name: name, payload: payload, installationId: installationId)
+            self.enqueueNativeEvent(name: name, payload: eventPayload, installationId: installationId)
         }
     }
 
