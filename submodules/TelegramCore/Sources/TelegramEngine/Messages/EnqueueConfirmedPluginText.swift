@@ -9,7 +9,7 @@ public extension TelegramEngine.Messages {
     /// user writes as a channel. An identity that is no longer known refuses the send instead of falling back.
     /// `threadReply` is the reply to the open topic's or comment thread's root that the chat's own send path adds:
     /// the server files a message into a thread only through its reply, so `threadId` alone would land it in General.
-    func enqueueConfirmedUnpaidPluginText(to peerId: EnginePeer.Id, threadId: Int64?, threadReply: EngineMessageReplySubject?, text: String, sendAsPeerId: EnginePeer.Id?, isCurrent: @escaping () -> Bool) -> Signal<Bool, NoError> {
+    func enqueueConfirmedUnpaidPluginText(to peerId: EnginePeer.Id, threadId: Int64?, threadReply: EngineMessageReplySubject?, text: String, sendAsPeerId: EnginePeer.Id?, silentPosting: Bool, isCurrent: @escaping () -> Bool) -> Signal<Bool, NoError> {
         guard !text.isEmpty, text.utf16.count <= 4096 else { return .single(false) }
         return self.account.postbox.transaction { transaction -> Bool in
             guard isCurrent(), let peer = transaction.getPeer(peerId), !isServicePeer(peer), !(peer is TelegramSecretChat) else { return false }
@@ -20,6 +20,9 @@ public extension TelegramEngine.Messages {
             } else if !(peer is TelegramGroup) { return false }
             if let threadReply, threadReply.messageId.peerId != peerId { return false }
             var attributes: [MessageAttribute] = []
+            if silentPosting {
+                attributes.append(NotificationInfoMessageAttribute(flags: .muted))
+            }
             if let sendAsPeerId {
                 guard transaction.getPeer(sendAsPeerId) != nil else { return false }
                 attributes.append(SendAsMessageAttribute(peerId: sendAsPeerId))

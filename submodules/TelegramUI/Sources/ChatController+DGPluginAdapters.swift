@@ -414,7 +414,7 @@ extension ChatControllerImpl {
         guard sendCurrent() else { finish(.failure(DGPluginError(code: "cancelled", message: "message action is no longer current"))); return }
         if method == "messages.send", let text, let commandRecipient {
             let canSend = { sendCurrent() && !dgPluginRequiresOnlineConfirmation(commandRecipient.peerId) }
-            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: commandRecipient.peerId, threadId: commandRecipient.threadId, threadReply: commandRecipient.threadReply, text: text, sendAsPeerId: commandRecipient.sendAsPeerId, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
+            disposable.add((context.engine.messages.enqueueConfirmedUnpaidPluginText(to: commandRecipient.peerId, threadId: commandRecipient.threadId, threadReply: commandRecipient.threadReply, text: text, sendAsPeerId: commandRecipient.sendAsPeerId, silentPosting: presentationInterfaceState.interfaceState.silentPosting, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
                 finish(queued ? .success(.object(["status": .string("queued")])) : .failure(DGPluginError(code: "send_failed", message: "message was not queued")))
             }))
         } else if let messageId {
@@ -494,7 +494,7 @@ extension ChatControllerImpl {
                         finish(.success(.object(["status": .string("draftPrepared")])))
                     } else {
                         let canSend = { confirmationCurrent() && (disclosure != nil || !dgPluginRequiresOnlineConfirmation(peerId)) }
-                        resources.add((self.context.engine.messages.enqueueConfirmedUnpaidPluginText(to: peerId, threadId: threadId, threadReply: threadReply, text: approvedText, sendAsPeerId: sendAsPeerId, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
+                        resources.add((self.context.engine.messages.enqueueConfirmedUnpaidPluginText(to: peerId, threadId: threadId, threadReply: threadReply, text: approvedText, sendAsPeerId: sendAsPeerId, silentPosting: self.presentationInterfaceState.interfaceState.silentPosting, isCurrent: canSend) |> take(1) |> deliverOnMainQueue).start(next: { queued in
                             finish(queued ? .success(.object(["status": .string("queued")])) : .failure(DGPluginError(code: "send_failed", message: "ordinary unpaid message was not queued")))
                         }))
                     }
