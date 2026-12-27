@@ -209,13 +209,15 @@ function host(method, params) {
   if (method === 'storage.set') validateObjectKeys(params);
   if (['storage.get', 'storage.set', 'storage.remove'].includes(method)) {
     const key = params.key;
-    requireHost(typeof key === 'string' && ![...storage.keys()].some(existing => existing !== key && existing.normalize('NFC') === key.normalize('NFC')), 'invalid_argument');
+    requireHost(typeof key === 'string' && key.length > 0 && Buffer.byteLength(key) <= 128 && !['__proto__', 'prototype', 'constructor'].includes(key) && ![...storage.keys()].some(existing => existing !== key && existing.normalize('NFC') === key.normalize('NFC')), 'invalid_argument');
   }
   if (method === 'storage.get') return storage.get(params.key) ?? null;
   if (method === 'storage.set') { storage.set(params.key, params.value); return null; }
   if (method === 'storage.remove') { storage.delete(params.key); return null; }
   if (method === 'storage.keys') {
-    const keys = [...storage.keys()].sort().filter(key => params.after === undefined || key > params.after);
+    requireHost(params.after === undefined || (typeof params.after === 'string' && params.after.length > 0 && Buffer.byteLength(params.after) <= 128), 'invalid_argument');
+    const compare = (a, b) => Buffer.compare(Buffer.from(a.normalize('NFC')), Buffer.from(b.normalize('NFC')));
+    const keys = [...storage.keys()].sort(compare).filter(key => params.after === undefined || compare(key, params.after) > 0);
     const page = keys.slice(0, 64);
     return {keys: page, next: keys.length > page.length ? page.at(-1) : null};
   }

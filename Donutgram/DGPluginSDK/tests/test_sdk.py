@@ -60,6 +60,26 @@ class SDKTests(unittest.TestCase):
         }});""", encoding="utf-8")
         self.assertTrue(tool.mock_test(target, self.single("{}", "fixture.json"))["passed"])
 
+    def test_mock_storage_key_limits_and_cursor(self):
+        target = self.directory / "storage"
+        tool.create(target, "dev.example.storage")
+        manifest = {**self.manifest, "permissions": [{"capability": "storage.local", "scope": "pluginAccount", "reason": "test"}]}
+        (target / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (target / "main.js").write_text(r"""const _plugin="donutgram"; definePlugin({async activate({storage}){
+            for (const key of ["","__proto__","prototype","constructor","\u00e9".repeat(65)]) {
+                const actions = [()=>storage.set(key,1),()=>storage.get(key),()=>storage.remove(key)];
+                for(const action of actions) {
+                    try { await action() } catch(e) { if(e.code==="invalid_argument") continue; throw e }
+                    throw Error("invalid storage key accepted")
+                }
+            }
+            for(const key of ["\u00e9".repeat(64),"\ue000","\ud800\udc00"]) await storage.set(key,1);
+            for(let i=0;i<63;i++)await storage.set("k"+i,1);
+            const keys=await storage.keys();
+            if(keys.length!==66||keys.slice(-2).join("")!=="\ue000\ud800\udc00")throw Error("wrong cursor order")
+        }});""", encoding="utf-8")
+        self.assertTrue(tool.mock_test(target, self.single("{}", "fixture.json"))["passed"])
+
     def test_mock_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             plugin = Path(temporary) / "plugin"
