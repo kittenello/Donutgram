@@ -1695,6 +1695,8 @@ public final class DGPluginManager {
     public func resetData(id: String, completion: @escaping (Result<Void, DGPluginError>) -> Void) {
         mutate(id: id, clearPrevious: true, completion: completion) { record, account in
             account.storage = [:]; account.needsUpdateConsent = nil; account.settings = DGPluginPolicy.settingsDefaults(record.manifest); account.enabled = false; account.diagnostics = nil
+            account.lastError = nil
+            account.failures = 0
         }
     }
 

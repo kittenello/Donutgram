@@ -1618,6 +1618,12 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(error.message, "plugin startup script error")
         XCTAssertEqual(self.manager.installations.first { $0.id == id }?.lastError, error.message)
         XCTAssertTrue(self.manager.diagnostics(id: id).last?.hasSuffix(error.message) == true)
+        try self.result { self.manager.resetData(id: id, completion: $0) }.get()
+        let reset = try XCTUnwrap(self.manager.installations.first { $0.id == id })
+        XCTAssertNil(reset.lastError)
+        XCTAssertEqual(reset.state, .installedDisabled)
+        XCTAssertFalse(reset.enabled)
+        XCTAssertTrue(self.manager.diagnostics(id: id).isEmpty)
     }
 
     func testFailedUpdatedActivationRestoresPreviousCodeAndDataDisabled() throws {
