@@ -5618,13 +5618,18 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
 
             self.historyNode.justSentTextMessage = true
             let pluginChangedText = pluginInput.map { !$0.content.plainText.utf16.elementsEqual(textInputPanelNode.inputTextState.content.plainText.utf16) } ?? false
-            let sendUrlPreview = pluginChangedText ? nil : self.chatPresentationInterfaceState.urlPreview
+            let originalPreview = self.chatPresentationInterfaceState.urlPreview
+            var sendUrlPreview = originalPreview
             let disabledUrls = self.chatPresentationInterfaceState.interfaceState.composeDisableUrlPreviews
-            let disableLinkPreviews: Bool
-            if pluginChangedText, let pluginInput, !disabledUrls.isEmpty {
-                disableLinkPreviews = detectUrls(pluginInput.inputText).contains(where: { disabledUrls.contains($0) })
-            } else {
-                disableLinkPreviews = sendUrlPreview.map { disabledUrls.contains($0.url) } ?? false
+            var disableLinkPreviews = originalPreview.map { disabledUrls.contains($0.url) } ?? false
+            if pluginChangedText, let pluginInput {
+                let urls = detectUrls(pluginInput.inputText)
+                if let originalPreview, !urls.contains(originalPreview.url) {
+                    sendUrlPreview = nil
+                }
+                if sendUrlPreview == nil && !disabledUrls.isEmpty {
+                    disableLinkPreviews = disableLinkPreviews || urls.contains(where: disabledUrls.contains)
+                }
             }
             var messages: [EnqueueMessage] = []
             
