@@ -1,3 +1,4 @@
+import CurrencyConversion
 import Foundation
 import UIKit
 import Postbox
@@ -4823,27 +4824,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return
             }
             self.presentScheduleTimePicker(completion: { [weak self] result in
-                if let strongSelf = self {
-                    if let _ = strongSelf.presentationInterfaceState.interfaceState.mediaDraftState {
-                        strongSelf.sendMediaRecording(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
-                            return ChatSendMessageEffect(id: $0.id)
-                        })
-                    } else {
-                        strongSelf.chatDisplayNode.sendCurrentMessage(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
-                            return ChatSendMessageEffect(id: $0.id)
-                        }) { [weak self] in
-                            if let strongSelf = self {
-                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: strongSelf.presentationInterfaceState.subject != .scheduledMessages, {
-                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
-                                })
-                                
-                                if strongSelf.presentationInterfaceState.subject != .scheduledMessages && result.time != scheduleWhenOnlineTimestamp {
-                                    strongSelf.openScheduledMessages()
-                                }
-                            }
-                        }
-                    }
-                }
+                self?.commitScheduledMessage(result, parameters: params)
             })
         }, sendScheduledMessagesNow: { [weak self] messageIds in
             guard let self else {
@@ -8087,6 +8068,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.startReaderAvatars()
+        self.updateNextChannelToReadVisibility()
+        CurrencyConversion.shared.refreshRatesIfNeeded()
+        if ConceptsTopicSwipe.offersPull(mode: self.mode, chatLocation: self.chatLocation) {
+            ConceptsTopicSwipe.prewarm(context: self.context)
+        }
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.prewarmSideListPanel()
         // The chat's unread counters are on screen again: asked again if it was away.
@@ -11337,6 +11323,33 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         )
     }
     
+    func scheduleFromDial(time: Int32, parameters: ChatSendMessageActionSheetController.SendParameters?) {
+        guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else { return }
+        self.commitScheduledMessage(ChatScheduleTimeScreen.Result(time: time, repeatPeriod: nil), parameters: parameters)
+    }
+
+    private func commitScheduledMessage(_ result: ChatScheduleTimeScreen.Result, parameters params: ChatSendMessageActionSheetController.SendParameters?) {
+        if let _ = self.presentationInterfaceState.interfaceState.mediaDraftState {
+            self.sendMediaRecording(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
+                return ChatSendMessageEffect(id: $0.id)
+            })
+        } else {
+            self.chatDisplayNode.sendCurrentMessage(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
+                return ChatSendMessageEffect(id: $0.id)
+            }) { [weak self] in
+                if let self {
+                    self.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: self.presentationInterfaceState.subject != .scheduledMessages, {
+                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
+                    })
+
+                    if self.presentationInterfaceState.subject != .scheduledMessages && result.time != scheduleWhenOnlineTimestamp {
+                        self.openScheduledMessages()
+                    }
+                }
+            }
+        }
+    }
+
     func presentScheduleTimePicker(style: ChatScheduleTimeControllerStyle = .default, selectedTime: Int32? = nil, selectedRepeatPeriod: Int32? = nil, dismissByTapOutside: Bool = true, presentInOverlay: Bool = false, completion: @escaping (Int32, Int32?) -> Void) {
         self.presentScheduleTimePicker(style: style, selectedTime: selectedTime, selectedRepeatPeriod: selectedRepeatPeriod, dismissByTapOutside: dismissByTapOutside, presentInOverlay: presentInOverlay, completion: { result in
             completion(result.time, result.repeatPeriod)
@@ -11671,7 +11684,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         guard let contentData = self.contentData else {
             return
         }
-        self.chatDisplayNode.historyNode.offerNextChannelToRead = contentData.state.offerNextChannelToRead && self.presentationInterfaceState.interfaceState.selectionState == nil
+        self.chatDisplayNode.historyNode.offerNextChannelToRead = (contentData.state.offerNextChannelToRead || ConceptsTopicSwipe.offersPull(mode: self.mode, chatLocation: self.chatLocation)) && self.presentationInterfaceState.interfaceState.selectionState == nil
     }
     
     func displayGiveawayStatusInfo(messageId: EngineMessage.Id, giveawayInfo: PremiumGiveawayInfo) {

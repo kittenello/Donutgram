@@ -11,6 +11,14 @@ let settings = DGSimpleSettings(defaults: defaults)
 
 if mode == "write" {
     defaults.removePersistentDomain(forName: suiteName)
+    check(!settings.mediaPinch && !settings.favoriteVideos && !settings.scheduleDial && !settings.convertPrices && !settings.unreadSwipe, "new chat controls default to off")
+    check(settings.priceCurrency.isEmpty, "currency follows the device by default")
+    settings.mediaPinch = true
+    settings.favoriteVideos = true
+    settings.scheduleDial = true
+    settings.convertPrices = true
+    settings.unreadSwipe = true
+    settings.priceCurrency = "RUB"
     check(settings.channelJoinAction == .addToNews, "channels are added to news by default")
     check(settings.channelBottomButton == .mute, "joined channels show the mute button by default")
     settings.channelBottomButton = .discuss
@@ -155,6 +163,10 @@ if mode == "write" {
     defaults.synchronize()
     print("settings behavior checks passed")
 } else if mode == "read" {
+    check(settings.mediaPinch && settings.favoriteVideos && settings.scheduleDial && settings.convertPrices && settings.unreadSwipe, "chat controls survive relaunch")
+    check(settings.priceCurrency == "RUB", "chosen currency survives relaunch")
+    settings.favoriteVideos = false
+    check(settings.mediaPinch && !settings.favoriteVideos, "the two media panel settings are independent")
     check(settings.avatarShape == 13, "the avatar shape must persist across launches")
     check(settings.avatarShape(for: .people) == 13 && settings.avatarShape(for: .bots) == 23, "people and bots have separate shapes")
     check(settings.avatarShape(for: .groups) == 4 && settings.avatarShape(for: .channels) == 15, "groups and channels have separate shapes")

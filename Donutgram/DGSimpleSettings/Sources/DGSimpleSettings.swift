@@ -303,6 +303,11 @@ public final class DGSimpleSettings {
         static let showOnlineIndicator = "donutgram.chats.showOnlineIndicator"
         static let hideGreetingSticker = "donutgram.chats.hideGreetingSticker"
         static let commaAfterMention = "donutgram.chats.commaAfterMention"
+        static let unreadSwipe = "donutgram.chats.unreadSwipe"
+        static let convertPrices = "donutgram.chats.convertPrices"
+        static let scheduleDial = "donutgram.chats.scheduleDial"
+        static let mediaPinch = "donutgram.chats.mediaPinch"
+        static let favoriteVideos = "donutgram.chats.favoriteVideos"
         static let readerAvatars = "donutgram.chats.readerAvatars"
         static let mentionAvatars = "donutgram.chats.mentionAvatars"
         static let removePings = "donutgram.chats.removePings"
@@ -1442,6 +1447,12 @@ public final class DGSimpleSettings {
         }
     }
 
+    public var unreadSwipe: Bool { get { bool(Key.unreadSwipe) } set { setBool(newValue, Key.unreadSwipe) } }
+    public var convertPrices: Bool { get { bool(Key.convertPrices) } set { setBool(newValue, Key.convertPrices) } }
+    public var scheduleDial: Bool { get { bool(Key.scheduleDial) } set { setBool(newValue, Key.scheduleDial) } }
+    public var mediaPinch: Bool { get { bool(Key.mediaPinch) } set { setBool(newValue, Key.mediaPinch) } }
+    public var favoriteVideos: Bool { get { bool(Key.favoriteVideos) } set { setBool(newValue, Key.favoriteVideos) } }
+    public var priceCurrency: String { get { string("donutgram.chats.priceCurrency") } set { setString(newValue, "donutgram.chats.priceCurrency") } }
     public var readerAvatars: Bool { get { bool(Key.readerAvatars) } set { setBool(newValue, Key.readerAvatars) } }
     public var mentionAvatars: Bool { get { bool(Key.mentionAvatars) } set { setBool(newValue, Key.mentionAvatars) } }
     public var bypassContentRestrictions: Bool { get { bool(Key.bypassContentRestrictions) } set { setBool(newValue, Key.bypassContentRestrictions) } }

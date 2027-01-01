@@ -397,6 +397,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Chat/ChatHistoryEntry",
         "//submodules/TelegramUI/Components/Chat/ChatMessageItemCommon",
         "//submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode",
+        "//submodules/TelegramUI/Components/CurrencyConversion",
         "//submodules/TelegramUI/Components/Chat/EditableTokenListNode",
         "//submodules/TelegramUI/Components/Chat/ChatInputTextNode",
         "//submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode",

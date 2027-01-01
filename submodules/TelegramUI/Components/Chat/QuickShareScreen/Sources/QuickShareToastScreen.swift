@@ -18,19 +18,28 @@ import PlainButtonComponent
 
 private final class QuickShareToastScreenComponent: Component {
     let context: AccountContext
-    let peer: EnginePeer
+    let peer: EnginePeer?
     let sourceFrame: CGRect
+    let text: String?
+    let thumbnail: UIImage?
+    weak var anchorAbove: UIView?
     let action: (QuickShareToastScreen.Action) -> Void
     
     init(
         context: AccountContext,
-        peer: EnginePeer,
+        peer: EnginePeer?,
         sourceFrame: CGRect,
+        text: String?,
+        thumbnail: UIImage?,
+        anchorAbove: UIView?,
         action: @escaping (QuickShareToastScreen.Action) -> Void
     ) {
         self.context = context
         self.peer = peer
         self.sourceFrame = sourceFrame
+        self.text = text
+        self.thumbnail = thumbnail
+        self.anchorAbove = anchorAbove
         self.action = action
     }
     
@@ -38,7 +47,7 @@ private final class QuickShareToastScreenComponent: Component {
         if lhs.peer != rhs.peer {
             return false
         }
-        if lhs.sourceFrame != rhs.sourceFrame {
+        if lhs.sourceFrame != rhs.sourceFrame || lhs.text != rhs.text || lhs.thumbnail !== rhs.thumbnail || lhs.anchorAbove !== rhs.anchorAbove {
             return false
         }
         return true
@@ -49,6 +58,8 @@ private final class QuickShareToastScreenComponent: Component {
         private let backgroundView: BlurredBackgroundView
         
         private let avatarNode: AvatarNode
+        private let thumbnailView = UIImageView()
+        private var flyingThumbnail: UIImageView?
         private let animation = ComponentView<Empty>()
         
         private let content = ComponentView<Empty>()
@@ -72,6 +83,9 @@ private final class QuickShareToastScreenComponent: Component {
             self.addSubview(self.backgroundView)
             self.backgroundView.addSubview(self.contentView)
             self.contentView.addSubview(self.avatarNode.view)
+            self.thumbnailView.contentMode = .scaleAspectFill
+            self.thumbnailView.clipsToBounds = true
+            self.avatarNode.view.addSubview(self.thumbnailView)
             
             self.backgroundView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapGesture)))
         }
@@ -104,38 +118,26 @@ private final class QuickShareToastScreenComponent: Component {
             guard let component = self.component, let environment = self.environment else {
                 return
             }
+            if let text = component.text {
+                UIAccessibility.post(notification: .announcement, argument: text)
+            }
+            if component.text != nil, UIAccessibility.isReduceMotionEnabled || component.thumbnail == nil {
+                self.backgroundView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.18)
+                HapticFeedback().success()
+                return
+            }
+            if let thumbnail = component.thumbnail {
+                self.animateThumbnailIn(thumbnail, sourceFrame: component.sourceFrame)
+                return
+            }
             func generateAvatarParabollicMotionKeyframes(from sourcePoint: CGPoint, to targetPosition: CGPoint, elevation: CGFloat) -> [CGPoint] {
-                let midPoint = CGPoint(x: (sourcePoint.x + targetPosition.x) / 2.0, y: sourcePoint.y - elevation)
-                
-                let x1 = sourcePoint.x
-                let y1 = sourcePoint.y
-                let x2 = midPoint.x
-                let y2 = midPoint.y
-                let x3 = targetPosition.x
-                let y3 = targetPosition.y
-                
-                var keyframes: [CGPoint] = []
-                if abs(y1 - y3) < 5.0 && abs(x1 - x3) < 5.0 {
-                    for i in 0 ..< 10 {
-                        let k = CGFloat(i) / CGFloat(10 - 1)
-                        let x = sourcePoint.x * (1.0 - k) + targetPosition.x * k
-                        let y = sourcePoint.y * (1.0 - k) + targetPosition.y * k
-                        keyframes.append(CGPoint(x: x, y: y))
-                    }
-                } else {
-                    let a = (x3 * (y2 - y1) + x2 * (y1 - y3) + x1 * (y3 - y2)) / ((x1 - x2) * (x1 - x3) * (x2 - x3))
-                    let b = (x1 * x1 * (y2 - y3) + x3 * x3 * (y1 - y2) + x2 * x2 * (y3 - y1)) / ((x1 - x2) * (x1 - x3) * (x2 - x3))
-                    let c = (x2 * x2 * (x3 * y1 - x1 * y3) + x2 * (x1 * x1 * y3 - x3 * x3 * y1) + x1 * x3 * (x3 - x1) * y2) / ((x1 - x2) * (x1 - x3) * (x2 - x3))
-                    
-                    for i in 0 ..< 10 {
-                        let k = CGFloat(i) / CGFloat(10 - 1)
-                        let x = sourcePoint.x * (1.0 - k) + targetPosition.x * k
-                        let y = a * x * x + b * x + c
-                        keyframes.append(CGPoint(x: x, y: y))
-                    }
+                return (0 ..< 10).map { index in
+                    let t = CGFloat(index) / 9.0
+                    return CGPoint(
+                        x: sourcePoint.x + (targetPosition.x - sourcePoint.x) * t,
+                        y: sourcePoint.y + (targetPosition.y - sourcePoint.y) * t - 4.0 * elevation * t * (1.0 - t)
+                    )
                 }
-                
-                return keyframes
             }
             
             let playIconAnimation: (Double) -> Void = { duration in
@@ -149,13 +151,13 @@ private final class QuickShareToastScreenComponent: Component {
                 }
             }
             
-            if component.peer.id == component.context.account.peerId {
+            if component.text == nil, component.peer?.id == component.context.account.peerId {
                 playIconAnimation(0.2)
             }
             
             let offset = self.bounds.height - environment.inputHeight - self.backgroundView.frame.minY
             self.backgroundView.layer.animatePosition(from: CGPoint(x: 0.0, y: offset), to: CGPoint(), duration: 0.35, delay: 0.0, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false, additive: true, completion: { _ in
-                if component.peer.id != component.context.account.peerId {
+                if component.text != nil || component.peer?.id != component.context.account.peerId {
                     playIconAnimation(0.1)
                 }
                 HapticFeedback().success()
@@ -165,19 +167,114 @@ private final class QuickShareToastScreenComponent: Component {
                 let fromPoint = self.avatarNode.view.convert(component.sourceFrame.center, from: nil).offsetBy(dx: 0.0, dy: -offset)
                 let positionValues = generateAvatarParabollicMotionKeyframes(from: fromPoint, to: .zero, elevation: 20.0)
                 self.avatarNode.layer.animateKeyframes(values: positionValues.map { NSValue(cgPoint: $0) }, duration: 0.35, keyPath: "position", additive: true)
-                self.avatarNode.layer.animateScale(from: component.sourceFrame.width / self.avatarNode.bounds.width, to: 1.0, duration: 0.35)
+                let scale = component.text == nil ? component.sourceFrame.width / self.avatarNode.bounds.width : 0.95
+                self.avatarNode.layer.animateScale(from: scale, to: 1.0, duration: 0.35)
             }
                         
             if !self.isUpdating {
                 self.state?.updated(transition: .spring(duration: 0.5))
             }
         }
+
+        private func animateThumbnailIn(_ image: UIImage, sourceFrame: CGRect) {
+            let targetFrame = self.thumbnailView.convert(self.thumbnailView.bounds, to: self)
+            let source = self.convert(sourceFrame.center, from: nil)
+            let target = targetFrame.center
+            let dx = target.x - source.x
+            let dy = target.y - source.y
+            let distance = hypot(dx, dy)
+            let toastFadeDuration = 0.18
+            guard distance > 1.0, targetFrame.width > 0.0 else {
+                self.backgroundView.layer.animateAlpha(from: 0.0, to: 1.0, duration: toastFadeDuration)
+                HapticFeedback().success()
+                return
+            }
+
+            let thumbnail = UIImageView(image: image)
+            thumbnail.frame = targetFrame
+            thumbnail.contentMode = .scaleAspectFill
+            thumbnail.clipsToBounds = true
+            thumbnail.layer.cornerRadius = targetFrame.width * 0.5
+            thumbnail.isUserInteractionEnabled = false
+            self.addSubview(thumbnail)
+            self.flyingThumbnail = thumbnail
+            self.thumbnailView.alpha = 0.0
+
+            let elevation = min(100.0, max(38.0, distance * 0.32))
+            var bend: CGFloat
+            if abs(dx) > distance * 0.25 {
+                bend = dx > 0.0 ? 1.0 : -1.0
+            } else {
+                bend = (source.x + target.x) * 0.5 < self.bounds.midX ? 1.0 : -1.0
+                if dy < 0.0 {
+                    bend = -bend
+                }
+            }
+            let flightDuration = 0.31
+            let compressionDuration = 0.045
+            let reboundDuration = 0.275
+            let duration = flightDuration + compressionDuration + reboundDuration
+            let startScale = min(2.2, max(1.0, sourceFrame.width / targetFrame.width))
+            let flightSteps = 24
+            let flightProgress = (0 ... flightSteps).map { Double($0) / Double(flightSteps) }
+            let arcProgress = flightProgress.map { t in t + t * t * (1.0 - t) }
+            var times = flightProgress.map { NSNumber(value: $0 * flightDuration / duration) }
+            var positions = arcProgress.map { progress -> NSValue in
+                let t = CGFloat(progress)
+                let offset = 4.0 * elevation * bend * t * (1.0 - t) / distance
+                return NSValue(cgPoint: CGPoint(x: source.x + dx * t + dy * offset, y: source.y + dy * t - dx * offset))
+            }
+            var scaleX = arcProgress.map { NSNumber(value: Double(1.0 + (startScale - 1.0) * CGFloat(pow(1.0 - $0, 1.5)))) }
+            var scaleY = scaleX
+            let compression: CGFloat = 1.5
+            let rebound = targetFrame.height * 0.6
+            for step in 1 ... 4 {
+                let t = Double(step) / 4.0
+                let squash = (1.0 - cos(.pi * t)) * 0.5
+                times.append(NSNumber(value: (flightDuration + compressionDuration * t) / duration))
+                positions.append(NSValue(cgPoint: target.offsetBy(dx: 0.0, dy: compression * CGFloat(squash))))
+                scaleX.append(NSNumber(value: 1.0 + 0.07 * squash))
+                scaleY.append(NSNumber(value: 1.0 - 0.09 * squash))
+            }
+            for step in 1 ... 24 {
+                let t = Double(step) / 24.0
+                let lift = pow(sin(.pi * t), 2.0)
+                let recovery = (1.0 + cos(.pi * min(1.0, 3.0 * t))) * 0.5
+                let squash = recovery - 0.28 * lift
+                times.append(NSNumber(value: (flightDuration + compressionDuration + reboundDuration * t) / duration))
+                positions.append(NSValue(cgPoint: target.offsetBy(dx: 0.0, dy: compression * CGFloat(recovery) - rebound * CGFloat(lift))))
+                scaleX.append(NSNumber(value: 1.0 + 0.07 * squash))
+                scaleY.append(NSNumber(value: 1.0 - 0.09 * squash))
+            }
+
+            thumbnail.layer.animateKeyframes(values: scaleX, keyTimes: times, duration: duration, keyPath: "transform.scale.x")
+            thumbnail.layer.animateKeyframes(values: scaleY, keyTimes: times, duration: duration, keyPath: "transform.scale.y")
+            thumbnail.layer.animateKeyframes(values: positions, keyTimes: times, duration: duration, keyPath: "position", completion: { [weak self, weak thumbnail] _ in
+                guard let self, let thumbnail, self.flyingThumbnail === thumbnail else {
+                    return
+                }
+                self.flyingThumbnail = nil
+                self.thumbnailView.alpha = 1.0
+                thumbnail.removeFromSuperview()
+            })
+            self.backgroundView.layer.animateAlpha(from: 0.0, to: 1.0, duration: toastFadeDuration, delay: flightDuration - toastFadeDuration, completion: { [weak self] completed in
+                if completed, self?.flyingThumbnail != nil {
+                    HapticFeedback().success()
+                }
+            })
+        }
         
         func animateOut(completion: @escaping () -> Void) {
-            self.backgroundView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.25, timingFunction: CAMediaTimingFunctionName.easeOut.rawValue, removeOnCompletion: false, completion: { _ in
+            let opacity = self.flyingThumbnail == nil ? 1.0 : CGFloat(self.backgroundView.layer.presentation()?.opacity ?? 1.0)
+            let flyingThumbnail = self.flyingThumbnail
+            self.flyingThumbnail = nil
+            flyingThumbnail?.removeFromSuperview()
+            self.backgroundView.layer.animateAlpha(from: opacity, to: 0.0, duration: 0.25, timingFunction: CAMediaTimingFunctionName.easeOut.rawValue, removeOnCompletion: false, completion: { _ in
                 completion()
             })
-            self.backgroundView.layer.animateScale(from: 1.0, to: 0.96, duration: 0.5, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false)
+            if self.component?.text == nil || !UIAccessibility.isReduceMotionEnabled {
+                self.backgroundView.layer.animateScale(from: 1.0, to: 0.96, duration: 0.5, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false)
+            }
         }
         
         func update(component: QuickShareToastScreenComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<ViewControllerComponentContainer.Environment>, transition: ComponentTransition) -> CGSize {
@@ -220,22 +317,24 @@ private final class QuickShareToastScreenComponent: Component {
             
             let iconSize = CGSize(width: 30.0, height: 30.0)
             
-            let tooltipText: String
+            var tooltipText: String
             var overrideImage: AvatarNodeImageOverride?
             var animationName: String = "anim_forward"
-            if component.peer.id == component.context.account.peerId {
+            let isForwardToOtherPeer = component.peer.map { $0.id != component.context.account.peerId } ?? false
+            if let peer = component.peer, isForwardToOtherPeer {
+                tooltipText = environment.strings.Conversation_ForwardTooltip_Chat_One(peer.compactDisplayTitle).string
+            } else {
                 tooltipText = environment.strings.Conversation_ForwardTooltip_SavedMessages_One
                 overrideImage = .savedMessagesIcon
                 animationName = "anim_savedmessages"
-            } else {
-                tooltipText = environment.strings.Conversation_ForwardTooltip_Chat_One(component.peer.compactDisplayTitle).string
             }
             
+            tooltipText = component.text ?? tooltipText
             let actionButtonSize = self.actionButton.update(
                 transition: .immediate,
                 component: AnyComponent(PlainButtonComponent(
                     content: AnyComponent(MultilineTextComponent(
-                        text: .plain(NSAttributedString(string: component.peer.id != component.context.account.peerId ? environment.strings.Undo_Undo : "", font: Font.regular(17.0), textColor: environment.theme.list.itemAccentColor.withMultiplied(hue: 0.933, saturation: 0.61, brightness: 1.0)))
+                        text: .plain(NSAttributedString(string: isForwardToOtherPeer ? environment.strings.Undo_Undo : "", font: Font.regular(17.0), textColor: environment.theme.list.itemAccentColor.withMultiplied(hue: 0.933, saturation: 0.61, brightness: 1.0)))
                     )),
                     effectAlignment: .center,
                     contentInsets: UIEdgeInsets(top: -8.0, left: -8.0, bottom: -8.0, right: -8.0),
@@ -278,6 +377,11 @@ private final class QuickShareToastScreenComponent: Component {
             self.avatarNode.setPeer(context: component.context, theme: environment.theme, peer: component.peer, overrideImage: overrideImage, synchronousLoad: true)
             self.avatarNode.updateSize(size: avatarFrame.size)
             transition.setFrame(view: self.avatarNode.view, frame: avatarFrame)
+            self.avatarNode.contentNode.isHidden = component.thumbnail != nil
+            self.thumbnailView.image = component.thumbnail
+            self.thumbnailView.isHidden = component.thumbnail == nil
+            self.thumbnailView.frame = CGRect(origin: .zero, size: iconSize)
+            self.thumbnailView.layer.cornerRadius = iconSize.width / 2.0
     
             let _ = self.animation.update(
                 transition: transition,
@@ -314,7 +418,14 @@ private final class QuickShareToastScreenComponent: Component {
             }
             
             let size = CGSize(width: availableContentSize.width, height: contentHeight)
-            let backgroundFrame = CGRect(origin: CGPoint(x: toastHorizontalFrame.minX, y: availableSize.height - containerInsets.bottom - size.height), size: size)
+            var bottom = availableSize.height - containerInsets.bottom
+            if let anchor = component.anchorAbove, anchor.window != nil, !anchor.isHidden {
+                let anchorTop = self.convert(anchor.convert(anchor.bounds, to: nil), from: nil).minY
+                if anchorTop > containerInsets.top, anchorTop < availableSize.height {
+                    bottom = anchorTop - 8.0
+                }
+            }
+            let backgroundFrame = CGRect(origin: CGPoint(x: toastHorizontalFrame.minX, y: max(containerInsets.top, bottom - size.height)), size: size)
             
             self.backgroundView.updateColor(color: UIColor(white: 0.0, alpha: 0.7), transition: transition.containedViewLayoutTransition)
 
@@ -348,8 +459,11 @@ public final class QuickShareToastScreen: ViewControllerComponentContainer {
     
     public init(
         context: AccountContext,
-        peer: EnginePeer,
+        peer: EnginePeer?,
         sourceFrame: CGRect,
+        text: String? = nil,
+        thumbnail: UIImage? = nil,
+        anchorAbove: UIView? = nil,
         action: @escaping (Action) -> Void
     ) {
         self.action = action
@@ -359,6 +473,9 @@ public final class QuickShareToastScreen: ViewControllerComponentContainer {
                 context: context,
                 peer: peer,
                 sourceFrame: sourceFrame,
+                text: text,
+                thumbnail: thumbnail,
+                anchorAbove: anchorAbove,
                 action: action
             ),
             navigationBarAppearance: .none,

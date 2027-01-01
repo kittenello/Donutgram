@@ -1005,6 +1005,34 @@ public final class InteractiveTextNodeLayout: NSObject {
         return nil
     }
     
+    public func glyphRects(in range: NSRange) -> [CGRect] {
+        guard let _ = self.attributedString, range.length != 0 else {
+            return []
+        }
+        var rects: [CGRect] = []
+        for segment in self.segments {
+            for line in segment.lines.prefix(segment.visibleLineCount) {
+                guard let lineRange = line.range else {
+                    continue
+                }
+                let intersection = NSIntersectionRange(range, lineRange)
+                if intersection.length == 0 {
+                    continue
+                }
+                let leftOffset = CTLineGetOffsetForStringIndex(line.line, intersection.location, nil)
+                let rightOffset = CTLineGetOffsetForStringIndex(line.line, intersection.location + intersection.length, nil)
+                let minX = floor(min(leftOffset, rightOffset))
+                let maxX = ceil(min(max(leftOffset, rightOffset), line.intrinsicWidth))
+                if maxX - minX <= 1.0 {
+                    continue
+                }
+                let lineFrame = displayLineFrame(frame: line.frame, isRTL: line.isRTL, boundingRect: CGRect(origin: CGPoint(), size: self.size), cutout: self.cutout)
+                rects.append(CGRect(x: lineFrame.minX + minX + self.insets.left, y: lineFrame.minY + self.insets.top, width: maxX - minX, height: lineFrame.height))
+            }
+        }
+        return rects
+    }
+
     public func rangeRects(in range: NSRange) -> (rects: [CGRect], start: TextRangeRectEdge, end: TextRangeRectEdge)? {
         guard let _ = self.attributedString, range.length != 0 else {
             return nil
@@ -1542,6 +1570,10 @@ open class InteractiveTextNode: ASDisplayNode, TextNodeProtocol, UIGestureRecogn
         }
     }
     
+    public func glyphRects(in range: NSRange) -> [CGRect] {
+        return self.cachedLayout?.glyphRects(in: range) ?? []
+    }
+
     public func lineAndAttributeRects(name: String, at index: Int) -> [(CGRect, CGRect)]? {
         if let cachedLayout = self.cachedLayout {
             return cachedLayout.lineAndAttributeRects(name: name, at: index)

@@ -968,7 +968,7 @@ public final class EmojiPagerContentComponent: Component {
             var itemFeaturedHeaderHeight: CGFloat
             var nativeItemSize: CGFloat
             let visibleItemSize: CGFloat
-            let playbackItemSize: CGFloat
+            var playbackItemSize: CGFloat
             var horizontalSpacing: CGFloat
             var verticalSpacing: CGFloat
             var verticalGroupDefaultSpacing: CGFloat
@@ -993,7 +993,8 @@ public final class EmojiPagerContentComponent: Component {
                 displaySearch: Bool,
                 isSearchActivated: Bool,
                 customContentHeight: CGFloat,
-                customLayout: CustomLayout?
+                customLayout: CustomLayout?,
+                conceptsColumns: Int? = nil
             ) {
                 self.layoutType = layoutType
                 self.width = width
@@ -1051,6 +1052,19 @@ public final class EmojiPagerContentComponent: Component {
                     self.verticalSpacing = 9.0
                     self.itemInsets = UIEdgeInsets(top: containerInsets.top, left: containerInsets.left + customLayout.sideInset, bottom: containerInsets.bottom, right: containerInsets.right + customLayout.sideInset)
                     self.horizontalSpacing = customLayout.itemSpacing
+                } else if let columns = conceptsColumns {
+                    self.itemInsets = itemInsets
+                    let space = width - itemInsets.left - itemInsets.right
+                    let gap: CGFloat = columns >= 12 ? 4.0 : (layoutType == .compact ? 9.0 : 12.0)
+                    self.itemsPerRow = columns
+                    let size = floor((space - gap * CGFloat(columns - 1)) / CGFloat(columns))
+                    self.visibleItemSize = columns == 1 ? min(size, 300.0) : size
+                    self.nativeItemSize = self.visibleItemSize
+                    self.playbackItemSize = max(ceil(self.visibleItemSize * (columns == 1 ? 1.0 : 1.2)), layoutType == .compact ? 110.0 : 180.0)
+                    self.horizontalSpacing = columns > 1 ? (space - self.visibleItemSize * CGFloat(columns)) / CGFloat(columns - 1) : 0.0
+                    if columns == 1 {
+                        self.verticalSpacing = 0.0
+                    }
                 } else {
                     self.itemInsets = itemInsets
                     let itemHorizontalSpace = width - self.itemInsets.left - self.itemInsets.right
@@ -1781,6 +1795,141 @@ public final class EmojiPagerContentComponent: Component {
         private var keyboardChildEnvironment: EntityKeyboardChildEnvironment?
         private var activeItemUpdated: ActionSlot<(AnyHashable, AnyHashable?, ComponentTransition)>?
         private var itemLayout: ItemLayout?
+        private var conceptsColumns: Int?
+        private var conceptsPinch: ConceptsMediaPinch?
+        private var conceptsRelayout: (() -> Void)?
+        private var conceptsHiddenLayers: [CALayer] = []
+
+        private func conceptsApplyColumns(_ columns: Int, anchor: CGPoint) {
+            guard let oldLayout = self.itemLayout, let component = self.component else {
+                return
+            }
+            let location = self.convert(anchor, to: self.scrollView)
+            var closest: (Int, Int, CGFloat)?
+            for (groupIndex, group) in component.contentItemGroups.enumerated() where !group.isEmbedded {
+                for index in 0 ..< group.items.count {
+                    let frame = oldLayout.frame(groupIndex: groupIndex, itemIndex: index)
+                    let distance = pow(frame.midX - location.x, 2) + pow(frame.midY - location.y, 2)
+                    if closest == nil || distance < closest!.2 {
+                        closest = (groupIndex, index, distance)
+                    }
+                }
+            }
+            let oldOffset = self.scrollView.contentOffset.y
+            self.conceptsColumns = columns
+            self.conceptsRelayout?()
+            if let closest, let layout = self.itemLayout {
+                let before = oldLayout.frame(groupIndex: closest.0, itemIndex: closest.1)
+                let after = layout.frame(groupIndex: closest.0, itemIndex: closest.1)
+                self.ignoreScrolling = true
+                self.scrollView.contentOffset.y = max(0.0, min(max(0.0, layout.contentSize.height - self.scrollView.bounds.height), oldOffset + after.midY - before.midY))
+                self.ignoreScrolling = false
+                self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil)
+            }
+        }
+
+        private func conceptsConfigurePinch(kind: ConceptsPinchKind) {
+            guard self.conceptsPinch == nil else {
+                return
+            }
+            let pinch = ConceptsMediaPinch(host: self, kind: kind)
+            self.conceptsColumns = pinch.columns
+            pinch.count = { [weak self] in
+                return self?.component?.contentItemGroups.filter { !$0.isEmbedded }.map { $0.items.count }.reduce(0, +) ?? 0
+            }
+            pinch.viewport = { [weak self] in
+                guard let self else {
+                    return .zero
+                }
+                return self.scrollViewClippingView.frame.intersection(self.bounds)
+            }
+            pinch.capture = { [weak self] skip in
+                guard let self else {
+                    return [:]
+                }
+                var result: [AnyHashable: ConceptsMediaPinch.Tile] = [:]
+                func add(_ key: AnyHashable, _ layer: CALayer) {
+                    if let tile = ConceptsMediaPinch.tile(layer: layer, in: self.scrollView, host: self, frameOnly: skip.contains(key)) {
+                        result[key] = tile
+                    }
+                }
+                for (key, layer) in self.visibleItemLayers {
+                    add(AnyHashable(key), layer)
+                }
+                for (key, view) in self.visibleGroupHeaders {
+                    add(AnyHashable("header-" + String(describing: key)), view.layer)
+                }
+                for (key, button) in self.visibleGroupPremiumButtons {
+                    if let view = button.view {
+                        add(AnyHashable("premium-" + String(describing: key)), view.layer)
+                    }
+                }
+                for (key, view) in self.visibleGroupExpandActionButtons {
+                    add(AnyHashable("expand-" + String(describing: key)), view.layer)
+                }
+                return result
+            }
+            pinch.live = { [weak self] in
+                guard let self else {
+                    return [:]
+                }
+                var result: [AnyHashable: UIImage] = [:]
+                for (key, layer) in self.visibleItemLayers {
+                    if let image = ConceptsMediaPinch.currentFrame(of: layer) {
+                        result[AnyHashable(key)] = image
+                    }
+                }
+                return result
+            }
+            pinch.relayout = { [weak self] columns, point in
+                self?.conceptsApplyColumns(columns, anchor: point)
+            }
+            pinch.position = { [weak self] in
+                return self?.scrollView.contentOffset ?? .zero
+            }
+            pinch.restorePosition = { [weak self] point in
+                guard let self else {
+                    return
+                }
+                self.ignoreScrolling = true
+                self.scrollView.contentOffset = point
+                self.ignoreScrolling = false
+                self.updateVisibleItems(transition: .immediate, attemptSynchronousLoads: true, previousItemPositions: nil, updatedItemPositions: nil)
+            }
+            pinch.hideContent = { [weak self] hidden in
+                guard let self else {
+                    return
+                }
+                if hidden {
+                    for layer in self.visibleItemLayers.values {
+                        layer.conceptsKeepPlaying = true
+                    }
+                    var keep: [CALayer] = []
+                    for leaf in [self.visibleSearchHeader?.layer, self.visibleSearchHeader?.tintContainerView.layer] {
+                        var layer = leaf
+                        while let current = layer {
+                            keep.append(current)
+                            layer = current.superlayer
+                        }
+                    }
+                    for container in [self.scrollView.layer, self.mirrorContentScrollView.layer] {
+                        for layer in container.sublayers ?? [] where !layer.isHidden && !keep.contains(where: { $0 === layer }) {
+                            layer.isHidden = true
+                            self.conceptsHiddenLayers.append(layer)
+                        }
+                    }
+                } else {
+                    for layer in self.conceptsHiddenLayers {
+                        layer.isHidden = false
+                    }
+                    self.conceptsHiddenLayers.removeAll()
+                    for layer in self.visibleItemLayers.values {
+                        layer.conceptsKeepPlaying = false
+                    }
+                }
+            }
+            self.conceptsPinch = pinch
+        }
         
         private var contextFocusItemKey: EmojiKeyboardItemLayer.Key?
         
@@ -3966,7 +4115,7 @@ public final class EmojiPagerContentComponent: Component {
                         }
                         
                         if case .icon = item.content {
-                            itemLayer.update(content: item.content, theme: keyboardChildEnvironment.theme, strings: keyboardChildEnvironment.strings)
+                            itemLayer.update(content: item.content, theme: keyboardChildEnvironment.theme, strings: keyboardChildEnvironment.strings, pinchIconRasterSize: self.conceptsColumns == nil ? nil : itemPlaybackSize)
                         }
                         
                         itemLayer.update(
@@ -4654,6 +4803,20 @@ public final class EmojiPagerContentComponent: Component {
             
             self.component = component
             self.state = state
+            if ConceptsMediaPinch.enabled {
+                self.conceptsRelayout = { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    let _ = self.update(component: component, availableSize: availableSize, state: state, environment: environment, transition: .immediate)
+                }
+                self.conceptsConfigurePinch(kind: component.itemLayoutType == .compact ? .emoji : .stickers)
+            } else if let pinch = self.conceptsPinch {
+                pinch.detach()
+                self.conceptsPinch = nil
+                self.conceptsRelayout = nil
+                self.conceptsColumns = nil
+            }
             
             if component.searchAlwaysActive {
                 self.isSearchActivated = true
@@ -4944,7 +5107,8 @@ public final class EmojiPagerContentComponent: Component {
                 displaySearch: component.displaySearchWithPlaceholder != nil,
                 isSearchActivated: self.isSearchActivated,
                 customContentHeight: customContentHeight,
-                customLayout: component.inputInteractionHolder.inputInteraction?.customLayout
+                customLayout: component.inputInteractionHolder.inputInteraction?.customLayout,
+                conceptsColumns: self.conceptsColumns
             )
             let itemLayout = extractedExpr
             self.itemLayout = itemLayout

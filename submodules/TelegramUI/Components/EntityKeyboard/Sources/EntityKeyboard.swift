@@ -101,6 +101,7 @@ public final class EntityKeyboardComponent: Component {
     public let stickerContent: EmojiPagerContentComponent?
     public let maskContent: EmojiPagerContentComponent?
     public let gifContent: GifPagerContentComponent?
+    public let favoriteVideoContent: GifPagerContentComponent?
     public let hasRecentGifs: Bool
     public let availableGifSearchEmojies: [GifSearchEmoji]
     public let defaultToEmojiTab: Bool
@@ -139,6 +140,7 @@ public final class EntityKeyboardComponent: Component {
         stickerContent: EmojiPagerContentComponent?,
         maskContent: EmojiPagerContentComponent?,
         gifContent: GifPagerContentComponent?,
+        favoriteVideoContent: GifPagerContentComponent? = nil,
         hasRecentGifs: Bool,
         availableGifSearchEmojies: [GifSearchEmoji],
         defaultToEmojiTab: Bool,
@@ -176,6 +178,7 @@ public final class EntityKeyboardComponent: Component {
         self.stickerContent = stickerContent
         self.maskContent = maskContent
         self.gifContent = gifContent
+        self.favoriteVideoContent = favoriteVideoContent
         self.hasRecentGifs = hasRecentGifs
         self.availableGifSearchEmojies = availableGifSearchEmojies
         self.defaultToEmojiTab = defaultToEmojiTab
@@ -233,7 +236,7 @@ public final class EntityKeyboardComponent: Component {
         if lhs.maskContent != rhs.maskContent {
             return false
         }
-        if lhs.gifContent != rhs.gifContent {
+        if lhs.gifContent != rhs.gifContent || lhs.favoriteVideoContent != rhs.favoriteVideoContent {
             return false
         }
         if lhs.hasRecentGifs != rhs.hasRecentGifs {
@@ -438,6 +441,15 @@ public final class EntityKeyboardComponent: Component {
                 }
             }
             
+            if let favoriteVideoContent = component.favoriteVideoContent {
+                contents.append(AnyComponentWithIdentity(id: "favoriteVideos", component: AnyComponent(favoriteVideoContent)))
+                contentIcons.append(PagerComponentContentIcon(
+                    id: "favoriteVideos",
+                    imageName: "Chat/Input/Media/EntityInputGifsIcon",
+                    title: component.strings.primaryComponent.languageCode.hasPrefix("ru") ? "Кружки" : "Videos"
+                ))
+            }
+
             if let gifContent = component.gifContent {
                 contents.append(AnyComponentWithIdentity(id: "gifs", component: AnyComponent(gifContent)))
                 contentIcons.append(PagerComponentContentIcon(id: "gifs", imageName: "Chat/Input/Media/EntityInputGifsIcon", title: component.strings.EmojiInput_TabGifs))
