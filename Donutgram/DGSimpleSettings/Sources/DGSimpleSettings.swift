@@ -1452,6 +1452,13 @@ public final class DGSimpleSettings {
     public var scheduleDial: Bool { get { bool(Key.scheduleDial) } set { setBool(newValue, Key.scheduleDial) } }
     public var mediaPinch: Bool { get { bool(Key.mediaPinch) } set { setBool(newValue, Key.mediaPinch) } }
     public var favoriteVideos: Bool { get { bool(Key.favoriteVideos) } set { setBool(newValue, Key.favoriteVideos) } }
+    public static var conversionCurrencies: Set<String> {
+        if let rates = UserDefaults.standard.dictionary(forKey: "CurrencyConversion.rates"), !rates.isEmpty {
+            return Set(rates.keys.filter { $0.count == 3 && $0.allSatisfy { $0.isASCII && $0.isUppercase } })
+        }
+        return Set(NSLocale.commonISOCurrencyCodes)
+    }
+
     public var priceCurrency: String { get { string("donutgram.chats.priceCurrency") } set { setString(newValue, "donutgram.chats.priceCurrency") } }
     public var readerAvatars: Bool { get { bool(Key.readerAvatars) } set { setBool(newValue, Key.readerAvatars) } }
     public var mentionAvatars: Bool { get { bool(Key.mentionAvatars) } set { setBool(newValue, Key.mentionAvatars) } }

@@ -407,10 +407,9 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
         }
     }, menu: { key in
         if key == "priceCurrency" {
-            let primary = ["RUB", "USD", "EUR", "USDT", "GRAM", "BTC", "ETH", "USDC", "SOL", "KZT", "UAH", "BYN", "CNY"]
+            let primary = ["RUB", "USD", "EUR", "UAH", "CNY", "USDT", "GRAM", "KZT", "BYN", "GBP", "JPY", "TRY", "PLN", "GEL", "AED", "BTC", "ETH", "USDC", "SOL"]
             let locale = Locale(identifier: context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode })
-            let rates = UserDefaults.standard.dictionary(forKey: "CurrencyConversion.rates")
-            let others = NSLocale.commonISOCurrencyCodes.filter { !primary.contains($0) && (rates?[$0] != nil || rates == nil) }.sorted()
+            let others = DGSimpleSettings.conversionCurrencies.filter { !primary.contains($0) }.sorted()
             let names = ["GRAM": "Gram (TON)", "USDT": "Tether", "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "USDC": "USD Coin"]
             var result = [DGMenuOption(key: "priceCurrency:auto", title: "Автоматически", isSelected: s.priceCurrency.isEmpty)]
             for code in primary + others {

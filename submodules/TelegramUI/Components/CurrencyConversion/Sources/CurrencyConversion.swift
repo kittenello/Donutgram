@@ -74,10 +74,7 @@ public final class CurrencyConversion {
         return Locale.current.currencyCode ?? "USD"
     }
 
-    public var availableCurrencies: [String] {
-        let rates = self.ratesValue.with { $0 } ?? [:]
-        return NSLocale.commonISOCurrencyCodes.filter { rates.isEmpty || rates[$0] != nil }
-    }
+    private(set) var supportedCodes = DGSimpleSettings.conversionCurrencies
 
     public var hasRates: Bool {
         return self.ratesValue.with { $0 } != nil
@@ -119,6 +116,7 @@ public final class CurrencyConversion {
                 }
                 let _ = self.ratesValue.swap(rates)
                 UserDefaults.standard.set(rates, forKey: CurrencyConversion.ratesKey)
+                self.supportedCodes = DGSimpleSettings.conversionCurrencies
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: CurrencyConversion.ratesDateKey)
                 NotificationCenter.default.post(name: CurrencyConversion.ratesUpdated, object: self)
             }

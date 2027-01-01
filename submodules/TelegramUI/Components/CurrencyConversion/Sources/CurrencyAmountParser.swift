@@ -39,12 +39,13 @@ public enum CurrencyAmountParser {
     private static let stems: [(String, String)] = [
         ("dollar", "USD"), ("доллар", "USD"), ("долл.", "USD"), ("долар", "USD"), ("бакс", "USD"),
         ("иен", "JPY"), ("йен", "JPY"),
+        ("злот", "PLN"), ("манат", "AZN"), ("форинт", "HUF"), ("фунт", "GBP"),
         ("yuan", "CNY"), ("юан", "CNY"),
         ("ruble", "RUB"), ("rouble", "RUB"), ("рубл", "RUB"),
         ("hryvni", "UAH"), ("гривн", "UAH"), ("гривен", "UAH"), ("гривень", "UAH"),
         ("rupee", "INR"), ("рупи", "INR"),
         ("донг", "VND"),
-        ("zlot", "PLN"), ("злот", "PLN"),
+        ("zlot", "PLN"),
         ("korun", "CZK"),
         ("liras", "TRY"), ("lira", "TRY"),
         ("dirham", "AED"), ("дирхам", "AED"),
@@ -53,9 +54,9 @@ public enum CurrencyAmountParser {
 
     private static let capitalOnlyCodes: Set<String> = ["gel", "try", "amd", "php", "ton", "gram", "sol"]
 
-    private static let codesBeforeNumber: Set<String> = ["BTC", "ETH", "SOL", "TON", "USD", "EUR", "GBP", "JPY", "CNY", "RMB", "RUB", "UAH", "BYN", "KZT", "INR", "KRW", "THB", "VND", "PLN", "CZK", "CHF", "UZS", "AED", "ILS"]
+    private static let additionalCodes: Set<String> = ["BTC", "ETH", "SOL", "TON", "RMB"]
 
-    private static func currency(for rawToken: String) -> String? {
+    private static func currency(for rawToken: String, supported: Set<String>) -> String? {
         let token = rawToken.lowercased()
         if token.isEmpty {
             return nil
@@ -66,6 +67,9 @@ public enum CurrencyAmountParser {
                 return nil
             }
             return code
+        }
+        if bare.count == 3, rawToken == rawToken.uppercased(), supported.contains(bare.uppercased()) {
+            return bare.uppercased()
         }
         for (stem, code) in stems {
             if token.hasPrefix(stem) {
@@ -102,6 +106,8 @@ public enum CurrencyAmountParser {
     }
 
     public static func amounts(in text: String, limit: Int = 30, distinct: Bool = true) -> [MessageCurrencyAmount] {
+        guard text.rangeOfCharacter(from: .decimalDigits) != nil else { return [] }
+        let supported = CurrencyConversion.shared.supportedCodes
         let nsText = text as NSString
         let range = NSRange(location: 0, length: nsText.length)
         var result: [MessageCurrencyAmount] = []
@@ -124,13 +130,13 @@ public enum CurrencyAmountParser {
             result.append(MessageCurrencyAmount(value: value, currency: code, source: nsText.substring(with: trimmed), range: trimmed))
         }
         cryptoRegex?.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
-            guard let match, let raw = group(match, 1) ?? group(match, 4), let code = currency(for: raw),
+            guard let match, let raw = group(match, 1) ?? group(match, 4), let code = currency(for: raw, supported: supported),
                   let number = group(match, 2) ?? group(match, 3),
                   let value = Double(number.replacingOccurrences(of: ",", with: ".")), value > 0 else { return }
             add(value, code, match.range)
         }
         afterRegex?.enumerateMatches(in: text, options: [], range: range, using: { match, _, _ in
-            guard let match, let integer = group(match, 1), let token = group(match, 4), let code = currency(for: token), let value = parseNumber(integer, group(match, 2), group(match, 3)) else {
+            guard let match, let integer = group(match, 1), let token = group(match, 4), let code = currency(for: token, supported: supported), let value = parseNumber(integer, group(match, 2), group(match, 3)) else {
                 return
             }
             add(value, code, match.range)
@@ -141,9 +147,9 @@ public enum CurrencyAmountParser {
             }
             let code: String?
             if token.count == 3 {
-                code = codesBeforeNumber.contains(token) ? (token == "RMB" ? "CNY" : token == "TON" ? "GRAM" : token) : nil
+                code = (supported.contains(token) || additionalCodes.contains(token)) ? (token == "RMB" ? "CNY" : token == "TON" ? "GRAM" : token) : nil
             } else {
-                code = currency(for: token)
+                code = currency(for: token, supported: supported)
             }
             guard let code else {
                 return
