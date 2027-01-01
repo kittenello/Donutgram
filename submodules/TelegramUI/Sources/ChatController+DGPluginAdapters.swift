@@ -176,6 +176,10 @@ extension ChatControllerImpl {
     func dgHandleAdditionalPluginRequest(installationId: String, method: String, params: DGPluginJSON, commandRecipient: DGPluginCommandRecipient?, validity: @escaping () -> Bool, completion: @escaping (Result<DGPluginJSON, DGPluginError>) -> Void) -> Bool {
         let supported: Set<String> = ["messages.read", "messages.send", "messages.edit", "messages.delete", "chats.metadata", "peers.read", "navigation.open", "notifications.local", "files.pick", "files.read", "messages.prepare", "messages.sendInteractive", "messages.compose", "translation.request"]
         guard supported.contains(method) else { return false }
+        if presentationInterfaceState.subject == .scheduledMessages, method == "messages.send" || method == "messages.sendInteractive" {
+            completion(.failure(DGPluginError(code: "schedule_required", message: "choose a send time in the scheduled messages composer")))
+            return true
+        }
         let manager = DGPluginManager.shared(accountKey: String(context.account.id.int64))
         guard let scope = manager.nativeScope(installationId: installationId), validity(), isNodeLoaded, view.window != nil else { completion(.failure(DGPluginError(code: "cancelled", message: "native context is no longer active"))); return true }
         let arguments = params.objectValue ?? [:]

@@ -96,6 +96,8 @@ public func dgPluginErrorDescription(_ error: DGPluginError, russian: Bool) -> S
         return tr("Не удалось сохранить данные плагинов.", "Plugin data could not be saved.")
     case "integrity_error":
         return tr("Файл плагина изменился после проверки. Откройте его снова.", "The plugin file changed after it was checked. Open it again.")
+    case "schedule_required":
+        return tr("Плагин не может отправить сообщение сразу из отложенных. Выберите время в поле ввода чата.", "Plugins cannot send immediately from Scheduled Messages. Choose a time in the chat composer.")
     case "send_failed":
         return tr("Сообщение не поставлено в очередь отправки.", "The message was not queued for sending.")
     case "edit_failed":
