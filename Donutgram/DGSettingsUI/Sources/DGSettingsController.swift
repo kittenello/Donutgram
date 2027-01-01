@@ -49,8 +49,6 @@ final class DGListArguments {
 }
 
 enum DGListEntry: ItemListNodeEntry {
-    // A card with a close button, above the root's sections: the title, then the text. Closing it goes through `select`.
-    case notice(Int32, Int32, String, String)
     case header(Int32, Int32, String)
     case toggle(Int32, Int32, String, String, Bool, Bool)
     case disclosure(Int32, Int32, String, String, String)
@@ -89,12 +87,12 @@ enum DGListEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case let .notice(_, section, _, _), let .header(_, section, _), let .toggle(_, section, _, _, _, _), let .disclosure(_, section, _, _, _), let .searchResult(_, section, _, _, _), let .rootRow(_, section, _, _, _, _, _), let .menu(_, section, _, _, _), let .action(_, section, _, _), let .value(_, section, _, _, _), let .info(_, section, _), let .input(_, section, _, _, _), let .messagePreview(_, section, _, _), let .chatListPreview(_, section, _, _, _, _, _), let .tabBarPreview(_, section, _), let .appIcons(_, section, _), let .islandStyles(_, section, _), let .speedSlider(_, section, _), let .iconIslandPreview(_, section, _, _), let .aboutTeam(_, section), let .profileRow(_, section, _, _, _, _), let .stickerSizeSlider(_, section, _), let .stickerPreview(_, section, _, _, _, _, _, _, _, _), let .stickerShape(_, section, _): return section
+        case let .header(_, section, _), let .toggle(_, section, _, _, _, _), let .disclosure(_, section, _, _, _), let .searchResult(_, section, _, _, _), let .rootRow(_, section, _, _, _, _, _), let .menu(_, section, _, _, _), let .action(_, section, _, _), let .value(_, section, _, _, _), let .info(_, section, _), let .input(_, section, _, _, _), let .messagePreview(_, section, _, _), let .chatListPreview(_, section, _, _, _, _, _), let .tabBarPreview(_, section, _), let .appIcons(_, section, _), let .islandStyles(_, section, _), let .speedSlider(_, section, _), let .iconIslandPreview(_, section, _, _), let .aboutTeam(_, section), let .profileRow(_, section, _, _, _, _), let .stickerSizeSlider(_, section, _), let .stickerPreview(_, section, _, _, _, _, _, _, _, _), let .stickerShape(_, section, _): return section
         }
     }
     var stableId: Int32 {
         switch self {
-        case let .notice(id, _, _, _), let .header(id, _, _), let .toggle(id, _, _, _, _, _), let .disclosure(id, _, _, _, _), let .searchResult(id, _, _, _, _), let .rootRow(id, _, _, _, _, _, _), let .menu(id, _, _, _, _), let .action(id, _, _, _), let .value(id, _, _, _, _), let .info(id, _, _), let .input(id, _, _, _, _), let .messagePreview(id, _, _, _), let .chatListPreview(id, _, _, _, _, _, _), let .tabBarPreview(id, _, _), let .appIcons(id, _, _), let .islandStyles(id, _, _), let .speedSlider(id, _, _), let .iconIslandPreview(id, _, _, _), let .aboutTeam(id, _), let .profileRow(id, _, _, _, _, _), let .stickerSizeSlider(id, _, _), let .stickerPreview(id, _, _, _, _, _, _, _, _, _), let .stickerShape(id, _, _): return id
+        case let .header(id, _, _), let .toggle(id, _, _, _, _, _), let .disclosure(id, _, _, _, _), let .searchResult(id, _, _, _, _), let .rootRow(id, _, _, _, _, _, _), let .menu(id, _, _, _, _), let .action(id, _, _, _), let .value(id, _, _, _, _), let .info(id, _, _), let .input(id, _, _, _, _), let .messagePreview(id, _, _, _), let .chatListPreview(id, _, _, _, _, _, _), let .tabBarPreview(id, _, _), let .appIcons(id, _, _), let .islandStyles(id, _, _), let .speedSlider(id, _, _), let .iconIslandPreview(id, _, _, _), let .aboutTeam(id, _), let .profileRow(id, _, _, _, _, _), let .stickerSizeSlider(id, _, _), let .stickerPreview(id, _, _, _, _, _, _, _, _, _), let .stickerShape(id, _, _): return id
         }
     }
     // The tag the row's node reports: the one item(presentationData:arguments:) gives the item,
@@ -117,7 +115,6 @@ enum DGListEntry: ItemListNodeEntry {
     func localized(languageCode: String) -> DGListEntry {
         func tr(_ text: String) -> String { dgLocalized(text, languageCode: languageCode) }
         switch self {
-        case let .notice(id, section, title, text): return .notice(id, section, tr(title), tr(text))
         case let .header(id, section, title): return .header(id, section, tr(title))
         case let .toggle(id, section, key, title, value, enabled): return .toggle(id, section, key, tr(title), value, enabled)
         case let .disclosure(id, section, key, title, label): return .disclosure(id, section, key, tr(title), tr(label))
@@ -137,8 +134,6 @@ enum DGListEntry: ItemListNodeEntry {
         let arguments = arguments as! DGListArguments
         let languageCode = presentationData.strings.primaryComponent.languageCode
         switch self {
-        case let .notice(_, _, title, text):
-            return ItemListInfoItem(presentationData: presentationData, systemStyle: .glass, title: title, text: .plain(text), style: .blocks, sectionId: self.section, closeAction: { arguments.select("dismissSectionsNotice") })
         case let .header(_, _, title):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: title, sectionId: self.section)
         case let .toggle(_, _, key, title, value, enabled):
@@ -422,9 +417,6 @@ public func dgSettingsController(context: AccountContext, focusKey: String? = ni
         let appIcon = DGSimpleSettings.appMarks[DGSimpleSettings.appMarkIndex(iconName: bindings.getAlternateIconName())].title
 
         var entries: [DGListEntry] = []
-        if !s.settingsSectionsNoticeDismissed {
-            entries.append(.notice(-1, -1, "Настройки разложены по разделам", "Каждый раздел назван по месту в приложении, где видны его настройки. Ссылки на настройки, скопированные раньше, открывают их на новом месте."))
-        }
         entries.append(.header(0, 0, "ПРИВАТНОСТЬ"))
         entries.append(.rootRow(1, 0, "ghost", "Режим призрака", s.ghostModeEnabled ? "Вкл · \(hiddenByGhost) из 5" : "Выкл", "NoForward", 0x5E5CE6))
         entries.append(.rootRow(2, 0, "saving", "Удалённые и правки", isSaving ? "Вкл" : "Выкл", "Delete", 0xFF9F0A))
@@ -445,10 +437,6 @@ public func dgSettingsController(context: AccountContext, focusKey: String? = ni
         entries.append(.rootRow(31, 3, "adsAndGifts", "Реклама и подарки", "", "Gift", 0xAF52DE))
         entries.append(.rootRow(32, 3, "about", "О Donutgram", dgAppVersion(), "Faq", 0x0A84FF))
         return entries
-    }, select: { key in
-        if key == "dismissSectionsNotice" {
-            s.settingsSectionsNoticeDismissed = true
-        }
     }, open: { key in
         if key.hasPrefix("search:"), let item = dgSettingsSearchCatalog.first(where: { "search:" + $0.id == key }) {
             return dgSettingsControllerForLink(context: context, page: item.page, key: item.key)

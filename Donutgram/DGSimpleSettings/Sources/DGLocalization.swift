@@ -467,8 +467,6 @@ private let dgEnglishStrings: [String: String] = [
     "версия": "version",
     "Изменение заработает после перезапуска приложения.": "This takes effect after you restart the app.",
     "Закрыть приложение": "Close App",
-    "Настройки разложены по разделам": "Settings Are Now in Sections",
-    "Каждый раздел назван по месту в приложении, где видны его настройки. Ссылки на настройки, скопированные раньше, открывают их на новом месте.": "Each section is named after the place in the app where its settings show. Setting links copied earlier open them in their new place.",
     "Нет": "None",
     "Ограниченный контент": "Restricted Content",
     "Обход ограничений контента": "Bypass Content Restrictions",
