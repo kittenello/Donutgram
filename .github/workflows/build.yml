@@ -74,6 +74,23 @@ jobs:
               subprocess.run([sys.executable, str(suite)], check=True)
           PY
 
+      - name: Check plugin SDK
+        run: python3 -m unittest discover -s Donutgram/DGPluginSDK/tests -p "test_sdk.py"
+
+      - name: Cache Bazel archives for tests
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache/distdir
+          key: donutgram-test-distdir-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'build-system/Make/CacheBazelDependencies.py') }}
+          restore-keys: |
+            donutgram-test-distdir-${{ runner.os }}-
+
+      - name: Prefetch Bazel dependencies
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash build-system/Make/PrepareBazelDistdir.sh
+
       - name: Run read state regressions in both sync modes
         id: state_sync
         timeout-minutes: 100
@@ -197,7 +214,7 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 build-system/Make/CacheBazelDependencies.py --best-effort "$HOME/telegram-bazel-cache/distdir"
+        run: bash build-system/Make/PrepareBazelDistdir.sh
 
       - name: Prepare canonical source path
         shell: bash
@@ -252,15 +269,6 @@ jobs:
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
 
-          # Archives the prefetch step stored; anything missing is downloaded by Bazel.
-          DISTDIR="$HOME/telegram-bazel-cache/distdir"
-          if [ -d "$DISTDIR" ]; then
-            printf '\ncommon --distdir=%s\n' "$DISTDIR" >> .bazelrc
-            for archive_dir in "$DISTDIR"/*/; do
-              [ -d "$archive_dir" ] || continue
-              printf 'common --distdir=%s\n' "$archive_dir" >> .bazelrc
-            done
-          fi
 
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
