@@ -1607,7 +1607,7 @@ public final class DGPluginManager {
                 self.coordinator.publishAll()
                 return
             }
-            if enabled { for manager in Self.allManagers() { manager.reconcile() } } else { self.coordinator.stopAll() }
+            for manager in Self.allManagers() { manager.reconcile() }
             self.coordinator.publishAll()
         }
     }

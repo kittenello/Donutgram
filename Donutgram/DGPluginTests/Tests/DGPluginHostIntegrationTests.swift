@@ -664,6 +664,29 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertTrue(item.grants.isEmpty)
     }
 
+    func testGlobalPauseRestoresOpenSettingsWithoutResumingCommands() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings")
+        let plugin = try self.package(permissions: [ui], body: "const id=(await api.environment.get()).executionMode;await api.commands.register({id,title:id,placement:'settings',run(){}})")
+        let id = try self.install(plugin, permissions: [ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        let owner = UUID()
+        try self.result { self.manager.prepareSettings(id: id, owner: owner, completion: $0) }.get()
+        let ready = self.expectation(description: "settings-only session ready")
+        var pending = true
+        let observer = self.manager.observe {
+            if pending, self.manager.commands.contains(where: { $0.installationId == id && $0.id == "settings" }) {
+                pending = false
+                ready.fulfill()
+            }
+        }
+        self.manager.setGloballyEnabled(false)
+        self.wait(for: [ready], timeout: 5)
+        self.manager.removeObserver(observer)
+        XCTAssertFalse(self.manager.globallyEnabled)
+        self.manager.closeSettings(id: id, owner: owner)
+        self.manager.setGloballyEnabled(true)
+    }
+
     func testSettingsSessionComesBackWhenTheAppReturnsToTheForeground() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "local settings")
         let package = try self.package(permissions: [ui], body: "await api.commands.register({id:'settings',title:'settings',placement:'settings',run:async()=>{}});")
