@@ -564,6 +564,195 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     weak var slowmodeTooltipController: ChatSlowmodeHintController?
     
+    private var readerTimer: SwiftSignalKit.Timer?
+    private let readerPermissions = MetaDisposable()
+    private let readerRequest = MetaDisposable()
+    private var readerLastIncoming: Int32?
+    private var readerLoading = false
+    private var readerStats: [MessageId: MessageReadStats] = [:]
+    private var readerUpdated: [MessageId: Double] = [:]
+    private var readerLatest: [PeerId: Int32] = [:]
+    private weak var readerMenu: ContextController?
+
+    private func stopReaderAvatars() {
+        self.readerTimer?.invalidate()
+        self.readerTimer = nil
+        self.readerPermissions.set(nil)
+        self.readerRequest.set(nil)
+        self.readerLoading = false
+    }
+
+    private func startReaderAvatars() {
+        self.stopReaderAvatars()
+        guard DGSimpleSettings.shared.readerAvatars, let id = self.chatLocation.peerId,
+              id.namespace == Namespaces.Peer.CloudGroup || id.namespace == Namespaces.Peer.CloudChannel else {
+            if !self.readerStats.isEmpty {
+                self.clearReaderRows()
+            }
+            return
+        }
+        self.readerLastIncoming = nil
+        self.readerPermissions.set((self.context.engine.data.subscribe(
+            TelegramEngine.EngineData.Item.Peer.Peer(id: id),
+            TelegramEngine.EngineData.Item.Peer.ParticipantCount(id: id),
+            TelegramEngine.EngineData.Item.Peer.MessageReadStatsAreHidden(id: id)
+        ) |> deliverOnMainQueue).start(next: { [weak self] peer, count, hidden in
+            guard let self else { return }
+            self.readerTimer?.invalidate()
+            self.readerRequest.set(nil)
+            self.readerLoading = false
+            let limit = self.context.currentAppConfiguration.with { config in
+                Int(config.data?["chat_read_mark_size_threshold"] as? Double ?? 50)
+            }
+            guard hidden == false, let peer, count.map({ $0 <= limit }) ?? true else {
+                self.clearReaderRows()
+                return
+            }
+            switch peer {
+            case let .channel(channel):
+                guard case .group = channel.info, count != nil else {
+                    self.clearReaderRows()
+                    return
+                }
+            case let .legacyGroup(group):
+                guard group.participantCount <= limit else {
+                    self.clearReaderRows()
+                    return
+                }
+            default:
+                self.clearReaderRows()
+                return
+            }
+            self.readerTimer = SwiftSignalKit.Timer(timeout: 0.75, repeat: true, completion: { [weak self] in
+                self?.refreshReaderAvatars(participantCount: count)
+            }, queue: Queue.mainQueue())
+            self.readerTimer?.start()
+            self.refreshReaderAvatars(participantCount: count)
+        }))
+    }
+
+    private func clearReaderRows() {
+        self.readerStats.removeAll()
+        self.readerUpdated.removeAll()
+        self.readerLatest.removeAll()
+        self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { node in
+            (node as? ChatMessageBubbleItemNode)?.updateReaders([], from: [:], action: nil)
+        }
+    }
+
+    private func refreshReaderAvatars(participantCount: Int?) {
+        guard DGSimpleSettings.shared.readerAvatars else {
+            self.stopReaderAvatars()
+            self.clearReaderRows()
+            return
+        }
+        guard self.view.window != nil, UIApplication.shared.applicationState == .active, self.readerMenu == nil else { return }
+        let config = self.context.currentAppConfiguration.with { $0 }
+        var bubbles: [ChatMessageBubbleItemNode] = []
+        var positions: [PeerId: CGPoint] = [:]
+        var incoming: (Int32, PeerId)?
+        self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { node in
+            guard let item = node.item else { return }
+            if item.message.flags.contains(.Incoming), let author = item.message.author, item.message.id.id > (incoming?.0 ?? 0) {
+                incoming = (item.message.id.id, author.id)
+            }
+            guard let bubble = node as? ChatMessageBubbleItemNode else { return }
+            let message = item.message
+            guard message.id.peerId == self.chatLocation.peerId, message.id.namespace == Namespaces.Message.Cloud,
+                  !item.associatedData.isRecentActions, !item.associatedData.hidesBubbleBackground,
+                  canViewReadStats(message: message, participantCount: participantCount, isMessageRead: item.read, isPremium: false, appConfig: config) else {
+                bubble.updateReaders([], from: [:], action: nil)
+                return
+            }
+            bubbles.append(bubble)
+            positions.merge(bubble.readerPositions(), uniquingKeysWith: { first, _ in first })
+        }
+        if let incoming {
+            if let previous = self.readerLastIncoming, incoming.0 > previous, self.chatDisplayNode.historyNode.latestMessageInCurrentHistoryView()?.id.id == incoming.0 {
+                for bubble in bubbles {
+                    bubble.pulseReader(incoming.1)
+                }
+            }
+            self.readerLastIncoming = max(self.readerLastIncoming ?? 0, incoming.0)
+        }
+        bubbles.sort { ($0.item?.message.id.id ?? 0) > ($1.item?.message.id.id ?? 0) }
+        let now = CACurrentMediaTime()
+        var pending: MessageId?
+        for (index, bubble) in bubbles.enumerated() {
+            guard let item = bubble.item else { continue }
+            let message = item.message
+            let id = message.id
+            if pending == nil && now - (self.readerUpdated[id] ?? -100) > (index == 0 ? 5 : 30) {
+                pending = id
+            }
+            guard let stats = self.readerStats[id] else {
+                bubble.updateReaders([], from: [:], action: nil)
+                continue
+            }
+            let reactions = mergedMessageReactionsAndPeers(accountPeerId: self.context.account.peerId, accountPeer: item.associatedData.accountPeer, message: message)
+            var targets: [PeerId: UIView] = [:]
+            if reactions.peers.count == reactions.reactions.reduce(0, { $0 + Int($1.count) }) {
+                for (value, peer) in reactions.peers {
+                    if let target = bubble.targetReactionView(value: value) {
+                        targets[peer.id] = target
+                    }
+                }
+            }
+            let readers = stats.peers.filter { self.readerLatest[$0.id] == id.id && !DonutgramShadowBan.isPeerHidden($0.id, inChat: id.peerId) }
+            for peer in readers {
+                if let target = targets[peer.id] {
+                    bubble.moveReader(peer.id, to: target)
+                }
+            }
+            bubble.updateReaders(readers.filter { targets[$0.id] == nil }, from: positions, action: { [weak self, weak bubble] source in
+                guard let self, let item = bubble?.item, item.message.id == id, let stats = self.readerStats[id] else { return }
+                self.showReaderList(item: item, stats: stats, source: source)
+            })
+        }
+        if self.readerUpdated.count > 80 {
+            let visible = Set(bubbles.compactMap { $0.item?.message.id })
+            self.readerUpdated = self.readerUpdated.filter { visible.contains($0.key) }
+            self.readerStats = self.readerStats.filter { visible.contains($0.key) }
+        }
+        guard !self.readerLoading, let id = pending else { return }
+        self.readerLoading = true
+        self.readerRequest.set((self.context.engine.messages.messageReadStats(id: id)
+        |> deliverOnMainQueue).start(next: { [weak self] stats in
+            guard let self else { return }
+            self.readerLoading = false
+            self.readerUpdated[id] = CACurrentMediaTime()
+            guard let stats, !stats.peers.isEmpty || self.readerStats[id] == nil else { return }
+            self.readerStats[id] = stats
+            for peer in stats.peers {
+                self.readerLatest[peer.id] = max(id.id, self.readerLatest[peer.id] ?? 0)
+            }
+        }, completed: { [weak self] in
+            self?.readerLoading = false
+        }))
+    }
+
+    private func showReaderList(item: ChatMessageItem, stats: MessageReadStats, source: UIView) {
+        guard self.readerMenu == nil, let interaction = self.controllerInteraction else { return }
+        let content = ReactionListContextMenuContent(
+            context: self.context,
+            displayReadTimestamps: true,
+            availableReactions: item.associatedData.availableReactions,
+            animationCache: interaction.presentationContext.animationCache,
+            animationRenderer: interaction.presentationContext.animationRenderer,
+            message: EngineMessage(item.message),
+            reaction: nil,
+            readStats: stats,
+            back: nil,
+            openPeer: { [weak self] _, _ in
+                self?.readerMenu?.dismiss(completion: nil)
+            }
+        )
+        let reference = ChatControllerContextReferenceContentSource(controller: self, sourceView: source, insets: .zero, actionsOnTop: true)
+        let menu = makeContextController(presentationData: self.presentationData, source: .reference(reference), items: .single(ContextController.Items(content: .custom(content))))
+        self.readerMenu = menu
+        self.window?.presentInGlobalOverlay(menu)
+    }
+
     weak var currentContextController: ContextController?
     public var visibleContextController: ViewController? {
         return self.currentContextController
@@ -7048,6 +7237,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.readerTimer?.invalidate()
+        self.readerPermissions.dispose()
+        self.readerRequest.dispose()
         if let observer = self.donutgramChannelSettingsObserver { NotificationCenter.default.removeObserver(observer) }
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
@@ -7894,6 +8086,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.startReaderAvatars()
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.prewarmSideListPanel()
         // The chat's unread counters are on screen again: asked again if it was away.
@@ -8354,6 +8547,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.stopReaderAvatars()
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         self.walletTransferAnimationsVisible = false

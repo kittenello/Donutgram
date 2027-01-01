@@ -336,10 +336,11 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(6, 0, "hidePremiumReplyEmoji", "Скрыть премиум-эмодзи в ответах", s.hidePremiumReplyEmoji, true),
             .toggle(7, 0, "mentionComma", "Запятая после упоминания", s.commaAfterMention, true),
             .toggle(8, 0, "mentionAvatars", "Аватарки в упоминаниях", s.mentionAvatars, true),
-            .toggle(9, 0, "forwardDate", "Дата оригинала в пересланных", s.showForwardDate, true),
-            .header(10, 1, "ФОН СООБЩЕНИЙ"),
-            .toggle(11, 1, "blurMessages", "Блюр сообщений", s.blurMessages, true),
-            .info(12, 1, "Блюр сообщений, работает только с кастомными обоями"),
+            .toggle(9, 0, "readerAvatars", "Аватарки прочитавших", s.readerAvatars, true),
+            .toggle(10, 0, "forwardDate", "Дата оригинала в пересланных", s.showForwardDate, true),
+            .header(11, 1, "ФОН СООБЩЕНИЙ"),
+            .toggle(12, 1, "blurMessages", "Блюр сообщений", s.blurMessages, true),
+            .info(13, 1, "Блюр сообщений, работает только с кастомными обоями"),
             .header(20, 2, "УПОМИНАНИЯ"),
             .toggle(21, 2, "removePings", "Упоминания как обычные сообщения", s.removePings, true),
             .header(30, 3, "СОДЕРЖИМОЕ"),
@@ -371,6 +372,7 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
         case "replies": s.disableColoredReplies = value
         case "hidePremiumReplyEmoji": s.hidePremiumReplyEmoji = value
         case "mentionComma": s.commaAfterMention = value
+        case "readerAvatars": s.readerAvatars = value
         case "mentionAvatars": s.mentionAvatars = value
         case "removePings": s.removePings = value
         case "removeLinkPreviews": s.removeLinkPreviews = value
@@ -1094,7 +1096,7 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.mainScreen, "chatListPreview")
     case "glow":
         return (.mainScreen, "avatarGlow")
-    case "tails", "seconds", "editedIcon", "customBackgrounds", "replies", "hidePremiumReplyEmoji", "mentionComma", "mentionAvatars", "removePings", "removeLinkPreviews", "hideViaBot", "hideServiceMessages", "greetingSticker", "pollResultsBeforeVoting", "hideBotAutomation", "forwardDate", "channelForwardCount", "wideChannelPosts", "channelBottomButton", "jumpToStart":
+    case "tails", "seconds", "editedIcon", "customBackgrounds", "replies", "hidePremiumReplyEmoji", "mentionComma", "mentionAvatars", "readerAvatars", "removePings", "removeLinkPreviews", "hideViaBot", "hideServiceMessages", "greetingSticker", "pollResultsBeforeVoting", "hideBotAutomation", "forwardDate", "channelForwardCount", "wideChannelPosts", "channelBottomButton", "jumpToStart":
         return (.messages, key)
     case "stickerSize", "stickerShape", "hideStickerTime", "hideStickerChecks", "hideStickerReplyColors", "hideStickerReplyEmoji", "hideStickerReplyBackground", "onlyAdded", "recent", "hidePaidReactions":
         return (.stickers, key)

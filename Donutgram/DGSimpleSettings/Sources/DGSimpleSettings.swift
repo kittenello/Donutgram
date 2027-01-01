@@ -303,6 +303,7 @@ public final class DGSimpleSettings {
         static let showOnlineIndicator = "donutgram.chats.showOnlineIndicator"
         static let hideGreetingSticker = "donutgram.chats.hideGreetingSticker"
         static let commaAfterMention = "donutgram.chats.commaAfterMention"
+        static let readerAvatars = "donutgram.chats.readerAvatars"
         static let mentionAvatars = "donutgram.chats.mentionAvatars"
         static let removePings = "donutgram.chats.removePings"
         // Removes the archive row entirely. Not the older "donutgram.chats.hideArchive": the stock
@@ -1441,6 +1442,7 @@ public final class DGSimpleSettings {
         }
     }
 
+    public var readerAvatars: Bool { get { bool(Key.readerAvatars) } set { setBool(newValue, Key.readerAvatars) } }
     public var mentionAvatars: Bool { get { bool(Key.mentionAvatars) } set { setBool(newValue, Key.mentionAvatars) } }
     public var bypassContentRestrictions: Bool { get { bool(Key.bypassContentRestrictions) } set { setBool(newValue, Key.bypassContentRestrictions) } }
 

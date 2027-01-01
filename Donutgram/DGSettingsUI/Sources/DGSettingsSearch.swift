@@ -144,6 +144,7 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("replies", "Отключить цветные ответы", "ПУЗЫРИ"),
         ("hidePremiumReplyEmoji", "Скрыть премиум-эмодзи в ответах", "ПУЗЫРИ"),
         ("mentionComma", "Запятая после упоминания", "ПУЗЫРИ"),
+        ("readerAvatars", "Аватарки прочитавших", "ПУЗЫРИ"),
         ("mentionAvatars", "Аватарки в упоминаниях", "ПУЗЫРИ"),
         ("forwardDate", "Дата оригинала в пересланных", "ПУЗЫРИ"),
         ("blurMessages", "Блюр сообщений", "ФОН СООБЩЕНИЙ"),

@@ -183,6 +183,7 @@ private let dgEnglishStrings: [String: String] = [
     "Показывать индикатор онлайна": "Show Online Indicator",
     "Скрыть приветственный стикер": "Hide Greeting Sticker",
     "Запятая после упоминания": "Comma After Mentions",
+    "Аватарки прочитавших": "Reader Avatars",
     "Аватарки в упоминаниях": "Avatars in Mentions",
     "Итоги до голосования": "Poll Results Before Voting",
     "Голос в текст": "Voice to Text",

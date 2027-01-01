@@ -794,6 +794,124 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     /// this, since no further call will arrive to reset it.
     private var trailingItemSpaceOffset: CGFloat = 0.0
     private let backgroundWallpaperNode: ChatMessageBubbleBackdrop
+    private var readerRow: UIControl?
+    private var readerMessageId: MessageId?
+    private var readerNodes: [PeerId: AvatarNode] = [:]
+    private var readerIds: [PeerId] = []
+    private var readerAction: ((UIView) -> Void)?
+
+    public func pulseReader(_ id: PeerId) {
+        guard let avatar = self.readerNodes[id], !UIAccessibility.isReduceMotionEnabled else { return }
+        UIView.animate(withDuration: 0.13, animations: {
+            avatar.view.transform = CGAffineTransform(scaleX: 1.3, y: 1.3)
+        }, completion: { _ in
+            UIView.animate(withDuration: 0.18, animations: {
+                avatar.view.transform = .identity
+            })
+        })
+    }
+
+    public func moveReader(_ id: PeerId, to target: UIView) {
+        guard !UIAccessibility.isReduceMotionEnabled, let avatar = self.readerNodes[id], let window = target.window,
+              let copy = avatar.view.snapshotView(afterScreenUpdates: false) else { return }
+        copy.frame = avatar.view.convert(avatar.view.bounds, to: window)
+        window.addSubview(copy)
+        UIView.animate(withDuration: 0.28, animations: {
+            copy.center = target.convert(CGPoint(x: target.bounds.midX, y: target.bounds.midY), to: window)
+            copy.alpha = 0
+        }, completion: { _ in copy.removeFromSuperview() })
+    }
+
+    public func readerPositions() -> [PeerId: CGPoint] {
+        var result: [PeerId: CGPoint] = [:]
+        for (id, avatar) in self.readerNodes {
+            result[id] = avatar.view.convert(CGPoint(x: 9, y: 9), to: nil)
+        }
+        return result
+    }
+
+    private func positionReaderRow() {
+        guard let row = self.readerRow else { return }
+        row.isHidden = !DGSimpleSettings.shared.readerAvatars
+        let frame = self.backgroundNode.frame
+        let bottom = max(frame.maxY, self.reactionButtonsNode?.frame.maxY ?? 0, self.actionButtonsNode?.frame.maxY ?? 0)
+        row.frame.origin = CGPoint(x: max(4, frame.maxX - row.bounds.width - 6), y: bottom - 6)
+        self.view.bringSubviewToFront(row)
+    }
+
+    @objc private func openReaderList() {
+        if let row = self.readerRow, self.item?.message.id == self.readerMessageId {
+            self.readerAction?(row)
+        }
+    }
+
+    public func updateReaders(_ peers: [EnginePeer], from positions: [PeerId: CGPoint], action: ((UIView) -> Void)?) {
+        guard let item = self.item else { return }
+        self.readerAction = action
+        let ids = peers.map { $0.id }
+        if ids == self.readerIds && (ids.isEmpty || self.readerMessageId == item.message.id) {
+            return
+        }
+        let hadRow = self.readerRow != nil
+        self.readerRow?.removeFromSuperview()
+        self.readerRow = nil
+        self.readerNodes.removeAll()
+        self.readerIds = ids
+        self.readerMessageId = peers.isEmpty ? nil : item.message.id
+        if !peers.isEmpty {
+            let count = min(peers.count, 7)
+            let row = UIControl(frame: CGRect(x: 0, y: 0, width: CGFloat(count - 1) * 14 + 22, height: 23))
+            row.addTarget(self, action: #selector(self.openReaderList), for: .touchUpInside)
+            row.isAccessibilityElement = true
+            row.accessibilityTraits = .button
+            row.accessibilityLabel = peers.map { $0.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder) }.joined(separator: ", ")
+            self.readerRow = row
+            self.view.addSubview(row)
+            self.positionReaderRow()
+            let theme = item.presentationData.theme.theme
+            for index in (0 ..< count).reversed() {
+                let frame = CGRect(x: CGFloat(index) * 14, y: 2, width: 18, height: 18)
+                if index == 6 && peers.count > 7 {
+                    let label = UILabel(frame: frame.insetBy(dx: -2, dy: 0))
+                    label.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+                    label.adjustsFontSizeToFitWidth = true
+                    label.textAlignment = .center
+                    label.textColor = theme.list.itemCheckColors.foregroundColor
+                    label.backgroundColor = theme.list.itemCheckColors.fillColor
+                    label.layer.cornerRadius = 9
+                    label.clipsToBounds = true
+                    label.text = "+\(peers.count - 6)"
+                    row.addSubview(label)
+                } else {
+                    let peer = peers[index]
+                    let avatar = AvatarNode(font: avatarPlaceholderFont(size: 8))
+                    avatar.frame = frame
+                    avatar.isUserInteractionEnabled = false
+                    avatar.setPeerV2(context: item.context, theme: theme, peer: peer, displayDimensions: frame.size)
+                    self.readerNodes[peer.id] = avatar
+                    row.addSubview(avatar.view)
+                    avatar.view.layer.borderWidth = 1
+                    avatar.view.layer.borderColor = theme.list.plainBackgroundColor.cgColor
+                    avatar.view.layer.cornerRadius = 9
+                    avatar.view.clipsToBounds = true
+                    if let origin = positions[peer.id], !UIAccessibility.isReduceMotionEnabled {
+                        let point = row.convert(origin, from: nil)
+                        avatar.view.transform = CGAffineTransform(translationX: point.x - frame.midX, y: point.y - frame.midY)
+                    } else {
+                        avatar.view.alpha = 0
+                    }
+                    UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
+                        avatar.view.transform = .identity
+                        avatar.view.alpha = 1
+                    })
+                }
+            }
+        }
+        if hadRow != (self.readerRow != nil) {
+            item.controllerInteraction.requestMessageUpdate(item.message.id, false, nil)
+        }
+    }
+
     private let backgroundNode: ChatMessageBackground
     private var backgroundHighlightNode: ChatMessageBackground?
     private let shadowNode: ChatMessageShadowNode
@@ -1482,6 +1600,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     }
                 }
                 
+                if strongSelf.readerRow?.frame.contains(point) == true {
+                    return .fail
+                }
                 if let reactionButtonsNode = strongSelf.reactionButtonsNode {
                     if let _ = reactionButtonsNode.hitTest(strongSelf.view.convert(point, to: reactionButtonsNode.view), with: nil) {
                         return .fail
@@ -1713,6 +1834,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         let layoutConstants = self.layoutConstants
         
+        let readerMessageId = self.readerMessageId
         let currentItem = self.appliedItem
         let currentForwardInfo = self.appliedForwardInfo
         
@@ -1727,7 +1849,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         return { item, params, mergedTop, mergedBottom, dateHeaderAtBottom in
             let layoutConstants = chatMessageItemLayoutConstants(layoutConstants, params: params, presentationData: item.presentationData)
-            return ChatMessageBubbleItemNode.beginLayout(
+            let (layout, apply) = ChatMessageBubbleItemNode.beginLayout(
                 selfReference: weakSelf,
                 item: item,
                 params: params,
@@ -1757,6 +1879,20 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 isSelected: isSelected,
                 hasExpandedInstantVideoTranscription: hasExpandedInstantVideoTranscription
             )
+            var size = layout.contentSize
+            if readerMessageId == item.message.id && DGSimpleSettings.shared.readerAvatars {
+                size.height += 17
+            }
+            return (ListViewItemNodeLayout(contentSize: size, insets: layout.insets), { animation, params, synchronous in
+                apply(animation, params, synchronous)
+                if let node = weakSelf.value, let id = node.readerMessageId {
+                    if id == item.message.id && DGSimpleSettings.shared.readerAvatars {
+                        node.positionReaderRow()
+                    } else {
+                        node.updateReaders([], from: [:], action: nil)
+                    }
+                }
+            })
         }
     }
     
@@ -7586,6 +7722,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 return result
             }
             return nil
+        }
+
+        if let row = self.readerRow, row.frame.contains(point), self.selectionNode == nil, DGSimpleSettings.shared.readerAvatars {
+            return row
         }
 
         if let threadInfoNode = self.threadInfoNode, let result = threadInfoNode.hitTest(self.view.convert(point, to: threadInfoNode.view), with: event) {
