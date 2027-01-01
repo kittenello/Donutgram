@@ -80,11 +80,28 @@ extension ChatControllerImpl {
         if self.dgPluginChatState.outgoingSendPending { return true }
         let draft = self.chatDisplayNode.textInputPanelNode?.inputTextState ?? self.presentationInterfaceState.interfaceState.effectiveInputState
         let text = draft.content.plainText
-        guard !text.isEmpty, text.utf16.count <= 4096, draft.content.isEntityExpressible(options: []) else { return false }
+        guard !text.isEmpty else { return false }
         let original = self.presentationInterfaceState
         let threadId = self.chatLocation.threadId
         let chatCurrent = self.dgPluginChatState.lifetime.snapshot()
         self.dgPluginChatState.outgoingSendPending = true
+        guard text.utf16.count <= 4096, draft.content.isEntityExpressible(options: []) else {
+            let release = { [weak self] in
+                if chatCurrent() { self?.dgPluginChatState.outgoingSendPending = false }
+            }
+            self.present(textAlertController(context: self.context, title: self.dgPluginText("Отправить без плагинов?", "Send without plugins?"), text: self.dgPluginText("Плагины не смогут проверить этот текст из-за длины или форматирования.", "Plugins cannot check this draft because of its length or formatting."), actions: [
+                TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: release),
+                TextAlertAction(type: .defaultAction, title: self.dgPluginText("Отправить без обработки", "Send without processing"), action: { [weak self] in
+                    release()
+                    guard let self, chatCurrent(), self.dgPluginSafeComposer(), self.chatLocation.peerId == peerId,
+                          self.chatLocation.threadId == threadId, self.dgMatchesOutgoingContext(original),
+                          self.chatDisplayNode.textInputPanelNode?.inputTextState == draft,
+                          self.presentationInterfaceState.interfaceState.effectiveInputState == draft else { return }
+                    resume(draft)
+                })
+            ], dismissOnOutsideTap: false), in: .window(.root))
+            return true
+        }
         self.dgBindChatPlugins()
         manager.interceptOutgoingText(text, namingPlugin: { [weak self] result, pluginName in
             guard let self, chatCurrent() else { return }
