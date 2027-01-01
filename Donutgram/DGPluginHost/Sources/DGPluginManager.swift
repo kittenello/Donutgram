@@ -85,6 +85,14 @@ private final class DGPluginExecution {
     var chatCommandRequest: DGPluginNativeRequest?
     var commandRenderer: DGPluginNativeRenderer?
     var commandCurrent: (() -> Bool)?
+    struct PageContext {
+        let current: () -> Bool
+        let request: DGPluginNativeRequest?
+        let render: DGPluginNativeRenderer
+        let report: ((String, String, DGPluginError) -> Void)?
+    }
+    var pageContexts: [UUID: PageContext] = [:]
+    var callbackContext: PageContext?
     var commands: [DGPluginCommandDescriptor] = []
     var contributions: [String: DGPluginJSON] = [:]
     var subscriptions = Set<String>()
@@ -99,6 +107,7 @@ private final class DGPluginExecution {
         didSet {
             pageLock.lock()
             visibleTokens = pageTokens
+            pageContexts = pageContexts.filter { pageTokens.values.contains($0.key) }
             pageLock.unlock()
         }
     }
@@ -2186,10 +2195,14 @@ public final class DGPluginManager {
                 return
             }
             if method == "ui.render" {
-                let commandCurrent = execution.commandCurrent
-                guard let renderer = (execution.chatCommandRequest == nil ? execution.commandRenderer ?? nativeRender : execution.commandRenderer), case let .object(page) = params, let pageId = page["id"]?.dgString, !pageId.isEmpty, pageId.utf8.count <= 64, !execution.pagesPending.contains(pageId), execution.contributions.isEmpty || execution.contributions[pageId] != nil else { throw DGPluginError(code: "feature_unavailable", message: "one plugin page may be open at a time") }
+                guard case let .object(page) = params, let pageId = page["id"]?.dgString, !pageId.isEmpty, pageId.utf8.count <= 64, !execution.pagesPending.contains(pageId), execution.contributions.isEmpty || execution.contributions[pageId] != nil else { throw DGPluginError(code: "feature_unavailable", message: "one plugin page may be open at a time") }
                 let previousToken = execution.pageTokens[pageId]
                 let pageToken = previousToken ?? UUID()
+                let origin = execution.pageContexts[pageToken] ?? execution.callbackContext
+                let commandCurrent = origin?.current ?? execution.commandCurrent
+                guard let renderer = origin?.render ?? (execution.chatCommandRequest == nil ? execution.commandRenderer ?? nativeRender : execution.commandRenderer) else {
+                    throw DGPluginError(code: "feature_unavailable", message: "no page renderer is attached")
+                }
                 let editingPage = execution.activeUIEdit?.pageToken == pageToken
                 execution.pageTokens[pageId] = pageToken
                 execution.pagesPending.insert(pageId)
@@ -2199,7 +2212,10 @@ public final class DGPluginManager {
                 renderedPage["__dgThemeTokens"] = execution.themeTokens
                 renderedPage["__dgInputTime"] = .number(execution.lastUIEvent.flatMap { $0.page == pageToken ? $0.time : nil } ?? 0)
                 let nativePage = DGPluginJSON.object(renderedPage)
-                let reportCallbackError = self.nativeCallbackError
+                let reportCallbackError = origin == nil ? self.nativeCallbackError : origin?.report
+                if let commandCurrent {
+                    execution.pageContexts[pageToken] = origin ?? DGPluginExecution.PageContext(current: commandCurrent, request: execution.chatCommandRequest, render: renderer, report: reportCallbackError)
+                }
                 let pageCurrent = { [weak execution] in
                     commandCurrent?() != false && execution?.pageIsCurrent(pageId, token: pageToken) == true
                 }
@@ -2260,12 +2276,13 @@ public final class DGPluginManager {
                 return
             }
             let optionalNotice = method == "ui.toast" && (execution.state == .starting || execution.deliveringEvent)
-            guard let adapter = execution.chatCommandRequest ?? nativeRequest else {
+            let pageContext = execution.callbackContext
+            guard let adapter = (pageContext == nil ? execution.chatCommandRequest ?? nativeRequest : pageContext?.request) else {
                 if optionalNotice { respond(.success(.null), reply); return }
                 throw DGPluginError(code: "feature_unavailable", message: "no native adapter is attached to this screen")
             }
             DispatchQueue.main.async {
-                guard validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "native operation cancelled")), reply); return }
+                guard pageContext?.current() != false, validity() else { self.respond(.failure(DGPluginError(code: "cancelled", message: "native operation cancelled")), reply); return }
                 adapter(installationId, method, params, validity) { result in
                     self.coordinator.queue.async {
                         guard self.current(installationId, generation) else { self.respond(.failure(DGPluginError(code: "cancelled", message: "permission or account context changed")), reply); return }
@@ -2558,12 +2575,14 @@ public final class DGPluginManager {
         execution.gestureUntil = visible ? callback.tappedAt + 5 : 0
         let payload = DGPluginJSON.object(["id": .string(callback.callbackId), "value": callback.value])
         guard let data = try? JSONEncoder().encode(payload), data.count <= 65536, let json = String(data: data, encoding: .utf8) else { execution.busy = false; execution.gestureUntil = 0; drainEvents(id: installationId); return }
+        execution.callbackContext = execution.pageContexts[callback.pageToken]
         execution.activeUIEdit = callback.isEdit ? callback : nil
         execution.lastUIEvent = (callback.pageToken, callback.tappedAt)
         execution.runtime?.dispatch(kind: "ui", payloadJSON: json) { result in
             self.coordinator.queue.async {
                 guard self.current(installationId, generation) else { return }
                 execution.busy = false; execution.gestureUntil = 0
+                execution.callbackContext = nil
                 execution.activeUIEdit = nil
                 if case let .failure(error) = result, error.code != "runtime_busy", error.code != "plugin_rejected" {
                     self.fail(id: installationId, message: "plugin interface callback exceeded its budget or stopped")

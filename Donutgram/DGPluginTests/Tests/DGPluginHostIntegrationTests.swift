@@ -1068,6 +1068,34 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.state, .running)
     }
 
+    func testChatPageRerenderKeepsOriginalLifetime() throws {
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
+        let plugin = try self.package(permissions: [ui], body: """
+            const render = () => api.ui.render({id:'page',title:'page',nodes:[{id:'again',type:'button',title:'again',callbackId:again.id}]});
+            const again = api.ui.callback(render);
+            await api.commands.register({id:'show',title:'show',placement:'settings',run:render});
+            """)
+        let id = try self.install(plugin, permissions: [ui])
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        var open = true
+        var valid: (() -> Bool)?
+        var invoke: ((String, DGPluginJSON) -> Void)?
+        let updated = self.expectation(description: "updated on original screen")
+        self.manager.nativeRender = { _, _, _, check, _, callback, _ in
+            let second = invoke != nil
+            valid = check
+            invoke = callback
+            if second { updated.fulfill() }
+            return .success({})
+        }
+        try self.result { self.manager.runCommand(installationId: id, commandId: "show", commandCurrent: { open }, completion: $0) }.get()
+        self.manager.nativeRender = nil
+        invoke?("again", .null)
+        self.wait(for: [updated], timeout: 3)
+        open = false
+        XCTAssertEqual(valid?(), false)
+    }
+
     func testPageValidityTracksDisposalAndRestart() throws {
         let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "render")
         let plugin = try self.package(permissions: [ui], body: """
