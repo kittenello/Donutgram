@@ -4,7 +4,7 @@
   "id": "dev.donutgram.selected-text",
   "name": "статистика текста",
   "version": "1.0.0",
-  "description": "показывает количество слов и символов выделенного текста",
+  "description": "показывает количество слов и символов выделенного в поле ввода текста",
   "apiVersion": "^1.0.0",
   "minClientVersion": "13.2",
   "entry": "main.js",
@@ -12,8 +12,8 @@
   "permissions": [
     {
       "capability": "ui.contribute",
-      "scope": "selection",
-      "reason": "показать действие для выделения"
+      "scope": "composer",
+      "reason": "показать команду для выделения в черновике"
     },
     {
       "capability": "messages.selection.read",

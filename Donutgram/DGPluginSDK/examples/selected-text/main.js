@@ -4,7 +4,7 @@ export default definePlugin({
     await api.commands.register({
       id: "text-statistics",
       title: "статистика текста",
-      placement: "selection",
+      placement: "composer",
       async run() {
         const selected = await api.selection.get();
         if (!selected || typeof selected.text !== "string") return;
