@@ -356,7 +356,6 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(38, 3, "hidePhoneNumberInChatTitle", "Скрыть номер в заголовке чата", s.hidePhoneNumberInChatTitle, true),
             .toggle(39, 3, "convertPrices", "Конвертер валют", s.convertPrices, true),
             .menu(40, 3, "priceCurrency", "Конвертировать в", s.priceCurrency.isEmpty ? "Автоматически" : s.priceCurrency),
-            .info(41, 3, "Курсы валют — ExchangeRate-API, криптовалют — CoinGecko."),
             .header(42, 4, "ОТПРАВКА"),
             .toggle(43, 4, "removeLinkPreviews", "Отправлять без превью ссылок", s.removeLinkPreviews, true),
             .toggle(44, 4, "scheduleDial", "Быстрая отложенная отправка", s.scheduleDial, true),

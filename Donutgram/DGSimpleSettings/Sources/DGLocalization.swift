@@ -190,7 +190,6 @@ private let dgEnglishStrings: [String: String] = [
     "Избранные кружки": "Favorite Video Messages",
     "Автоматически": "Automatic",
     "Конвертировать в": "Convert to",
-    "Курсы валют — ExchangeRate-API, криптовалют — CoinGecko.": "Exchange rates by ExchangeRate-API, crypto prices by CoinGecko.",
     "Аватарки прочитавших": "Reader Avatars",
     "Аватарки в упоминаниях": "Avatars in Mentions",
     "Итоги до голосования": "Poll Results Before Voting",
