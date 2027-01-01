@@ -179,6 +179,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         private var sendButton: SendButton?
         private var messageItemView: MessageItemView?
         private var scheduleDial: DGScheduleDial?
+        private weak var closingScheduleDial: DGScheduleDial?
         private var allowsDial = false
 
         private func trackDial(_ point: CGPoint) -> Bool {
@@ -197,20 +198,20 @@ final class ChatSendMessageContextScreenComponent: Component {
                 clock.layer.cornerRadius = min(frame.width, frame.height) * 0.5
                 clock.clipsToBounds = true
                 dial.addSubview(clock)
+                self.closingScheduleDial?.removeFromSuperview()
+                self.closingScheduleDial = nil
                 self.sendButton?.isHidden = true
                 self.scheduleDial = dial
                 self.addSubview(dial)
-                if let preview = self.messageItemView {
-                    self.bringSubviewToFront(preview)
-                }
                 self.actionsStackNode?.highlightGestureFinished(performAction: false)
-                self.actionsStackNode?.view.alpha = 0
+                self.actionsStackNode?.view.isHidden = true
+                self.reactionContextNode?.view.isHidden = true
                 dial.show()
                 if let preview = self.messageItemView {
                     let distance = min(0, dial.ringTop - preview.frame.maxY - 12)
-                    UIView.animate(withDuration: 0.25) {
+                    UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState], animations: {
                         preview.transform = CGAffineTransform(translationX: 0, y: distance)
-                    }
+                    })
                 }
             }
             self.scheduleDial?.track(point)
@@ -223,13 +224,20 @@ final class ChatSendMessageContextScreenComponent: Component {
         private func closeScheduleDial() {
             guard let dial = self.scheduleDial else { return }
             self.scheduleDial = nil
-            self.sendButton?.isHidden = false
+            self.closingScheduleDial = dial
             dial.hide()
-            UIView.animate(withDuration: 0.25, animations: {
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.beginFromCurrentState], animations: {
                 dial.alpha = 0
-                self.actionsStackNode?.view.alpha = 1
                 self.messageItemView?.transform = .identity
-            }, completion: { _ in dial.removeFromSuperview() })
+            }, completion: { [weak self] _ in
+                dial.removeFromSuperview()
+                guard let self, self.closingScheduleDial === dial else { return }
+                self.closingScheduleDial = nil
+                guard !self.animateOutToEmpty, case .animatedIn = self.presentationAnimationState else { return }
+                self.sendButton?.isHidden = false
+                self.actionsStackNode?.view.isHidden = false
+                self.reactionContextNode?.view.isHidden = false
+            })
         }
         private var internalWallpaperBackgroundNode: WallpaperBackgroundNode?
         private var actionsStackNode: ContextControllerActionsStackNode?
@@ -420,7 +428,7 @@ final class ChatSendMessageContextScreenComponent: Component {
                     if let self, self.trackDial(self.convert(location, from: view)) {
                         return
                     }
-                    guard let self, let actionsStackNode = self.actionsStackNode else {
+                    guard let self, self.closingScheduleDial == nil, let actionsStackNode = self.actionsStackNode else {
                         return
                     }
                     guard let animateInTimestamp = self.animateInTimestamp, animateInTimestamp < CFAbsoluteTimeGetCurrent() - 0.35 else {
@@ -471,7 +479,7 @@ final class ChatSendMessageContextScreenComponent: Component {
                         self.environment?.controller()?.dismiss()
                         return
                     }
-                    guard let self, let actionsStackNode = self.actionsStackNode else {
+                    guard let self, self.closingScheduleDial == nil, let actionsStackNode = self.actionsStackNode else {
                         return
                     }
                     guard let animateInTimestamp = self.animateInTimestamp, animateInTimestamp < CFAbsoluteTimeGetCurrent() - 0.35 else {
