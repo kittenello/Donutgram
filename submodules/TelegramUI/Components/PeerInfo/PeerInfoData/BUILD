@@ -10,6 +10,9 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//Donutgram/DGPluginHost:DGPluginHost",
+        "//Donutgram/DGPluginModel:DGPluginModel",
+        "//Donutgram/DGPluginViewAdapters:DGPluginViewAdapters",
         "//Donutgram/DGSimpleSettings:DGSimpleSettings",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramCore",

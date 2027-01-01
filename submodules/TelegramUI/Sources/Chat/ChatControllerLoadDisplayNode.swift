@@ -184,6 +184,7 @@ extension ChatControllerImpl {
                 self.pendingContentData = nil
                 
                 self.contentDataUpdated(synchronous: true, forceAnimationTransition: forceAnimationTransition, previousState: contentData.state)
+                self.dgPluginChatOpened()
                 
                 self.chatThemePromise.set(contentData.chatThemePromise.get())
                 self.chatWallpaperPromise.set(contentData.chatWallpaperPromise.get())
@@ -1017,6 +1018,10 @@ extension ChatControllerImpl {
             }, messageCorrelationId)
         }
         
+        self.chatDisplayNode.dgInterceptOutgoingSend = { [weak self] resume in
+            guard let self else { return false }
+            return self.dgPluginInterceptOutgoingSend(resume: resume)
+        }
         self.chatDisplayNode.sendMessages = { [weak self] messages, silentPosting, scheduleTime, repeatPeriod, isAnyMessageTextPartitioned, postpone in
             guard let strongSelf = self else {
                 return false
@@ -2095,6 +2100,7 @@ extension ChatControllerImpl {
                 if !strongSelf.presentationInterfaceState.interfaceState.effectiveInputState.isEmpty {
                     strongSelf.silentPostTooltipController?.dismiss()
                 }
+                strongSelf.dgPluginComposerChanged()
             }
         }, updateInputModeAndDismissedButtonKeyboardMessageId: { [weak self] f in
             if let strongSelf = self {

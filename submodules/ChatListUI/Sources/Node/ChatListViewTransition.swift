@@ -3,11 +3,47 @@ import TelegramCore
 import SwiftSignalKit
 import Display
 import MergeLists
+import DGPluginViewAdapters
 import SearchUI
 import TelegramUIPreferences
 
+struct DGPluginChatPagination {
+    let indices: [Int?]
+    let peers: ClosedRange<Int>
+    let reordered: Bool
+
+    init?(entries: [ChatListNodeEntry], list: EngineChatList, hidden: Bool) {
+        let reordered = entries.contains { entry in
+            if case let .PeerEntry(row) = entry { return row.isPluginProjected }
+            return false
+        }
+        guard hidden || reordered else { return nil }
+        var positions: [EngineChatListIndex: Int] = [:]
+        for (index, item) in list.items.reversed().enumerated() {
+            if case let .chatList(key) = item.index { positions[key] = index }
+        }
+        var first: Int?
+        var last: Int?
+        let indices: [Int?] = entries.reversed().enumerated().map { index, entry in
+            guard case let .PeerEntry(row) = entry else { return nil }
+            if first == nil { first = index }
+            last = index
+            if case let .chatList(key) = row.index { return positions[key] }
+            return list.items.firstIndex(where: { $0.index == row.index }).map { list.items.count - $0 - 1 }
+        }
+        guard let first, let last else { return nil }
+        self.indices = indices
+        self.peers = first...last
+        self.reordered = reordered
+    }
+}
+
 struct ChatListNodeView {
     let originalList: EngineChatList
+    let pluginListEnabled: Bool
+    let pluginRowsHidden: Bool
+    let pluginPagination: DGPluginChatPagination?
+    let resumePluginTransform: Bool
     let filteredEntries: [ChatListNodeEntry]
     let isLoading: Bool
     let filter: ChatListFilter?
@@ -52,7 +88,10 @@ public enum ChatListNodeViewScrollPosition {
 
 func preparedChatListNodeViewTransition(from fromView: ChatListNodeView?, to toView: ChatListNodeView, reason: ChatListNodeViewTransitionReason, previewing: Bool, disableAnimations: Bool, scrollPosition: ChatListNodeViewScrollPosition?, searchMode: Bool, forceAllUpdated: Bool) -> Signal<ChatListNodeViewTransition, NoError> {
     return Signal<ChatListNodeViewTransition, NoError> { subscriber in
-        let (deleteIndices, indicesAndItems, updateIndices) = mergeListsStableWithUpdates(leftList: fromView?.filteredEntries ?? [], rightList: toView.filteredEntries, allUpdated: forceAllUpdated)
+        let previous = fromView?.filteredEntries ?? []
+        let (deleteIndices, indicesAndItems, updateIndices) = fromView?.pluginPagination?.reordered == true || toView.pluginPagination?.reordered == true
+            ? DGPluginLocalChatProjection.changes(from: previous, to: toView.filteredEntries, id: { $0.stableId }, allUpdated: forceAllUpdated)
+            : mergeListsStableWithUpdates(leftList: previous, rightList: toView.filteredEntries, allUpdated: forceAllUpdated)
         
         var adjustedDeleteIndices: [ListViewDeleteItem] = []
         let previousCount: Int

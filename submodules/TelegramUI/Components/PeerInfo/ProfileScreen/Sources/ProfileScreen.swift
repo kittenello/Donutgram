@@ -80,6 +80,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private var cachedPanePresentationData: (base: PresentationData, look: ProfilePaneLook, result: PresentationData)?
     private var presentationData: PresentationData
     private var currentData: PeerInfoScreenData?
+    private let pluginPanes: PeerInfoPluginPanes
     /// The bot's profile page as its widget (widget-sandbox bot-profile), over the profile's own content while the bot's
     /// cached data carries one; nil otherwise.
     private var widgetPage: ProfileWidgetPage?
@@ -193,6 +194,9 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         let screenData = initialData.screenData
         let sharedPresentationData = initialData.sharedPresentationData
         let firstData = initialData.firstData
+        let pluginPanes = PeerInfoPluginPanes(context: context)
+        pluginPanes.apply(to: firstData)
+        self.pluginPanes = pluginPanes
 
         self.context = context
         self.peerId = peerId
@@ -414,6 +418,17 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
             self.search.prepareMembersSearch(peerId: peerId)
         }
 
+        self.pluginPanes.updated = { [weak self] in
+            guard let self, let data = self.currentData else {
+                return
+            }
+            let previousPanes = data.availablePanes
+            self.pluginPanes.apply(to: data)
+            if data.availablePanes != previousPanes {
+                self.updatePageComponent()
+            }
+        }
+
         self.dataDisposable = (combineLatest(queue: Queue.mainQueue(), self.screenData.get(), sharedPresentationData.get(), safetyHandler.forceIsContact.get())
         |> deliverOnMainQueue).startStrict(next: { [weak self] data, presentationData, forceIsContact in
             guard let self else {
@@ -437,6 +452,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
             }
             self.isContactForced = data.forceIsContact
             let stringsUpdated = self.presentationData.strings !== presentationData.strings
+            self.pluginPanes.apply(to: data)
             self.currentData = data
             self.presentationData = presentationData
             self.actionEnvironment.data = data

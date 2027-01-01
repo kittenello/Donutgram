@@ -1,0 +1,37 @@
+name: Plugin runtime tests
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'Donutgram/DGPluginRuntime/**'
+      - 'Donutgram/DGPluginViewAdapters/**'
+      - 'Donutgram/DGPluginModel/**'
+      - 'submodules/ChatListUI/Sources/Node/ChatListNode.swift'
+      - 'submodules/ChatListUI/Sources/Node/DGPluginChatListViewAdapter.swift'
+      - 'submodules/ChatListUI/Sources/Node/ChatListViewTransition.swift'
+      - 'third-party/quickjs-ng/**'
+      - '.github/workflows/plugin-runtime-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check plugin chat list projections
+        run: |
+          build=$(mktemp -d)
+          for module in DGPluginModel DGPluginViewAdapters MergeLists; do
+            sources="Donutgram/$module/Sources"
+            if [[ "$module" == MergeLists ]]; then sources="submodules/MergeLists/Sources"; fi
+            swiftc -swift-version 5 -emit-library -static -emit-module -module-name "$module" -I "$build" -emit-module-path "$build/$module.swiftmodule" -o "$build/lib$module.a" "$sources"/*.swift
+          done
+          swiftc -swift-version 5 -parse-as-library -I "$build" -L "$build" -lDGPluginViewAdapters -lDGPluginModel -lMergeLists Donutgram/DGPluginViewAdapters/Tests/ProjectionMain.swift -o "$build/projections"
+          "$build/projections"
+      - name: Build the QuickJS plugin host and run its hostile-input scenarios
+        run: python3 Donutgram/DGPluginRuntime/Tests/run_tests.py
