@@ -109,6 +109,32 @@ function updateSettings(patch) {
   settings = next;
   return null;
 }
+function validateTransform(slot, input, patch) {
+  assert(patch && typeof patch === 'object' && !Array.isArray(patch), 'invalid transform result');
+  const keys = Object.keys(patch);
+  if (slot === 'outgoing') {
+    assert(keys.every(key => ['text', 'cancel'].includes(key)));
+    if ('cancel' in patch) assert.equal(typeof patch.cancel, 'boolean');
+    if ('text' in patch) {
+      assert(typeof patch.text === 'string' && patch.text.length <= 4096);
+      assert(patch.text === input.text || /[^ \t\n\u200c]/u.test(patch.text), 'invalid outgoing message text');
+    }
+    return;
+  }
+  assert(Buffer.byteLength(JSON.stringify(patch).replaceAll('/', '\\/')) <= 32768);
+  function checkIds(ids, allowed) {
+    assert(Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id => allowed.has(id)), 'invalid transform handles');
+  }
+  if (slot === 'profile') {
+    assert.deepEqual(keys, ['hide']);
+    checkIds(patch.hide, new Set(input.panes.filter(pane => pane.empty).map(pane => pane.id)));
+  } else {
+    assert.equal(slot, 'chatList');
+    assert(keys.every(key => ['order', 'hidden'].includes(key)));
+    const movable = new Set(input.items.filter(item => !item.pinned).map(item => item.handle));
+    for (const key of keys) checkIds(patch[key], movable);
+  }
+}
 function validatePage(page) {
   const validated = spawnSync(process.env.PYTHON || 'python', [path.join(root, 'dgplugin.py'), 'validate-ui', '-'], {input: JSON.stringify(page), encoding: 'utf8', timeout: 1000, maxBuffer: 65536});
   requireHost(!validated.error && validated.status !== null, 'validator_unavailable');
@@ -307,7 +333,9 @@ for (const [index, transform] of (fixture.transforms || []).entries()) {
   assert(transformRegistrations.has(transform.id), 'transform_not_registered');
   const requestId = 'mock-transform-' + index;
   await vm.runInContext(`__dgDispatch("transform", ${JSON.stringify({id: transform.id, input: transform.input, requestId})})`, context, {timeout: 250});
-  assert.deepEqual(transformReplies.get(requestId), transform.expectedPatch);
+  const patch = transformReplies.get(requestId);
+  validateTransform(transformRegistrations.get(transform.id).slot, transform.input, patch);
+  assert.deepEqual(patch, transform.expectedPatch);
 }
 if ('maxRequests' in fixture) assert(requestCount <= fixture.maxRequests, `expected at most ${fixture.maxRequests} requests, received ${requestCount}`);
 if ('expectedText' in fixture) assert.equal(draft?.text, fixture.expectedText);

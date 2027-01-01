@@ -559,6 +559,26 @@ class SDKTests(unittest.TestCase):
         with self.assertRaises(tool.ValidationError):
             tool.mock_test(source, SDK / "tests/public-repository.json")
 
+    def test_mock_rejects_invalid_patches_even_if_expected(self):
+        for slot, data, patch in [
+            ("outgoing", {"text": "test", "cancelled": False}, {"text": " "}),
+            ("chatList", {"items": [{"handle": "a", "pinned": True}]}, {"hidden": ["a"]}),
+            ("profile", {"panes": [{"id": "files", "empty": False}]}, {"hide": ["files"]}),
+        ]:
+            with self.subTest(slot=slot):
+                source = self.directory / slot
+                tool.create(source, "dev.example.badpatch")
+                path = source / "manifest.json"
+                metadata = json.loads(path.read_text())
+                capability, scope = ("messages.intercept", "activeComposer") if slot == "outgoing" else ("ui.transform", slot)
+                metadata["permissions"].append({"capability": capability, "scope": scope, "reason": "test"})
+                path.write_text(json.dumps(metadata))
+                body = "await api.transforms.register({id:'bad',slot:'" + slot + "'},()=>(" + json.dumps(patch) + "))"
+                (source / "main.js").write_text('const _plugin="donutgram"; definePlugin({async activate(api){' + body + '}});')
+                fixture = self.single(json.dumps({"transforms": [{"id": "bad", "input": data, "expectedPatch": patch}]}), slot + ".json")
+                with self.assertRaisesRegex(tool.ValidationError, "invalid outgoing|invalid transform handles"):
+                    tool.mock_test(source, fixture)
+
     def test_transform_examples_keep_pinned_handles_and_live_panes(self):
         profile = tool.mock_test(SDK / "examples/profile-empty", SDK / "tests/profile-empty.json")
         self.assertEqual(profile["transforms"], ["hide-empty-panes"])
