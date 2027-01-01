@@ -52,6 +52,7 @@ enum DGListEntry: ItemListNodeEntry {
     case header(Int32, Int32, String)
     case toggle(Int32, Int32, String, String, Bool, Bool)
     case disclosure(Int32, Int32, String, String, String)
+    case choice(Int32, Int32, String, String, Bool)
     case searchResult(Int32, Int32, String, String, String)
     // A section of the root: key, title and state, then Telegram's settings glyph (`Item List/Icons/<name>`) drawn in white
     // on the icon's RGB color. Only the root has icons: rows inside the sections have none, as in Telegram's own settings.
@@ -87,12 +88,12 @@ enum DGListEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case let .header(_, section, _), let .toggle(_, section, _, _, _, _), let .disclosure(_, section, _, _, _), let .searchResult(_, section, _, _, _), let .rootRow(_, section, _, _, _, _, _), let .menu(_, section, _, _, _), let .action(_, section, _, _), let .value(_, section, _, _, _), let .info(_, section, _), let .input(_, section, _, _, _), let .messagePreview(_, section, _, _), let .chatListPreview(_, section, _, _, _, _, _), let .tabBarPreview(_, section, _), let .appIcons(_, section, _), let .islandStyles(_, section, _), let .speedSlider(_, section, _), let .iconIslandPreview(_, section, _, _), let .aboutTeam(_, section), let .profileRow(_, section, _, _, _, _), let .stickerSizeSlider(_, section, _), let .stickerPreview(_, section, _, _, _, _, _, _, _, _), let .stickerShape(_, section, _): return section
+        case let .header(_, section, _), let .toggle(_, section, _, _, _, _), let .disclosure(_, section, _, _, _), let .choice(_, section, _, _, _), let .searchResult(_, section, _, _, _), let .rootRow(_, section, _, _, _, _, _), let .menu(_, section, _, _, _), let .action(_, section, _, _), let .value(_, section, _, _, _), let .info(_, section, _), let .input(_, section, _, _, _), let .messagePreview(_, section, _, _), let .chatListPreview(_, section, _, _, _, _, _), let .tabBarPreview(_, section, _), let .appIcons(_, section, _), let .islandStyles(_, section, _), let .speedSlider(_, section, _), let .iconIslandPreview(_, section, _, _), let .aboutTeam(_, section), let .profileRow(_, section, _, _, _, _), let .stickerSizeSlider(_, section, _), let .stickerPreview(_, section, _, _, _, _, _, _, _, _), let .stickerShape(_, section, _): return section
         }
     }
     var stableId: Int32 {
         switch self {
-        case let .header(id, _, _), let .toggle(id, _, _, _, _, _), let .disclosure(id, _, _, _, _), let .searchResult(id, _, _, _, _), let .rootRow(id, _, _, _, _, _, _), let .menu(id, _, _, _, _), let .action(id, _, _, _), let .value(id, _, _, _, _), let .info(id, _, _), let .input(id, _, _, _, _), let .messagePreview(id, _, _, _), let .chatListPreview(id, _, _, _, _, _, _), let .tabBarPreview(id, _, _), let .appIcons(id, _, _), let .islandStyles(id, _, _), let .speedSlider(id, _, _), let .iconIslandPreview(id, _, _, _), let .aboutTeam(id, _), let .profileRow(id, _, _, _, _, _), let .stickerSizeSlider(id, _, _), let .stickerPreview(id, _, _, _, _, _, _, _, _, _), let .stickerShape(id, _, _): return id
+        case let .header(id, _, _), let .toggle(id, _, _, _, _, _), let .disclosure(id, _, _, _, _), let .choice(id, _, _, _, _), let .searchResult(id, _, _, _, _), let .rootRow(id, _, _, _, _, _, _), let .menu(id, _, _, _, _), let .action(id, _, _, _), let .value(id, _, _, _, _), let .info(id, _, _), let .input(id, _, _, _, _), let .messagePreview(id, _, _, _), let .chatListPreview(id, _, _, _, _, _, _), let .tabBarPreview(id, _, _), let .appIcons(id, _, _), let .islandStyles(id, _, _), let .speedSlider(id, _, _), let .iconIslandPreview(id, _, _, _), let .aboutTeam(id, _), let .profileRow(id, _, _, _, _, _), let .stickerSizeSlider(id, _, _), let .stickerPreview(id, _, _, _, _, _, _, _, _, _), let .stickerShape(id, _, _): return id
         }
     }
     // The tag the row's node reports: the one item(presentationData:arguments:) gives the item,
@@ -118,6 +119,7 @@ enum DGListEntry: ItemListNodeEntry {
         case let .header(id, section, title): return .header(id, section, tr(title))
         case let .toggle(id, section, key, title, value, enabled): return .toggle(id, section, key, tr(title), value, enabled)
         case let .disclosure(id, section, key, title, label): return .disclosure(id, section, key, tr(title), tr(label))
+        case .choice: return self
         case let .searchResult(id, section, key, title, path): return .searchResult(id, section, key, title, path)
         case let .rootRow(id, section, key, title, label, glyph, color): return .rootRow(id, section, key, tr(title), tr(label), glyph, color)
         case let .menu(id, section, key, title, label): return .menu(id, section, key, tr(title), tr(label))
@@ -140,6 +142,8 @@ enum DGListEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enableInteractiveChanges: enabled, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.toggle(key, $0) }, activatedWhileDisabled: { arguments.toggleWhileDisabled(key) }, tag: DGSettingItemTag(key: key, title: title))
         case let .disclosure(_, _, key, title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: { arguments.open(key) }, tag: DGSettingItemTag(key: key, title: title))
+        case let .choice(_, _, key, title, checked):
+            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .right, checked: checked, zeroSeparatorInsets: false, sectionId: self.section, action: { arguments.open(key) })
         case let .searchResult(_, _, key, title, path):
             let attributedTitle = NSAttributedString(string: title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemPrimaryTextColor)
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: attributedTitle, label: path, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.open(key) })
@@ -197,7 +201,7 @@ enum DGListEntry: ItemListNodeEntry {
 
 /// A page of the settings. `disabledToggleHint` is the notice a tap on a locked switch shows, such as the ghost options
 /// while ghost mode is off.
-func dgController(context: AccountContext, page: DGSettingsPage, title: String, focusKey: String?, entries: @escaping () -> [DGListEntry], restartRequiredKeys: Set<String> = [], disabledToggleHint: String? = nil, additionalUpdates: Signal<Void, NoError> = .single(()), toggle: @escaping (String, Bool) -> Void = { _, _ in }, select: @escaping (String) -> Void = { _ in }, menu: @escaping (String) -> [DGMenuOption] = { _ in [] }, textUpdated: @escaping (String, String) -> Void = { _, _ in }, open: @escaping (String) -> ViewController? = { _ in nil }, perform: @escaping (String, ViewController) -> Void = { _, _ in }) -> ViewController {
+func dgController(context: AccountContext, page: DGSettingsPage, title: String, focusKey: String?, entries: @escaping () -> [DGListEntry] = { [] }, searchEntries: ((String) -> [DGListEntry])? = nil, restartRequiredKeys: Set<String> = [], disabledToggleHint: String? = nil, additionalUpdates: Signal<Void, NoError> = .single(()), toggle: @escaping (String, Bool) -> Void = { _, _ in }, select: @escaping (String) -> Void = { _ in }, menu: @escaping (String) -> [DGMenuOption] = { _ in [] }, textUpdated: @escaping (String, String) -> Void = { _, _ in }, open: @escaping (String) -> ViewController? = { _ in nil }, perform: @escaping (String, ViewController) -> Void = { _, _ in }) -> ViewController {
     let focusTag = focusKey.map { DGSettingItemTag(key: $0) }
     let initialState = DGListState()
     let statePromise = ValuePromise(initialState, ignoreRepeated: true)
@@ -231,7 +235,7 @@ func dgController(context: AccountContext, page: DGSettingsPage, title: String, 
             performImpl?(key)
         }
     }, openMenu: { key in presentMenuImpl?(key) }, textUpdated: { key, value in
-        if page == .root && key == "settingsSearch" {
+        if (page == .root || searchEntries != nil) && key == "settingsSearch" {
             statePromise.set(stateValue.modify { state in
                 var state = state
                 state.searchQuery = value
@@ -259,13 +263,15 @@ func dgController(context: AccountContext, page: DGSettingsPage, title: String, 
             listEntries = dgSettingsSearchItems(query: state.searchQuery, hasIsland: DeviceMetrics.deviceHasAppBadge).enumerated().map { place, item in
                 return .searchResult(1000 + Int32(place), 0, "search:" + item.id, dgLocalized(item.title, languageCode: languageCode), item.path(languageCode: languageCode))
             }
-            if listEntries.isEmpty {
-                listEntries = [.info(999, 0, dgLocalized("Ничего не найдено", languageCode: languageCode))]
-            }
+        } else if let searchEntries {
+            listEntries = searchEntries(state.searchQuery)
         } else {
             listEntries = entries().map { $0.localized(languageCode: languageCode) }
         }
-        if page == .root {
+        if page == .root || searchEntries != nil {
+            if listEntries.isEmpty {
+                listEntries = [.info(999, 0, dgLocalized("Ничего не найдено", languageCode: languageCode))]
+            }
             listEntries.insert(.input(-3, -2, "settingsSearch", state.searchQuery, dgLocalized("Поиск", languageCode: languageCode)), at: 0)
         }
         // Scroll to a linked row by index: on open the list builds nodes only for the visible area plus 500 pt, and a lookup

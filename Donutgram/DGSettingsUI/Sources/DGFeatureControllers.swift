@@ -355,7 +355,7 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(37, 3, "hideAIFeatures", "Скрыть функции ИИ", s.hideAIFeatures, true),
             .toggle(38, 3, "hidePhoneNumberInChatTitle", "Скрыть номер в заголовке чата", s.hidePhoneNumberInChatTitle, true),
             .toggle(39, 3, "convertPrices", "Конвертер валют", s.convertPrices, true),
-            .menu(40, 3, "priceCurrency", "Конвертировать в", s.priceCurrency.isEmpty ? "Автоматически" : s.priceCurrency),
+            .disclosure(40, 3, "priceCurrency", "Конвертировать в", s.priceCurrency.isEmpty ? "Автоматически" : s.priceCurrency),
             .header(42, 4, "ОТПРАВКА"),
             .toggle(43, 4, "removeLinkPreviews", "Отправлять без превью ссылок", s.removeLinkPreviews, true),
             .toggle(44, 4, "scheduleDial", "Быстрая отложенная отправка", s.scheduleDial, true),
@@ -397,27 +397,12 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
         default: break
         }
     }, select: { key in
-        if let code = dgMenuChoice(key, of: "priceCurrency") {
-            s.priceCurrency = code == "auto" ? "" : String(code)
-        } else if let value = dgMenuChoice(key, of: "channelBottomButton").flatMap({ Int($0) }), let button = DGSimpleSettings.ChannelBottomButton(rawValue: value) {
+        if let value = dgMenuChoice(key, of: "channelBottomButton").flatMap({ Int($0) }), let button = DGSimpleSettings.ChannelBottomButton(rawValue: value) {
             s.channelBottomButton = button
         } else if let value = dgMenuChoice(key, of: "channelJoinAction").flatMap({ Int($0) }), let action = DGSimpleSettings.ChannelJoinAction(rawValue: value) {
             s.channelJoinAction = action
         }
     }, menu: { key in
-        if key == "priceCurrency" {
-            let primary = ["RUB", "USD", "EUR", "UAH", "CNY", "USDT", "GRAM", "KZT", "BYN", "GBP", "JPY", "TRY", "PLN", "GEL", "AED", "BTC", "ETH", "USDC", "SOL"]
-            let locale = Locale(identifier: context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode })
-            let others = DGSimpleSettings.conversionCurrencies.filter { !primary.contains($0) }.sorted()
-            let names = ["GRAM": "Gram (TON)", "USDT": "Tether", "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "USDC": "USD Coin"]
-            var result = [DGMenuOption(key: "priceCurrency:auto", title: "Автоматически", isSelected: s.priceCurrency.isEmpty)]
-            for code in primary + others {
-                let name = names[code] ?? locale.localizedString(forCurrencyCode: code)
-                let title = name.map { code + " · " + $0 } ?? code
-                result.append(DGMenuOption(key: "priceCurrency:" + code, title: title, isSelected: s.priceCurrency == code, separatorBefore: code == "RUB" || code == others.first))
-            }
-            return result
-        }
         guard key == "channelBottomButton" else {
             return []
         }
@@ -428,6 +413,41 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             DGMenuOption(key: "channelJoinAction:\(action.rawValue)", title: dgChannelJoinActionTitle(action), isSelected: s.channelJoinAction == action, separatorBefore: action == .addToNews)
         }
         return memberOptions + joinOptions
+    }, open: { key in
+        key == "priceCurrency" ? dgCurrencyController(context: context) : nil
+    })
+}
+
+private func dgCurrencyController(context: AccountContext) -> ViewController {
+    let settings = DGSimpleSettings.shared
+    let languageCode = context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode }
+    let locale = Locale(identifier: languageCode)
+    let primary = ["RUB", "USD", "EUR", "UAH", "CNY", "USDT", "GRAM", "KZT", "BYN", "GBP", "JPY", "TRY", "PLN", "GEL", "AED", "BTC", "ETH", "USDC", "SOL"]
+    let others = DGSimpleSettings.conversionCurrencies.filter { !primary.contains($0) }.sorted()
+    let names = ["GRAM": "Gram (TON)", "USDT": "Tether", "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "USDC": "USD Coin"]
+    let automatic = dgLocalized("Автоматически", languageCode: languageCode)
+    let searchLocales = [Locale(identifier: "ru"), Locale(identifier: "en")]
+    let currencies = ([""] + primary + others).enumerated().map { index, code -> (id: Int32, code: String, title: String, words: [String]) in
+        if code.isEmpty {
+            return (0, code, automatic, dgSettingsSearchWords(automatic + " автоматически automatic"))
+        }
+        let name = names[code] ?? locale.localizedString(forCurrencyCode: code)
+        let title = name.map { code + " · " + $0 } ?? code
+        let aliases = code == "GRAM" ? "грам тон" : searchLocales.compactMap { $0.localizedString(forCurrencyCode: code) }.joined(separator: " ")
+        return (Int32(index), code, title, dgSettingsSearchWords(title + " " + aliases))
+    }
+    return dgController(context: context, page: .messages, title: "Конвертировать в", focusKey: nil, searchEntries: { query in
+        let words = dgSettingsSearchWords(query)
+        let selected = settings.priceCurrency
+        return currencies.compactMap { currency in
+            guard words.allSatisfy({ word in currency.words.contains { $0.hasPrefix(word) } }) else { return nil }
+            return .choice(currency.id, currency.code.isEmpty ? 0 : 1, currency.code, currency.title, currency.code == selected)
+        }
+    }, perform: { key, controller in
+        controller.view.endEditing(true)
+        guard key != "dismissSearchKeyboard" else { return }
+        settings.priceCurrency = key
+        controller.navigationController?.popViewController(animated: true)
     })
 }
 
