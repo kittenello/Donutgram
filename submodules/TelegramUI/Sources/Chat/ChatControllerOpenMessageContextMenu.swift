@@ -60,8 +60,8 @@ extension ChatControllerImpl {
                 peerMessageSelectedReactions(context: self.context, message: EngineMessage(topMessage)),
                 topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
                 ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager),
-                DGSimpleSettings.shared.favoriteVideos && FavoriteVideoMessages.file(in: topMessage) != nil
-                    ? FavoriteVideoMessages.contains(self.context.account.postbox, id: topMessage.id)
+                DGSimpleSettings.shared.favoriteVideos && DGFavoriteVideoMessages.file(in: topMessage) != nil
+                    ? DGFavoriteVideoMessages.contains(self.context.engine.messages, id: topMessage.id)
                     : .single(false)
             ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips, isFavoriteVideo in
                 guard let self else {
@@ -72,7 +72,7 @@ extension ChatControllerImpl {
                 
                 var actions = actions
                 if DGSimpleSettings.shared.favoriteVideos, case let .list(items) = actions.content,
-                   let file = FavoriteVideoMessages.file(in: topMessage),
+                   let file = DGFavoriteVideoMessages.file(in: topMessage),
                    !self.presentationInterfaceState.copyProtectionEnabled,
                    !self.presentationInterfaceState.myCopyProtectionEnabled {
                     let sourceFrame = node.view.convert(frame, to: nil)

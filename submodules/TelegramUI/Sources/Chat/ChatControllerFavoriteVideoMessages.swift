@@ -4,7 +4,6 @@ import AppBundle
 import SwiftSignalKit
 import Display
 import TelegramCore
-import Postbox
 import PhotoResources
 import AccountContext
 import ChatPresentationInterfaceState
@@ -14,7 +13,7 @@ import QuickShareScreen
 import UndoUI
 
 extension ChatControllerImpl {
-    func favoriteVideoMenuItems(message: Message, file: TelegramMediaFile, isSaved: Bool, sourceFrame: CGRect) -> [ContextMenuItem] {
+    func favoriteVideoMenuItems(message: EngineRawMessage, file: TelegramMediaFile, isSaved: Bool, sourceFrame: CGRect) -> [ContextMenuItem] {
         let messageId = message.id
         let strings = self.presentationData.strings
         let title = isSaved ? strings.Stickers_RemoveFromFavorites : strings.Stickers_AddToFavorites
@@ -24,7 +23,7 @@ extension ChatControllerImpl {
         }, action: { [weak self] controller, dismiss in
             let save: () -> Void = { [weak self] in
                 guard let self else { return }
-                let _ = (FavoriteVideoMessages.set(self.context.account.postbox, id: messageId, saved: !isSaved)
+                let _ = (DGFavoriteVideoMessages.set(self.context.engine.messages, id: messageId, saved: !isSaved)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] changed in
                     guard let self else { return }
                     if !changed {
@@ -33,7 +32,7 @@ extension ChatControllerImpl {
                         let text = FavoriteVideoMessageText.localized(strings, "Кружок удалён из избранного", "Video Note Removed from Favorites")
                         self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: 4.0, customUndoText: strings.Undo_Undo), elevatedLayout: false, animateInAsReplacement: false, action: { [weak self] action in
                             guard let self, case .undo = action else { return false }
-                            let _ = FavoriteVideoMessages.set(self.context.account.postbox, id: messageId, saved: true).startStandalone()
+                            let _ = DGFavoriteVideoMessages.set(self.context.engine.messages, id: messageId, saved: true).startStandalone()
                             return true
                         }), in: .window(.root))
                     } else {
@@ -50,16 +49,14 @@ extension ChatControllerImpl {
         })), .separator]
     }
 
-    private func presentFavoriteVideoSavedToast(message: Message, file: TelegramMediaFile, sourceFrame: CGRect) {
+    private func presentFavoriteVideoSavedToast(message: EngineRawMessage, file: TelegramMediaFile, sourceFrame: CGRect) {
         let text = FavoriteVideoMessageText.localized(self.presentationData.strings, "Кружок добавлен в избранное", "Video Note Added to Favorites")
         let thumbnailSize = CGSize(width: 96.0, height: 96.0)
-        let thumbnail = mediaGridMessageVideo(
-            postbox: self.context.account.postbox,
+        let thumbnail = chatMessageVideoThumbnail(
+            account: self.context.account,
             userLocation: .peer(message.id.peerId),
-            videoReference: .message(message: MessageReference(message), media: file),
-            synchronousLoad: true,
-            nilForEmptyResult: true,
-            useMiniThumbnailIfAvailable: true
+            fileReference: .message(message: MessageReference(message), media: file),
+            synchronousLoads: true
         )
         |> map { transform -> UIImage? in
             let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: (file.dimensions?.cgSize ?? thumbnailSize).aspectFilled(thumbnailSize), boundingSize: thumbnailSize, intrinsicInsets: .zero)
@@ -110,10 +107,10 @@ extension ChatControllerImpl {
                 return
             }
         }
-        let _ = (self.context.account.postbox.transaction { FavoriteVideoMessages.availableMessage($0, id: id) }
+        let _ = (DGFavoriteVideoMessages.availableMessage(self.context.engine.messages, id: id)
         |> deliverOnMainQueue).startStandalone(next: { [weak self] message in
             guard let self else { return }
-            guard let message, let file = FavoriteVideoMessages.file(in: message) else {
+            guard let message, let file = DGFavoriteVideoMessages.file(in: message) else {
                 self.presentFavoriteVideoUnavailable()
                 return
             }

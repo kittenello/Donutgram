@@ -386,7 +386,7 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
             return
         }
         guard self.favoriteVideosDisposable == nil else { return }
-        self.favoriteVideosDisposable = (FavoriteVideoMessages.messages(self.context.account.postbox)
+        self.favoriteVideosDisposable = (DGFavoriteVideoMessages.messages(self.context.engine.messages)
         |> deliverOnMainQueue).start(next: { [weak self] messages in
             guard let self else { return }
             self.favoriteVideos = messages
@@ -416,7 +416,7 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
             inputInteraction: self.favoriteVideoInteraction,
             subject: .recent,
             items: self.favoriteVideos.compactMap { message in
-                guard let file = FavoriteVideoMessages.file(in: message) else { return nil }
+                guard let file = DGFavoriteVideoMessages.file(in: message) else { return nil }
                 return GifPagerContentComponent.Item(file: .message(message: MessageReference(message), media: file), contextResult: nil, sourceMessageId: message.id)
             },
             isLoading: false,
@@ -460,13 +460,13 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
             }, action: { [weak self] _, dismiss in
                 dismiss(.default)
                 guard let self else { return }
-                let postbox = self.context.account.postbox
-                let _ = (FavoriteVideoMessages.set(postbox, id: id, saved: false)
+                let engine = self.context.engine.messages
+                let _ = (DGFavoriteVideoMessages.set(engine, id: id, saved: false)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
                     let text = FavoriteVideoMessageText.localized(strings, "Кружок удалён из избранного", "Video Note Removed from Favorites")
                     self?.interaction?.presentController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 4.0, customUndoText: strings.Undo_Undo), elevatedLayout: false, animateInAsReplacement: false, action: { action in
                         guard case .undo = action else { return false }
-                        let _ = FavoriteVideoMessages.set(postbox, id: id, saved: true).startStandalone()
+                        let _ = DGFavoriteVideoMessages.set(engine, id: id, saved: true).startStandalone()
                         return true
                     }), nil)
                 })

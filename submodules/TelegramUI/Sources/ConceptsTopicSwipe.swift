@@ -6,7 +6,6 @@ import ObjectiveC
 import Display
 import AsyncDisplayKit
 import SwiftSignalKit
-import Postbox
 import TelegramCore
 import AccountContext
 import AvatarNode
@@ -392,7 +391,7 @@ final class ConceptsTopicSwipeSession: NSObject {
         }
     }
 
-    private static func snippet(_ message: Message) -> String {
+    private static func snippet(_ message: EngineRawMessage) -> String {
         var text = message.text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         if text.isEmpty {
             for media in message.media {
@@ -435,66 +434,44 @@ final class ConceptsTopicSwipeSession: NSObject {
         let preferredId = listNode.nextChannelToRead?.peer.id
         let accountPeerId = self.context.account.peerId
         let filterId = self.chatController()?.currentChatListFilter
-        let postbox = self.context.account.postbox
+        let engine = self.context.engine
         self.isLoadingCandidates = true
 
-        let predicateSignal: Signal<ChatListFilterPredicate?, NoError>
+        let filterSignal: Signal<ChatListFilterData?, NoError>
         if let filterId {
-            predicateSignal = self.context.engine.peers.currentChatListFilters()
+            filterSignal = engine.peers.currentChatListFilters()
             |> take(1)
-            |> map { filters -> ChatListFilterPredicate? in
+            |> map { filters -> ChatListFilterData? in
                 for filter in filters {
                     if case let .filter(id, _, _, data) = filter, id == filterId {
-                        return chatListFilterPredicate(filter: data, accountPeerId: accountPeerId)
+                        return data
                     }
                 }
                 return nil
             }
         } else {
-            predicateSignal = .single(nil)
+            filterSignal = .single(nil)
         }
 
-        let _ = (predicateSignal
-        |> mapToSignal { predicate -> Signal<[Candidate], NoError> in
-            return postbox.transaction { transaction -> [Candidate] in
-                let peerIds = transaction.getUnreadChatListPeerIds(groupId: .root, filterPredicate: predicate, additionalFilter: nil, stopOnFirstMatch: false)
-                var result: [(Candidate, ChatListIndex)] = []
-                for peerId in peerIds where peerId != currentPeerId {
-                    guard let peer = transaction.getPeer(peerId), let readState = transaction.getCombinedPeerReadState(peerId), readState.count > 0, let (_, index) = transaction.getPeerChatListIndex(peerId) else {
-                        continue
+        let _ = (filterSignal
+        |> mapToSignal { data in
+            engine.messages.unreadChatPreviews(excluding: currentPeerId, preferredId: preferredId, filter: data.map { chatListFilterPredicate(filter: $0, accountPeerId: accountPeerId) })
+        }
+        |> map { previews -> [Candidate] in
+            previews.map { preview in
+                var candidate = Candidate(peer: preview.peer, unreadCount: preview.unreadCount, snippet: preview.message.map { ConceptsTopicSwipeSession.snippet($0) } ?? "", isMuted: preview.isMuted)
+                if let message = preview.message {
+                    candidate.timestamp = message.timestamp
+                    if case .legacyGroup = preview.peer {
+                        candidate.author = message.flags.contains(.Incoming) ? message.author.map { EnginePeer($0).compactDisplayTitle } : "You"
+                    } else if case let .channel(channel) = preview.peer, case .group = channel.info {
+                        candidate.author = message.flags.contains(.Incoming) ? message.author.map { EnginePeer($0).compactDisplayTitle } : "You"
                     }
-                    var isMuted = false
-                    if let settings = transaction.getPeerNotificationSettings(id: peerId) as? TelegramPeerNotificationSettings, case .muted = settings.muteState {
-                        isMuted = true
-                    }
-                    var candidate = Candidate(peer: EnginePeer(peer), unreadCount: Int(readState.count), snippet: "", isMuted: isMuted)
-                    if let topIndex = transaction.getTopPeerMessageIndex(peerId: peerId), let message = transaction.getMessage(topIndex.id) {
-                        candidate = Candidate(peer: candidate.peer, unreadCount: candidate.unreadCount, snippet: ConceptsTopicSwipeSession.snippet(message), isMuted: isMuted)
-                        candidate.timestamp = message.timestamp
-                        if let channel = peer as? TelegramChannel, case .group = channel.info {
-                            candidate.author = message.flags.contains(.Incoming) ? message.author.flatMap { EnginePeer($0).compactDisplayTitle } : "You"
-                        } else if peer is TelegramGroup {
-                            candidate.author = message.flags.contains(.Incoming) ? message.author.flatMap { EnginePeer($0).compactDisplayTitle } : "You"
-                        }
-                        for media in message.media {
-                            if let image = media as? TelegramMediaImage, let representation = image.representations.first(where: { $0.dimensions.width >= 60 }) ?? image.representations.last, let path = postbox.mediaBox.completedResourcePath(representation.resource) {
-                                candidate.thumbnail = UIImage(contentsOfFile: path)
-                            }
-                        }
-                    }
-                    result.append((candidate, index))
                 }
-                result.sort(by: { lhs, rhs in
-                    if lhs.0.isMuted != rhs.0.isMuted {
-                        return !lhs.0.isMuted
-                    }
-                    return lhs.1 > rhs.1
-                })
-                var candidates = result.map { $0.0 }
-                if let preferredId, let index = candidates.firstIndex(where: { $0.peer.id == preferredId && !$0.isMuted }) {
-                    candidates.insert(candidates.remove(at: index), at: 0)
+                if let path = preview.thumbnailPath {
+                    candidate.thumbnail = UIImage(contentsOfFile: path)
                 }
-                return Array(candidates.prefix(30))
+                return candidate
             }
         }
         |> deliverOnMainQueue).startStandalone(next: { [weak self] candidates in
@@ -1061,7 +1038,7 @@ final class ConceptsTopicSwipeSession: NSObject {
         guard let chat = controller as? ChatControllerImpl, chat.isNodeLoaded else {
             return false
         }
-        var last: MessageIndex?
+        var last: EngineMessage.Index?
         chat.chatDisplayNode.historyNode.forEachItemNode { node in
             if let itemNode = node as? ChatMessageItemView, let item = itemNode.item, last == nil || item.message.index > last! {
                 last = item.message.index
@@ -1077,7 +1054,7 @@ final class ConceptsTopicSwipeSession: NSObject {
     }
 
     static func scrollToEnd(_ chat: ChatControllerImpl, animated: Bool = false) {
-        var last: MessageIndex?
+        var last: EngineMessage.Index?
         chat.chatDisplayNode.historyNode.forEachItemNode { node in
             if let itemNode = node as? ChatMessageItemView, let item = itemNode.item {
                 let index = item.message.index
@@ -1095,7 +1072,7 @@ final class ConceptsTopicSwipeSession: NSObject {
         guard let preview = preview as? ChatControllerImpl, preview.isNodeLoaded else {
             return
         }
-        var frames: [MessageId: (Int, Int)] = [:]
+        var frames: [EngineMessage.Id: (Int, Int)] = [:]
         preview.chatDisplayNode.historyNode.forEachItemNode { node in
             if let itemNode = node as? ChatMessageAnimatedStickerItemNode, let item = itemNode.item, let animation = itemNode.animationNode as? AnimatedStickerNode, animation.currentFrameCount > 0 {
                 frames[item.message.id] = (animation.currentFrameIndex, animation.currentFrameCount)
@@ -1109,8 +1086,8 @@ final class ConceptsTopicSwipeSession: NSObject {
         }
     }
 
-    static func messageAnchors(_ controller: ChatController?) -> [MessageId: CGFloat] {
-        var result: [MessageId: CGFloat] = [:]
+    static func messageAnchors(_ controller: ChatController?) -> [EngineMessage.Id: CGFloat] {
+        var result: [EngineMessage.Id: CGFloat] = [:]
         guard let controller = controller as? ChatControllerImpl else {
             return result
         }
