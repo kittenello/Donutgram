@@ -164,7 +164,8 @@ def ui_page(value):
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("/", "\\/").encode("utf-8")
     except (ValueError, RecursionError) as error:
         raise ValidationError("ui page contains nonfinite or recursive data") from error
-    require(len(encoded) <= 65536, "ui page json limit")
+    envelope = b'{"id":9007199254740991,"method":"ui.render","params":' + encoded + b'}'
+    require(len(envelope) <= 65536, "ui page json limit including the request envelope")
     ui_identifier(value["id"])
     ui_text(value["title"], 200, minimum=1)
     seen = set()

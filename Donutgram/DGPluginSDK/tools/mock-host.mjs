@@ -277,6 +277,7 @@ function host(method, params) {
 function* walkNodes(nodes) { for (const node of nodes) { yield node; if (node.children) yield* walkNodes(node.children); } }
 let requestCount = 0;
 context.__dgNative = (json) => {
+  if (Buffer.byteLength(json) > 65536) throw new RangeError('request_limit');
   requestCount++;
   const envelope = JSON.parse(json);
   let response;

@@ -559,6 +559,17 @@ class SDKTests(unittest.TestCase):
         with self.assertRaises(tool.ValidationError):
             tool.mock_test(source, SDK / "tests/public-repository.json")
 
+    def test_page_size_reserves_the_native_envelope(self):
+        page = {"id": "page", "title": "page", "nodes": [
+            {"id": "i" + str(i), "type": "text", "text": "a" * 4096} for i in range(16)
+        ]}
+        page["nodes"][-1]["text"] = "a" * 3300
+        tool.ui_page(page)
+        page["nodes"][-1]["text"] = "a" * 3470
+        self.assertEqual(len(json.dumps(page, separators=(",", ":"))), 65530)
+        with self.assertRaisesRegex(tool.ValidationError, "request envelope"):
+            tool.ui_page(page)
+
     def test_mock_rejects_invalid_patches_even_if_expected(self):
         for slot, data, patch in [
             ("outgoing", {"text": "test", "cancelled": False}, {"text": " "}),
