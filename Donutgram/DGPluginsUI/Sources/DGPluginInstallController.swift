@@ -243,7 +243,10 @@ final class DGPluginInstallController: ViewController, UIGestureRecognizerDelega
         self.enabledLabel.textColor = theme.list.itemPrimaryTextColor
         self.enabledSwitch.onTintColor = theme.list.itemAccentColor
         self.enabledSwitch.isEnabled = !self.busy && self.manager.globallyEnabled
-        if !self.manager.globallyEnabled { self.enabledSwitch.setOn(false, animated: false) }
+        if !self.manager.globallyEnabled {
+            let grants = Set((existing?.grants ?? []).map(DGPluginPolicy.permissionKey))
+            self.enabledSwitch.setOn(update && existing?.enabled == true && self.package.manifest.permissions.allSatisfy { grants.contains(DGPluginPolicy.permissionKey($0)) }, animated: false)
+        }
         self.enabledSwitch.accessibilityLabel = self.enabledLabel.text
         self.enabledSwitch.isHidden = self.installedId != nil
         self.enabledLabel.isHidden = self.enabledSwitch.isHidden

@@ -1481,8 +1481,9 @@ public final class DGPluginManager {
                         account.grants.removeAll { !allowed.contains(DGPluginPolicy.permissionKey($0)) }
                         let granted = Set(account.grants.map(DGPluginPolicy.permissionKey))
                         let missing = package.manifest.permissions.contains { !granted.contains(DGPluginPolicy.permissionKey($0)) }
-                        account.needsUpdateConsent = key != self.accountKey && missing && (account.enabled || account.needsUpdateConsent == true) ? true : nil
-                        account.enabled = key != self.accountKey && account.enabled && !missing
+                        let preserve = key != self.accountKey || !self.coordinator.state.globallyEnabled
+                        account.needsUpdateConsent = preserve && missing && (account.enabled || account.needsUpdateConsent == true) ? true : nil
+                        account.enabled = preserve && account.enabled && !missing
                         account.lastError = nil
                         account.failures = 0
                         account.settings = try DGPluginPolicy.migratedSettings(account.settings, manifest: package.manifest)

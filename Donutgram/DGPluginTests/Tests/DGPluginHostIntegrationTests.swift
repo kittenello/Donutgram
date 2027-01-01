@@ -1700,6 +1700,21 @@ final class DGPluginHostIntegrationTests: XCTestCase {
         XCTAssertEqual(self.manager.installations.first(where: { $0.id == id })?.manifest.version, "1.0.0+first")
     }
 
+    func testPausedUpdatePreservesEnablementUntilNewConsentIsNeeded() throws {
+        let name = "dev.example.paused-" + UUID().uuidString.lowercased()
+        let id = try self.install(self.package(id: name, signed: true, body: ""))
+        try self.result { self.manager.setEnabled(id: id, enabled: true, completion: $0) }.get()
+        self.manager.setGloballyEnabled(false)
+        defer { self.manager.setGloballyEnabled(true) }
+        let update = try self.package(id: name, version: "2.0.0", signed: true, body: "")
+        _ = try self.result { self.manager.install(update, completion: $0) }.get()
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.enabled, true)
+        let ui = DGPluginPermission(capability: "ui.contribute", scope: "settings", reason: "settings")
+        let changed = try self.package(id: name, version: "3.0.0", permissions: [ui], signed: true, body: "")
+        _ = try self.result { self.manager.install(changed, completion: $0) }.get()
+        XCTAssertEqual(self.manager.installations.first { $0.id == id }?.state, .permissionRequired)
+    }
+
     func testUpdateKeepsOtherAccountsEnabledOnlyWithRequiredGrants() throws {
         let pluginId = "dev.example.accounts-" + UUID().uuidString.lowercased()
         let first = try self.package(id: pluginId, signed: true, body: "")
