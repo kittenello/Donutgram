@@ -13,7 +13,8 @@ a multifunctional ios client with deeper customization
 [swiftgram](https://github.com/Swiftgram/Telegram-iOS) ·
 [ayugram](https://github.com/AyuGram/AyuGramDesktop) ·
 [exteragram](https://github.com/exterasquad/exteragram) ·
-[inugram](https://github.com/teidesu/inugram)
+[inugram](https://github.com/teidesu/inugram) ·
+[patchgram](https://github.com/patchgram/ios)
 
 </div>
 
