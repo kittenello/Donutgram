@@ -985,7 +985,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                 }
                 self.saveCurrentItemEdits()
                 let id = self.pageModel.currentItem.uniqueId
-                let send = {
+                let send = { [controller] in
                     gallery.send(id, silentPosting, scheduleTime == 0 ? nil : scheduleTime, { [weak controller] in
                         controller?.dismissAfterGallerySend()
                     })
