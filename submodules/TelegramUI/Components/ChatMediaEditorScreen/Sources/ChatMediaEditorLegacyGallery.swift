@@ -497,7 +497,7 @@ public func makeChatMediaEditorGalleryController(context: AccountContext, parame
     let livePhotos = ChatMediaEditorLegacyLivePhotoAdapter(editingContext: editingContext, resolver: resolver)
 
     let sendSelected = parameters.sendSelected
-    let gallery = ChatMediaEditorGalleryConfiguration(
+    var gallery = ChatMediaEditorGalleryConfiguration(
         doneButton: chatMediaEditorGalleryDoneButton(isScheduledMessages: parameters.isScheduledMessages, isActionButtonDone: parameters.isActionButtonDone),
         hasSendMenu: parameters.hasSendMenu,
         hasTimer: parameters.hasTimer && !parameters.isFilePreview,
@@ -526,6 +526,13 @@ public func makeChatMediaEditorGalleryController(context: AccountContext, parame
         dismissAll: parameters.dismissAll,
         tabPolicy: parameters.isFilePreview ? .filePreview : (parameters.isCropOnly ? .cropOnly : .standard)
     )
+
+    if parameters.allowsRoundVideo {
+        gallery.allowsRoundVideo = { uniqueId in
+            guard let item = resolver.item(for: uniqueId) as? (NSObject & TGMediaEditableItem) else { return false }
+            return editingContext.price(for: item) == nil
+        }
+    }
 
     let getCaptionPanelView = parameters.getCaptionPanelView
     return ChatMediaEditorScreen(

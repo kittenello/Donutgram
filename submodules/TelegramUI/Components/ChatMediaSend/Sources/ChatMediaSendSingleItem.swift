@@ -65,6 +65,33 @@ public func chatMediaEditorVideoAdjustments(values: MediaEditorValues) -> VideoM
     return VideoMediaResourceAdjustments(data: data, digest: digest, isStory: false)
 }
 
+public func chatMediaCanSendRoundVideo(to peer: EnginePeer?) -> Bool {
+    guard let peer else { return false }
+    switch peer {
+    case let .channel(channel):
+        return channel.hasBannedPermission(.banSendInstantVideos) == nil
+    case let .legacyGroup(group):
+        return !group.hasBannedPermission(.banSendInstantVideos)
+    default:
+        return true
+    }
+}
+
+public func chatMediaRoundVideoValues(_ values: MediaEditorValues, duration: Double) -> MediaEditorValues? {
+    let bounds = CGRect(origin: .zero, size: values.originalDimensions.cgSize)
+    let crop = (values.cropRect.flatMap { $0.isEmpty ? nil : $0 } ?? bounds).intersection(bounds)
+    let side = min(crop.width, crop.height)
+    let start = max(0.0, values.videoTrimRange?.lowerBound ?? 0.0)
+    let end = min(duration, values.videoTrimRange?.upperBound ?? duration, start + 60.0)
+    guard duration.isFinite, start.isFinite, end > start, !crop.isNull, side >= 16.0 else {
+        return nil
+    }
+    let square = CGRect(x: crop.midX - side / 2, y: crop.midY - side / 2, width: side, height: side)
+    return values.withUpdatedCrop(rect: square, rotation: values.cropRotation, orientation: values.cropOrientation, mirroring: values.cropMirroring, perspective: values.cropPerspective)
+        .withUpdatedVideoTrimRange(start ..< end)
+        .withUpdatedQualityPreset(.videoMessage)
+}
+
 public func chatMediaEditorVideoDuration(values: MediaEditorValues, duration: Double) -> Double {
     let sourceDuration: Double
     if let trimRange = values.videoTrimRange {

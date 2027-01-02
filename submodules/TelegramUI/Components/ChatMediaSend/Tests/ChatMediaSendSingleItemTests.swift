@@ -153,6 +153,36 @@ final class ChatMediaEditorSendItemTests: XCTestCase {
         XCTAssertTrue((mediaReference?.media as? TelegramMediaImage)?.flags.contains(.hasStickers) == true)
     }
 
+    func testRoundVideoSend() throws {
+        let base = chatMediaEditorValues(peerId: testPeerId, originalDimensions: PixelDimensions(width: 1920, height: 1080), qualityPreset: .compressedMedium)
+        let values = try XCTUnwrap(chatMediaRoundVideoValues(base.withUpdatedVideoTrimRange(8.0 ..< 90.0), duration: 100.0))
+        XCTAssertEqual(values.cropRect, CGRect(x: 420, y: 0, width: 1080, height: 1080))
+        XCTAssertEqual(values.videoTrimRange, 8.0 ..< 68.0)
+        XCTAssertNil(chatMediaRoundVideoValues(base, duration: 0))
+        let store = ChatMediaEditorItemStore()
+        store.update("video") { $0.values = base }
+        var snapshot: ChatMediaEditorItemStore?
+        XCTAssertFalse(store.sendingRoundVideo("video", values: values) {
+            snapshot = store.sendStore
+            return false
+        })
+        XCTAssertTrue(store.sendStore === store)
+        XCTAssertEqual(store.entry(for: "video")?.values?.qualityPreset, .compressedMedium)
+        let capturedStore = try XCTUnwrap(snapshot)
+        let sendValues = try XCTUnwrap(mediaPickerChatMediaSendEditedValues(store: capturedStore, uniqueId: "video"))
+        for muted in [false, true] {
+            let result = ChatMediaEditorResult(media: .video(path: "/tmp/v.mp4", values: sendValues.withUpdatedVideoIsMuted(muted), duration: 100.0), thumbnail: testImage(192, 108), caption: NSAttributedString(), stickers: [])
+            let message = try XCTUnwrap(chatMediaEditorEnqueueMessage(result: result, forceHd: false, storeResourceData: { _, _ in }))
+            guard case let .message(_, _, _, reference, _, _, _, _, _, _) = message.message else { return XCTFail() }
+            let file = try XCTUnwrap(reference?.media as? TelegramMediaFile)
+            XCTAssertTrue(file.isInstantVideo)
+            XCTAssertFalse(file.isAnimated)
+            XCTAssertEqual(file.duration, 60.0)
+            let size = try XCTUnwrap(file.dimensions)
+            XCTAssertEqual(size.width, size.height)
+        }
+    }
+
     func testVideoMessage() throws {
         let values = chatMediaEditorValues(peerId: testPeerId, originalDimensions: PixelDimensions(width: 1920, height: 1080), qualityPreset: .compressedMedium)
         let result = ChatMediaEditorResult(media: .video(path: "/tmp/v.mp4", values: values, duration: 12.0), thumbnail: testImage(192, 108), caption: NSAttributedString(), stickers: [])
@@ -163,6 +193,7 @@ final class ChatMediaEditorSendItemTests: XCTestCase {
         let file = try XCTUnwrap(mediaReference?.media as? TelegramMediaFile)
         XCTAssertEqual(file.mimeType, "video/mp4")
         XCTAssertTrue(file.resource is LocalFileVideoMediaResource)
+        XCTAssertFalse(file.isInstantVideo)
         XCTAssertEqual(file.duration, 12.0)
     }
 

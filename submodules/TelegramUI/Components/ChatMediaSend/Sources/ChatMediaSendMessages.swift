@@ -160,6 +160,8 @@ func chatMediaSendLegacyConversionPreset(_ preset: MediaQualityPreset?) -> TGMed
         return TGMediaVideoConversionPresetCompressedHigh
     case .compressedVeryHigh:
         return TGMediaVideoConversionPresetCompressedVeryHigh
+    case .videoMessage:
+        return TGMediaVideoConversionPresetVideoMessage
     case .animation:
         return TGMediaVideoConversionPresetAnimation
     default:
@@ -167,11 +169,11 @@ func chatMediaSendLegacyConversionPreset(_ preset: MediaQualityPreset?) -> TGMed
     }
 }
 
-private func chatMediaSendVideoFile(resource: TelegramMediaResource, dimensions: PixelDimensions, duration: Double, estimatedSize: UInt, fileName: String, previewRepresentations: [TelegramMediaImageRepresentation], videoCover: TelegramMediaImage?, stickerFiles: [TelegramMediaFile], isAnimated: Bool = false) -> TelegramMediaFile {
+private func chatMediaSendVideoFile(resource: TelegramMediaResource, dimensions: PixelDimensions, duration: Double, estimatedSize: UInt, fileName: String, previewRepresentations: [TelegramMediaImageRepresentation], videoCover: TelegramMediaImage?, stickerFiles: [TelegramMediaFile], isAnimated: Bool = false, isRound: Bool = false) -> TelegramMediaFile {
     var fileAttributes: [TelegramMediaFileAttribute] = []
     fileAttributes.append(.FileName(fileName: fileName))
-    fileAttributes.append(.Video(duration: duration, size: dimensions, flags: [.supportsStreaming], preloadSize: nil, coverTime: nil, videoCodec: nil))
-    if isAnimated {
+    fileAttributes.append(.Video(duration: duration, size: dimensions, flags: isRound ? [.instantRoundVideo] : [.supportsStreaming], preloadSize: nil, coverTime: nil, videoCodec: nil))
+    if isAnimated && !isRound {
         fileAttributes.append(.Animated)
     }
     if estimatedSize > 10 * 1024 * 1024 {
@@ -196,7 +198,7 @@ func chatMediaSendEditedVideoFile(resource: TelegramMediaResource, values: Media
     let videoCover = cover.flatMap { chatMediaSendVideoCover($0, storeResourceData: storeResourceData) }
 
     let estimatedSize = TGMediaVideoConverter.estimatedSize(for: chatMediaSendLegacyConversionPreset(values.qualityPreset), duration: finalDuration, hasAudio: !values.videoIsMuted)
-    return chatMediaSendVideoFile(resource: resource, dimensions: finalDimensions, duration: finalDuration, estimatedSize: estimatedSize, fileName: fileName, previewRepresentations: previewRepresentations, videoCover: videoCover, stickerFiles: stickerFiles, isAnimated: values.videoIsMuted)
+    return chatMediaSendVideoFile(resource: resource, dimensions: finalDimensions, duration: finalDuration, estimatedSize: estimatedSize, fileName: fileName, previewRepresentations: previewRepresentations, videoCover: values.qualityPreset == .videoMessage ? nil : videoCover, stickerFiles: stickerFiles, isAnimated: values.videoIsMuted, isRound: values.qualityPreset == .videoMessage)
 }
 
 func chatMediaSendUneditedVideoConversionPreset(dimensions: CGSize) -> TGMediaVideoConversionPreset {
@@ -235,7 +237,7 @@ func chatMediaSendUneditedVideoFile(resource: TelegramMediaResource, dimensions:
 }
 
 func chatMediaSendVideoSendValues(_ values: MediaEditorValues) -> MediaEditorValues {
-    if values.videoIsMuted {
+    if values.videoIsMuted && values.qualityPreset != .videoMessage {
         return values.withUpdatedQualityPreset(.animation)
     } else {
         return values

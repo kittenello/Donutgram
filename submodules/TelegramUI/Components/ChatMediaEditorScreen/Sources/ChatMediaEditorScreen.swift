@@ -909,6 +909,14 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
             }
         }
 
+        private var canSendRoundVideo: Bool {
+            let item = self.pageModel.currentItem
+            let selected = self.selectionModel?.adapter.selectedIds() ?? []
+            return self.subject.isVideo && !item.isAnimation && self.subject.duration > 0
+                && (selected.isEmpty || selected == [item.uniqueId])
+                && self.controller?.gallery?.allowsRoundVideo?(item.uniqueId) == true
+        }
+
         private func presentSendMenu(sourceView: UIView?) {
             guard let controller = self.controller, let sourceView, !self.isSending, !controller.isDismissing else {
                 return
@@ -956,11 +964,13 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                 { [weak self] in
                     self?.sendWithTimer()
                 },
-                nil
+                self.canSendRoundVideo ? { [weak self] in
+                    self?.send(silentPosting: false, scheduleTime: 0, asRoundVideo: true)
+                } : nil
             )
         }
 
-        func send(silentPosting: Bool, scheduleTime: Int32) {
+        func send(silentPosting: Bool, scheduleTime: Int32, asRoundVideo: Bool = false) {
             guard let controller = self.controller, !self.isSending, !controller.isDismissing, !self.isInvalidated else {
                 return
             }
@@ -974,9 +984,22 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                     return
                 }
                 self.saveCurrentItemEdits()
-                let didSend = gallery.send(self.pageModel.currentItem.uniqueId, silentPosting, scheduleTime == 0 ? nil : scheduleTime, { [weak controller] in
-                    controller?.dismissAfterGallerySend()
-                })
+                let id = self.pageModel.currentItem.uniqueId
+                let send = {
+                    gallery.send(id, silentPosting, scheduleTime == 0 ? nil : scheduleTime, { [weak controller] in
+                        controller?.dismissAfterGallerySend()
+                    })
+                }
+                let didSend: Bool
+                if asRoundVideo {
+                    guard self.canSendRoundVideo, let values = chatMediaRoundVideoValues(self.mediaEditor.values, duration: self.subject.duration) else {
+                        HapticFeedback().error()
+                        return
+                    }
+                    didSend = self.pageModel.store.sendingRoundVideo(id, values: values, send: send)
+                } else {
+                    didSend = send()
+                }
                 if !didSend {
                     HapticFeedback().error()
                 } else if self.isGallerySendInProgress {

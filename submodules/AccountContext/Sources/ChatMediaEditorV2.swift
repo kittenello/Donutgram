@@ -64,6 +64,7 @@ public final class ChatMediaGalleryParameters {
     public let recipientName: String?
     public let isActionButtonDone: Bool
     public let isScheduledMessages: Bool
+    public var allowsRoundVideo = false
     public let hasSendMenu: Bool
     public let hasSilentPosting: Bool
     public let hasSchedule: Bool

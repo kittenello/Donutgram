@@ -1926,6 +1926,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 isFilePreview: isFilePreview,
                 isCropOnly: isPassport
             )
+            parameters.allowsRoundVideo = !isPassport && !isFilePreview && controller.preparedCompletion != nil && chatMediaCanSendRoundVideo(to: peer)
             guard let galleryController = context.sharedContext.makeChatMediaGalleryController(context: context, parameters: parameters) else {
                 return false
             }
@@ -2070,7 +2071,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
 
         private func sendThroughChatMediaSend(fromGallery: Bool, silently: Bool, scheduleTime: Int32?, animated: Bool, parameters: ChatSendMessageActionSheetController.SendParameters?, completion: @escaping () -> Void) -> Bool {
-            guard let controller = self.controller, let preparedCompletion = controller.preparedCompletion, let store = controller.chatMediaEditorItemStore, let interaction = controller.interaction else {
+            guard let controller = self.controller, let preparedCompletion = controller.preparedCompletion, let store = controller.chatMediaEditorItemStore?.sendStore, let interaction = controller.interaction else {
                 return false
             }
             let isPasteboard: Bool
