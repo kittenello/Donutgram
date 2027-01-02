@@ -44,6 +44,7 @@ public func chatMediaEditorRecipientName(context: AccountContext, peer: EnginePe
 
 public func presentChatMediaEditor(
     context: AccountContext,
+    recipient: EnginePeer? = nil,
     media: AnyMediaReference,
     initialTool: ChatMediaEditorInitialTool,
     initialCaption: NSAttributedString,
@@ -99,6 +100,7 @@ public func presentChatMediaEditor(
                 sendMessages(chatMediaEditorEnqueueMessages(context: context, result: result, forceHd: chatMediaEditorSendsForceHd, originalMediaReference: originalMediaReference?()), silentPosting, scheduleTime, isCaptionAbove)
             }
         )
+        controller.allowsSingleRoundVideo = chatMediaCanSendRoundVideo(to: recipient) && (media.media as? TelegramMediaFile)?.isAnimated == false
         present(controller, nil)
     })
 }

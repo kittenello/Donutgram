@@ -914,7 +914,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
             let selected = self.selectionModel?.adapter.selectedIds() ?? []
             return self.subject.isVideo && !item.isAnimation && self.subject.duration > 0
                 && (selected.isEmpty || selected == [item.uniqueId])
-                && self.controller?.gallery?.allowsRoundVideo?(item.uniqueId) == true
+                && (self.controller?.gallery?.allowsRoundVideo?(item.uniqueId) ?? self.controller?.allowsSingleRoundVideo ?? false)
         }
 
         private func presentSendMenu(sourceView: UIView?) {
@@ -1008,7 +1008,14 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                 return
             }
 
-            let values = self.captureCurrentValues()
+            var values = self.captureCurrentValues()
+            if asRoundVideo {
+                guard self.canSendRoundVideo, let round = chatMediaRoundVideoValues(values, duration: self.subject.duration) else {
+                    HapticFeedback().error()
+                    return
+                }
+                values = round
+            }
             let stickers = chatMediaSendCollectStickers(entities: values.entities)
             let caption = self.captionPanelView?.caption() ?? NSAttributedString()
             let isCaptionAbove = self.isCaptionAbove
@@ -1079,6 +1086,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
     let store: ChatMediaEditorItemStore
     let initialIndex: Int
     let isGallery: Bool
+    var allowsSingleRoundVideo = false
     let selection: ChatMediaEditorSelectionAdapter?
     let captions: ChatMediaEditorCaptionAdapter?
     let initialTool: ChatMediaEditorInitialTool
