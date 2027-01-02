@@ -32,6 +32,7 @@ final class DGListArguments {
     let toggle: (String, Bool) -> Void
     let select: (String) -> Void
     let open: (String) -> Void
+    var showExample: ((DGFeatureExample, String) -> Void)?
     let openMenu: (String) -> Void
     let textUpdated: (String, String) -> Void
     let toggleWhileDisabled: (String) -> Void
@@ -139,7 +140,13 @@ enum DGListEntry: ItemListNodeEntry {
         case let .header(_, _, title):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: title, sectionId: self.section)
         case let .toggle(_, _, key, title, value, enabled):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enableInteractiveChanges: enabled, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.toggle(key, $0) }, activatedWhileDisabled: { arguments.toggleWhileDisabled(key) }, tag: DGSettingItemTag(key: key, title: title))
+            let example = DGFeatureExample(rawValue: key).map { feature in
+                let language = arguments.context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+                return (label: dgLocalized("Как это работает", languageCode: language) + " — " + title, show: { () -> Void in
+                    arguments.showExample?(feature, title)
+                })
+            }
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enableInteractiveChanges: enabled, enabled: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { arguments.toggle(key, $0) }, activatedWhileDisabled: { arguments.toggleWhileDisabled(key) }, example: example, tag: DGSettingItemTag(key: key, title: title))
         case let .disclosure(_, _, key, title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: { arguments.open(key) }, tag: DGSettingItemTag(key: key, title: title))
         case let .choice(_, _, key, title, checked):
@@ -317,6 +324,14 @@ func dgController(context: AccountContext, page: DGSettingsPage, title: String, 
     pushControllerImpl = { [weak controller] pushed in
         controller?.view.endEditing(true)
         (controller?.navigationController as? NavigationController)?.pushViewController(pushed)
+    }
+    arguments.showExample = { [weak controller] feature, title in
+        guard let controller, controller.presentedViewController == nil else { return }
+        let sheet = DGFeatureExampleController(context: context, feature: feature, title: title) { [weak controller] in
+            guard let controller else { return }
+            context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: feature.url, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: controller.navigationController as? NavigationController, dismissInput: {})
+        }
+        controller.present(sheet, animated: true)
     }
     performImpl = { [weak controller] key in
         if let controller { perform(key, controller) }

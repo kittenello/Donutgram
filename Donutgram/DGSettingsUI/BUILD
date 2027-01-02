@@ -10,6 +10,8 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent",
+        "//submodules/MediaPlayer:UniversalMediaPlayer",
         "//submodules/TelegramUI/Components/News/NewsFeedSupport",
         "//submodules/UIKitRuntimeUtils",
         "//submodules/TelegramUI/Components/TabBarComponent:TabBarComponent",

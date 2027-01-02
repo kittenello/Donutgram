@@ -27,6 +27,16 @@ public func dgLocalized(_ text: String, languageCode: String) -> String {
 }
 
 private let dgEnglishStrings: [String: String] = [
+    "Как это работает": "How It Works",
+    "Открыть пост в канале": "Open Post in Channel",
+    "Понятно": "Got It",
+    "Загрузить видео ещё раз": "Retry Video",
+    "Сведите или разведите два пальца на панели стикеров, эмодзи или GIF, чтобы изменить размер сетки.": "Pinch in or out on the sticker, emoji or GIF panel to resize the grid.",
+    "Зажмите кружок и добавьте его в избранное. Откройте вкладку с кружками на панели стикеров, чтобы отправить его в другой чат.": "Press and hold a video message to add it to favorites. Open the video tab in the sticker panel to send it to another chat.",
+    "Выберите валюту в настройках. Нажмите на цену в сообщении, чтобы пересчитать её, или зажмите сообщение, чтобы увидеть все цены сразу.": "Choose a currency in settings. Tap a price to convert it or hold the message to see all its prices converted.",
+    "Зажмите кнопку отправки и проведите пальцем к отложенной отправке. Выберите время на шкале и отпустите палец.": "Hold the send button and slide to Schedule Message. Choose a time on the dial and lift your finger.",
+    "В конце чата потяните вверх. Листайте превью непрочитанных чатов или проведите по аватаркам, затем нажмите на нужный чат.": "Pull up at the end of a chat. Swipe through unread previews or slide across the avatars, then tap a chat to open it.",
+    "В группах рядом с вашими сообщениями появляются аватарки тех, кто их прочитал. Нажмите на аватарки, чтобы увидеть список.": "In groups, avatars appear next to your messages as people read them. Tap the avatars to see the list of readers.",
     "Форма фото профиля": "Profile Photo Shape",
     "Фигура": "Shape",
     "Блюр сообщений": "Message Bubble Blur",
