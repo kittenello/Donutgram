@@ -557,6 +557,7 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(12, 1, "regDate", "Показывать дату регистрации", s.showRegistrationDate, true),
             .toggle(13, 1, "chatDate", "Показывать дату создания чата", s.showChatCreationDate, true),
             .toggle(14, 1, "mutualContact", "Показывать взаимный контакт", s.showMutualContact, true),
+            .toggle(15, 1, "replaceInvisibleNames", "Заменять невидимые имена", s.replaceInvisibleNames, true),
             .toggle(16, 1, "hidePhoneNumber", "Скрыть номер телефона", s.hidePhoneNumber, true),
             .header(20, 2, "ВРЕМЯ В СЕТИ"),
             .toggle(21, 2, "relativeOnlineTime", "Относительное время онлайна", s.relativeOnlineTime, true),
@@ -575,6 +576,7 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
         case "dc": s.showDc = value
         case "regDate": s.showRegistrationDate = value
         case "chatDate": s.showChatCreationDate = value
+        case "replaceInvisibleNames": s.replaceInvisibleNames = value
         case "mutualContact": s.showMutualContact = value
         case "relativeOnlineTime": s.relativeOnlineTime = value
         case "approximateLastSeen": s.approximateLastSeen = value
@@ -1150,7 +1152,7 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.stickers, "hideStickerReplyColors")
     case "reactions":
         return (.stickers, "reactionsInChannels")
-    case "profileId", "dialogIdFormat", "dc", "regDate", "chatDate", "mutualContact", "relativeOnlineTime", "hidePhoneNumber", "premiumStatuses", "hideVerification":
+    case "profileId", "dialogIdFormat", "dc", "regDate", "chatDate", "mutualContact", "replaceInvisibleNames", "relativeOnlineTime", "hidePhoneNumber", "premiumStatuses", "hideVerification":
         return (.profiles, key)
     case "iconAndIsland":
         return (.root, key)

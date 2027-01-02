@@ -154,6 +154,7 @@ private let dgEnglishStrings: [String: String] = [
     "Относительное время онлайна": "Relative Last Seen Time",
     "Примерный онлайн": "Approximate Last Seen",
     "«Примерный онлайн» показывает вместо «был(а) недавно» время последнего нового сообщения человека в личном чате или общей группе, с отметкой ~. Отметка держится 3 дня, считаются только сообщения после включения.": "“Approximate Last Seen” shows the time of the person's latest new message in your private chat or a shared group, marked with ~, instead of “last seen recently”. The mark lasts 3 days, and only messages after you turn it on count.",
+    "Заменять невидимые имена": "Replace Invisible Names",
     "Скрыть номер телефона": "Hide Phone Number",
     "Отключить рекламу": "Disable Ads",
     "Предпросмотр": "Preview",

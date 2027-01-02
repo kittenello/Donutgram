@@ -305,6 +305,7 @@ public class ChatMessageForwardInfoNode: ASDisplayNode {
         let viaBotNodeLayout = TextNode.asyncLayout(maybeNode?.viaBotNode)
         
         return { context, presentationData, strings, type, peer, authorName, inlineBotName, psaType, storyData, originalDate, constrainedSize in
+            let authorName = authorName.map { dgDisplayTitle($0) }
             let fontSize = floor(presentationData.fontSize.baseDisplaySize * 14.0 / 17.0)
             let prefixFont = Font.regular(fontSize)
             let peerFont = Font.medium(fontSize)

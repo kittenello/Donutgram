@@ -115,7 +115,7 @@ public func messageTimestampStatusAuthorTitle(context: AccountContext, message: 
             }
         }
     }
-    return authorTitle
+    return authorTitle.map { dgDisplayTitle($0) }
 }
 
 public func stringForMessageTimestampStatus(

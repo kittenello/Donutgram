@@ -11,6 +11,24 @@ let settings = DGSimpleSettings(defaults: defaults)
 
 if mode == "write" {
     defaults.removePersistentDomain(forName: suiteName)
+    let hidden = "\u{2800}\u{3164}\u{ad}\u{200b}"
+    func name(_ first: String, _ last: String = "", phone: String? = nil, username: String? = nil) -> (first: String, last: String) {
+        return settings.displayNameParts(first: first, last: last, phone: phone, username: username)
+    }
+    check(settings.replaceInvisibleNames, "invisible names are replaced by default")
+    check(name("", phone: "123").first.isEmpty, "empty account names keep the native fallback")
+    check(name(hidden, "Smith", phone: "123") == ("", "Smith"), "visible surname wins")
+    check(name("A" + hidden + "B").first == "AB", "invisible characters are stripped")
+    check(name("\u{1f469}\u{200d}\u{1f4bb}").first.unicodeScalars.count == 3, "emoji joiners survive")
+    check(name(hidden, phone: "123", username: "test").first == "+123", "phone wins over username")
+    settings.hidePhoneNumber = true
+    check(name(hidden, phone: "123", username: "test").first == "@test", "hidden phones stay private")
+    settings.hidePhoneNumber = false
+    settings.hidePhoneNumberInChatTitle = true
+    check(name(hidden, phone: "+123").first == "invisible name", "chat title privacy is respected")
+    settings.hidePhoneNumberInChatTitle = false
+    settings.replaceInvisibleNames = false
+    check(name(hidden).first == hidden, "disabled replacement preserves raw characters")
     check(!settings.mediaPinch && !settings.favoriteVideos && !settings.scheduleDial && !settings.convertPrices && !settings.unreadSwipe, "new chat controls default to off")
     check(settings.priceCurrency.isEmpty, "currency follows the device by default")
     settings.mediaPinch = true
@@ -186,6 +204,7 @@ if mode == "write" {
     settings.ghostModeEnabled = true
     check(!settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "turning Ghost Mode back on preserves the user's warning preference")
     settings.ghostModeEnabled = false
+    check(!settings.replaceInvisibleNames, "name preference survives a restart")
     check(settings.stickerUnlock && settings.hideTrendingStickers && settings.hideTrendingEmoji && settings.hideAIFeatures && settings.hidePhoneNumberInChatTitle && settings.disableProfileMusicAutoplay, "media preferences survive a process restart")
     check(!settings.gifScrubber, "a switched-off GIF scrubber stays off after a process restart")
     check(settings.anonymousStickerPackData(accountId: 1001, fileId: 5001) == Data([1, 2, 3]), "sticker pack data survives process restart")

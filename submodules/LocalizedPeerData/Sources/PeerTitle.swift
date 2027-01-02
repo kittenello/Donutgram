@@ -8,9 +8,10 @@ public extension EnginePeer {
     var compactDisplayTitle: String {
         switch self {
         case let .user(user):
-            if let firstName = user.firstName, !firstName.isEmpty {
+            let (firstName, lastName) = user.dgDisplayNameParts
+            if !firstName.isEmpty {
                 return firstName
-            } else if let lastName = user.lastName, !lastName.isEmpty {
+            } else if !lastName.isEmpty {
                 return lastName
             } else if let _ = user.phone {
                 return "" //formatPhoneNumber("+\(phone)")
@@ -18,11 +19,11 @@ public extension EnginePeer {
                 return "Deleted Account"
             }
         case let .legacyGroup(group):
-            return group.title
+            return dgDisplayTitle(group.title)
         case let .channel(channel):
-            return channel.title
+            return dgDisplayTitle(channel.title, username: channel.addressName)
         case let .community(community):
-            return community.title
+            return dgDisplayTitle(community.title)
         case .secretChat:
             return ""
         }
@@ -34,8 +35,9 @@ public extension EnginePeer {
             if user.id.isReplies {
                 return strings.DialogList_Replies
             }
-            if let firstName = user.firstName, !firstName.isEmpty {
-                if let lastName = user.lastName, !lastName.isEmpty {
+            let (firstName, lastName) = user.dgDisplayNameParts
+            if !firstName.isEmpty {
+                if !lastName.isEmpty {
                     switch displayOrder {
                     case .firstLast:
                         return "\(firstName) \(lastName)"
@@ -45,7 +47,7 @@ public extension EnginePeer {
                 } else {
                     return firstName
                 }
-            } else if let lastName = user.lastName, !lastName.isEmpty {
+            } else if !lastName.isEmpty {
                 return lastName
             } else if let _ = user.phone {
                 return "" //formatPhoneNumber("+\(phone)")
@@ -53,11 +55,11 @@ public extension EnginePeer {
                 return strings.User_DeletedAccount
             }
         case let .legacyGroup(group):
-            return group.title
+            return dgDisplayTitle(group.title)
         case let .channel(channel):
-            return channel.title
+            return dgDisplayTitle(channel.title, username: channel.addressName)
         case let .community(community):
-            return community.title
+            return dgDisplayTitle(community.title)
         case .secretChat:
             return ""
         }

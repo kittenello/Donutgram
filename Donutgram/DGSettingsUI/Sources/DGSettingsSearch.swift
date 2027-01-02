@@ -195,6 +195,7 @@ let dgSettingsSearchCatalog: [DGSettingsSearchItem] = {
         ("regDate", "Показывать дату регистрации", "ИНФОРМАЦИЯ"),
         ("chatDate", "Показывать дату создания чата", "ИНФОРМАЦИЯ"),
         ("mutualContact", "Показывать взаимный контакт", "ИНФОРМАЦИЯ"),
+        ("replaceInvisibleNames", "Заменять невидимые имена", "ИНФОРМАЦИЯ"),
         ("hidePhoneNumber", "Скрыть номер телефона", "ИНФОРМАЦИЯ"),
         ("animateColoredProfileAvatar", "Анимация в профиле с цветом", "АНИМАЦИЯ АВАТАРКИ"),
         ("animatePlainProfileAvatar", "Анимация в профиле без цвета", "АНИМАЦИЯ АВАТАРКИ"),

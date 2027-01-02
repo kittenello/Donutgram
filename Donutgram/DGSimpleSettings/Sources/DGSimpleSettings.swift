@@ -229,6 +229,7 @@ public final class DGSimpleSettings {
         static let showDc = "donutgram.appearance.showDc"
         static let showRegistrationDate = "donutgram.appearance.showRegistrationDate"
         static let showChatCreationDate = "donutgram.appearance.showChatCreationDate"
+        static let replaceInvisibleNames = "donutgram.appearance.replaceInvisibleNames"
         static let showMutualContact = "donutgram.appearance.showMutualContact"
         static let confirmCalls = "donutgram.appearance.confirmCalls"
         static let disableGiftStarsRedirect = "donutgram.appearance.disableGiftStarsRedirect"
@@ -872,6 +873,11 @@ public final class DGSimpleSettings {
     public var showDc: Bool { get { bool(Key.showDc) } set { setBool(newValue, Key.showDc) } }
     public var showRegistrationDate: Bool { get { bool(Key.showRegistrationDate) } set { setBool(newValue, Key.showRegistrationDate) } }
     public var showChatCreationDate: Bool { get { bool(Key.showChatCreationDate) } set { setBool(newValue, Key.showChatCreationDate) } }
+    public var replaceInvisibleNames: Bool {
+        get { (self.defaults.object(forKey: Key.replaceInvisibleNames) as? Bool) ?? true }
+        set { setBool(newValue, Key.replaceInvisibleNames) }
+    }
+
     public var showMutualContact: Bool { get { bool(Key.showMutualContact) } set { setBool(newValue, Key.showMutualContact) } }
     public var confirmCalls: Bool { get { bool(Key.confirmCalls) } set { setBool(newValue, Key.confirmCalls) } }
     public var disableGiftStarsRedirect: Bool { get { bool(Key.disableGiftStarsRedirect) } set { setBool(newValue, Key.disableGiftStarsRedirect) } }
@@ -1565,4 +1571,51 @@ public struct DGMessagePreviewConfiguration: Equatable {
     public let mentionComma: Bool
     public let mentionAvatars: Bool
     public let forwardDate: Bool
+}
+
+extension DGSimpleSettings {
+    private static let hiddenNameCharacters: CharacterSet = {
+        var result = CharacterSet.controlCharacters
+        for range in [0x034f...0x034f, 0x115f...0x1160, 0x17b4...0x17b5, 0x2028...0x2029, 0x2800...0x2800, 0x3164...0x3164, 0xfe00...0xfe0e, 0xffa0...0xffa0] {
+            for value in range {
+                if let scalar = Unicode.Scalar(value) {
+                    result.insert(scalar)
+                }
+            }
+        }
+        result.remove(charactersIn: "\u{200c}\u{200d}")
+        return result
+    }()
+
+    private func cleanName(_ name: String) -> String {
+        var result = String.UnicodeScalarView()
+        var visible = false
+        for scalar in name.unicodeScalars {
+            if Self.hiddenNameCharacters.contains(scalar) || (scalar.properties.generalCategory == .unassigned && scalar.properties.isDefaultIgnorableCodePoint) {
+                continue
+            }
+            result.append(scalar)
+            if !scalar.properties.isWhitespace && !scalar.properties.isDefaultIgnorableCodePoint {
+                visible = true
+            }
+        }
+        guard visible else { return "" }
+        return result.count == name.unicodeScalars.count ? name : String(result).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func displayNameParts(first: String, last: String, phone: String?, username: @autoclosure () -> String?) -> (first: String, last: String) {
+        guard replaceInvisibleNames, !first.isEmpty || !last.isEmpty else { return (first, last) }
+        let given = cleanName(first)
+        let family = cleanName(last)
+        if !given.isEmpty || !family.isEmpty {
+            return (given, family)
+        }
+        if let phone, !phone.isEmpty, !hidePhoneNumber, !hidePhoneNumberInChatTitle {
+            return (phone.hasPrefix("+") ? phone : "+" + phone, "")
+        }
+        if let handle = username(), !handle.isEmpty {
+            return ("@" + handle, "")
+        }
+        return ("invisible name", "")
+    }
 }

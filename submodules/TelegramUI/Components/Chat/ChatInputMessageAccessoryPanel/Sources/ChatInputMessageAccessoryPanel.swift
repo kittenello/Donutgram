@@ -681,7 +681,7 @@ public final class ChatInputMessageAccessoryPanel: Component {
                         if let author = forwardInfo.author {
                             authorName = EnginePeer(author).displayTitle(strings: environment.strings, displayOrder: environment.nameDisplayOrder)
                         } else if let authorSignature = forwardInfo.authorSignature {
-                            authorName = authorSignature
+                            authorName = dgDisplayTitle(authorSignature)
                         }
                     } else if let author = self.messages.first?._asMessage().effectiveAuthor {
                         authorName = EnginePeer(author).displayTitle(strings: environment.strings, displayOrder: environment.nameDisplayOrder)
