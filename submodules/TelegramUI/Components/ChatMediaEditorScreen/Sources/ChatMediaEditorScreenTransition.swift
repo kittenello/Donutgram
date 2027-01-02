@@ -55,6 +55,7 @@ public func chatMediaEditorGalleryOutStyle(hasSourceView: Bool, swipeOffset: CGF
 
 public struct ChatMediaEditorGalleryConfiguration {
     public var doneButton: TGPhotoEditorDoneButton
+    public var allowsRoundVideo: ((String) -> Bool)?
     public var hasSendMenu: Bool
     public var hasTimer: Bool
     public var timers: ChatMediaEditorTimerAdapter?

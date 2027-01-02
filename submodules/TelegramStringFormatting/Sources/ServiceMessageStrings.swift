@@ -2101,7 +2101,7 @@ public func universalServiceMessageString(presentationData: (PresentationTheme, 
                 } else {
                     var compactPeerName = ""
                     if let authorSignature = message.forwardInfo?.authorSignature {
-                        compactPeerName = authorSignature
+                        compactPeerName = dgDisplayTitle(authorSignature)
                     } else if let author = message.forwardInfo?.author {
                         compactPeerName = EnginePeer(author).compactDisplayTitle
                     } else if let source = message.forwardInfo?.source {

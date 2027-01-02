@@ -29,6 +29,7 @@ import ShimmeringMask
 import StreamingTextReveal
 import DGSimpleSettings
 import WalletContext
+import CurrencyConversion
 
 private final class CachedChatMessageText {
     let text: String
@@ -104,6 +105,11 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
     private var quoteHighlightingNode: LinkHighlightingNode?
     
     private var linkProgressRange: NSRange?
+
+    private var currencyObserver: NSObjectProtocol?
+    private var currencyHidden = false
+    private var currencyHighlightView: CurrencyAmountHighlightView?
+    private var currencyAmounts: [(amount: MessageCurrencyAmount, rects: [CGRect])] = []
     private var linkProgressView: TextLoadingEffectView?
     private var linkProgressDisposable: Disposable?
     
@@ -221,6 +227,9 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
     }
     
     deinit {
+        if let observer = self.currencyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.linkPreviewOptionsDisposable?.dispose()
         self.linkProgressDisposable?.dispose()
         self.codeHighlightState?.disposable.dispose()
@@ -996,6 +1005,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                                 isTranslating = true
                             }
                             strongSelf.updateIsTranslating(isTranslating, showTextAsPlaceholder: showTextAsPlaceholder)
+                            strongSelf.updateCurrencyAmounts(item: item, isHidden: isTranslating || showTextAsPlaceholder)
                             
                             if let statusSizeAndApply {
                                 let statusNode = statusSizeAndApply.1(strongSelf.statusNode == nil ? .None : animation)
@@ -1225,6 +1235,113 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         return self.textNode.textNode.concealedSpoilerContains(CGPoint(x: point.x - textNodeFrame.minX, y: point.y - textNodeFrame.minY))
     }
 
+    private func updateCurrencyAmounts(item: ChatMessageBubbleContentItem, isHidden: Bool) {
+        var entries: [(amount: MessageCurrencyAmount, rects: [CGRect])] = []
+        self.currencyHidden = isHidden
+        let conversion = CurrencyConversion.shared
+        if conversion.isEnabled && self.currencyObserver == nil {
+            self.currencyObserver = NotificationCenter.default.addObserver(forName: CurrencyConversion.ratesUpdated, object: nil, queue: .main) { [weak self] _ in
+                guard let self, let current = self.item else { return }
+                self.updateCurrencyAmounts(item: current, isHidden: self.currencyHidden)
+            }
+        }
+        if conversion.isEnabled, !isHidden, !item.presentationData.isPreview, let attributedString = self.textNode.textNode.cachedLayout?.attributedString, attributedString.length != 0 {
+            let string = attributedString.string
+            let nsString = string as NSString
+            var excludedKeys: [NSAttributedString.Key] = [
+                TelegramTextAttributes.URL,
+                TelegramTextAttributes.PeerMention,
+                TelegramTextAttributes.PeerTextMention,
+                TelegramTextAttributes.BotCommand,
+                TelegramTextAttributes.Hashtag,
+                TelegramTextAttributes.BankCard,
+                TelegramTextAttributes.TonAddress
+            ].map { NSAttributedString.Key(rawValue: $0) }
+            if !self.displayContentsUnderSpoilers.value {
+                excludedKeys.append(NSAttributedString.Key(rawValue: TelegramTextAttributes.Spoiler))
+            }
+            func isExcluded(_ range: NSRange) -> Bool {
+                var found = false
+                attributedString.enumerateAttributes(in: range, options: [], using: { attributes, _, stop in
+                    if excludedKeys.contains(where: { attributes[$0] != nil }) {
+                        found = true
+                        stop.pointee = true
+                    }
+                })
+                return found
+            }
+            func isSpace(at index: Int) -> Bool {
+                if index < 0 || index >= nsString.length {
+                    return true
+                }
+                guard let scalar = UnicodeScalar(nsString.character(at: index)) else {
+                    return false
+                }
+                return CharacterSet.whitespacesAndNewlines.contains(scalar)
+            }
+            for amount in CurrencyAmountParser.amounts(in: string, limit: 60, distinct: false) where conversion.convertedValue(amount) != nil && !isExcluded(amount.range) {
+                var rects = self.textNode.textNode.glyphRects(in: amount.range)
+                if rects.isEmpty {
+                    continue
+                }
+                let padding: CGFloat = 3.0
+                for i in 0 ..< rects.count {
+                    let leading = i == 0 ? (isSpace(at: amount.range.location - 1) ? padding : 0.5) : padding
+                    let trailing = i == rects.count - 1 ? (isSpace(at: amount.range.location + amount.range.length) ? padding : 0.5) : padding
+                    rects[i] = CGRect(x: rects[i].minX - leading, y: rects[i].minY, width: rects[i].width + leading + trailing, height: rects[i].height)
+                }
+                entries.append((amount, rects))
+            }
+        }
+        self.currencyAmounts = entries
+        if entries.isEmpty {
+            self.currencyHighlightView?.overlayView.removeFromSuperview()
+            self.currencyHighlightView?.removeFromSuperview()
+            self.currencyHighlightView = nil
+            return
+        }
+        let view: CurrencyAmountHighlightView
+        if let current = self.currencyHighlightView {
+            view = current
+        } else {
+            view = CurrencyAmountHighlightView()
+            self.currencyHighlightView = view
+            self.containerNode.view.insertSubview(view, belowSubview: self.textNode.textNode.view)
+            self.containerNode.view.insertSubview(view.overlayView, aboveSubview: self.textNode.textNode.view)
+            view.glyphSnapshot = { [weak self] rect in
+                guard let self else {
+                    return nil
+                }
+                let textLayer = self.textNode.textNode.layer
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = UIScreen.main.scale
+                return UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
+                    context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+                    textLayer.render(in: context.cgContext)
+                }
+            }
+        }
+        view.frame = self.textNode.textNode.frame
+        view.overlayView.frame = self.textNode.textNode.frame
+        let incoming = item.message.effectivelyIncoming(item.context.account.peerId)
+        let color = incoming ? item.presentationData.theme.theme.chat.message.incoming.linkTextColor : item.presentationData.theme.theme.chat.message.outgoing.linkTextColor
+        let key = "\(item.message.stableId)-\(entries.map { $0.amount.source }.joined(separator: "|"))"
+        view.update(rects: entries.flatMap { $0.rects }, color: color, animationDelay: conversion.shouldAnimateHighlight(key: key) ? 0.15 : nil)
+    }
+
+    private func displayCurrencyTooltip(item: ChatMessageBubbleContentItem, amount: MessageCurrencyAmount, value: Double, currency: String, sourceRect: CGRect) {
+        CurrencyConversionTooltip.current?.dismiss()
+        let contentNode = CurrencyConversionTooltipContentNode(value: value, currency: currency, source: amount.source, baseFontSize: item.presentationData.fontSize.baseDisplaySize)
+        let tooltipController = TooltipController(content: .custom(contentNode), baseFontSize: item.presentationData.fontSize.baseDisplaySize, isBlurred: true, timeout: 3.0, dismissByTapOutside: true, dismissImmediatelyOnLayoutUpdate: true)
+        CurrencyConversionTooltip.current = tooltipController
+        item.controllerInteraction.presentController(tooltipController, TooltipControllerPresentationArguments(sourceNodeAndRect: { [weak self] in
+            guard let self else {
+                return nil
+            }
+            return (self, sourceRect)
+        }))
+    }
+
     override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         if case .tap = gesture {
         } else {
@@ -1265,6 +1382,16 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         
         let textNodeFrame = self.textNode.textNode.frame
         let textLocalPoint = CGPoint(x: point.x - textNodeFrame.minX, y: point.y - textNodeFrame.minY)
+        if case .tap = gesture, let item = self.item {
+            for entry in self.currencyAmounts {
+                if let rect = entry.rects.first(where: { $0.insetBy(dx: -4.0, dy: -4.0).contains(textLocalPoint) }), let converted = CurrencyConversion.shared.convertedValue(entry.amount) {
+                    let sourceRect = rect.offsetBy(dx: textNodeFrame.minX, dy: textNodeFrame.minY)
+                    return ChatMessageBubbleContentTapAction(content: .custom({ [weak self] in
+                        self?.displayCurrencyTooltip(item: item, amount: entry.amount, value: converted.value, currency: converted.currency, sourceRect: sourceRect)
+                    }), rects: entry.rects, hasLongTapAction: false)
+                }
+            }
+        }
         if let (index, attributes) = self.textNode.textNode.attributesAtPoint(textLocalPoint) {
             var rects: [CGRect]?
             let possibleNames: [String] = [

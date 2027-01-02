@@ -133,7 +133,7 @@ public final class ReplyAccessoryPanelNode: AccessoryPanelNode {
                     if let author = forwardInfo.author {
                         authorName = EnginePeer(author).displayTitle(strings: strings, displayOrder: nameDisplayOrder)
                     } else if let authorSignature = forwardInfo.authorSignature {
-                        authorName = authorSignature
+                        authorName = dgDisplayTitle(authorSignature)
                     }
                 } else if let author = message?.effectiveAuthor {
                     authorName = EnginePeer(author).displayTitle(strings: strings, displayOrder: nameDisplayOrder)

@@ -88,14 +88,14 @@ public struct DGVisualUsername: Codable, Equatable {
 
 /// One snapshot shared by the real tab bar and its settings preview.
 public struct DGTabBarLayout: Equatable {
-    public let hidden: Bool
+    public let profile: Bool
     public let contacts: Bool
     public let calls: Bool
     public let news: Bool
     public let wide: Bool
 
-    public init(hidden: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
-        self.hidden = hidden
+    public init(profile: Bool, contacts: Bool, calls: Bool, wide: Bool, news: Bool = false) {
+        self.profile = profile
         self.contacts = contacts
         self.calls = calls
         self.news = news
@@ -177,6 +177,7 @@ public final class DGSimpleSettings {
     }
 
     private enum Key {
+        static let avatarShapesEnabled = "donutgram.appearance.avatarShapesEnabled"
         static let wideChannelPosts = "donutgram.channels.widePosts"
         static let channelBottomButton = "donutgram.channels.bottomButton"
         static let channelJoinAction = "donutgram.channels.joinAction"
@@ -211,13 +212,12 @@ public final class DGSimpleSettings {
         static let ghostSendWithoutSound = "donutgram.ghost.sendWithoutSound"
         static let ghostSuggestForStories = "donutgram.ghost.suggestForStories"
         static let sendTelegramStatistics = "donutgram.privacy.sendTelegramStatistics"
-        static let settingsSectionsNoticeDismissed = "donutgram.settings.sectionsNoticeDismissed"
         static let bypassForwardRestrictions = "donutgram.spy.bypassForwardRestrictions"
         static let allowProtectedScreenshots = "donutgram.spy.allowProtectedScreenshots"
         static let visualPhoneEnabled = "donutgram.profile.visualPhoneEnabled"
         static let visualPhoneNumber = "donutgram.profile.visualPhoneNumber"
 
-        static let hideTabBar = "donutgram.appearance.hideTabBar"
+        static let showProfileTab = "donutgram.appearance.showProfileTab"
         static let showContactsTab = "donutgram.appearance.showContactsTab"
         static let hideNewsTab = "donutgram.appearance.hideNewsTab"
         static let showCallsTab = "donutgram.appearance.showCallsTab"
@@ -229,6 +229,7 @@ public final class DGSimpleSettings {
         static let showDc = "donutgram.appearance.showDc"
         static let showRegistrationDate = "donutgram.appearance.showRegistrationDate"
         static let showChatCreationDate = "donutgram.appearance.showChatCreationDate"
+        static let replaceInvisibleNames = "donutgram.appearance.replaceInvisibleNames"
         static let showMutualContact = "donutgram.appearance.showMutualContact"
         static let confirmCalls = "donutgram.appearance.confirmCalls"
         static let disableGiftStarsRedirect = "donutgram.appearance.disableGiftStarsRedirect"
@@ -302,6 +303,12 @@ public final class DGSimpleSettings {
         static let showOnlineIndicator = "donutgram.chats.showOnlineIndicator"
         static let hideGreetingSticker = "donutgram.chats.hideGreetingSticker"
         static let commaAfterMention = "donutgram.chats.commaAfterMention"
+        static let unreadSwipe = "donutgram.chats.unreadSwipe"
+        static let convertPrices = "donutgram.chats.convertPrices"
+        static let scheduleDial = "donutgram.chats.scheduleDial"
+        static let mediaPinch = "donutgram.chats.mediaPinch"
+        static let favoriteVideos = "donutgram.chats.favoriteVideos"
+        static let readerAvatars = "donutgram.chats.readerAvatars"
         static let mentionAvatars = "donutgram.chats.mentionAvatars"
         static let removePings = "donutgram.chats.removePings"
         // Removes the archive row entirely. Not the older "donutgram.chats.hideArchive": the stock
@@ -331,6 +338,13 @@ public final class DGSimpleSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+
+        if defaults.object(forKey: Key.avatarShapesEnabled) == nil {
+            let configured = defaults.object(forKey: "donutgram.appearance.avatarShape") != nil
+                || AvatarCategory.allCases.contains { defaults.object(forKey: $0.key) != nil }
+                || defaults.bool(forKey: "donutgram.appearance.showAvatarInShapePicker")
+            defaults.set(configured, forKey: Key.avatarShapesEnabled)
+        }
 
         if defaults.bool(forKey: Key.approximateLastSeen) && defaults.object(forKey: Key.approximateLastSeenStartedAt) == nil {
             defaults.set(Int32(Date().timeIntervalSince1970), forKey: Key.approximateLastSeenStartedAt)
@@ -434,6 +448,52 @@ public final class DGSimpleSettings {
         set { setBool(newValue, Key.saveProtectedStories) }
     }
 
+    public enum AvatarCategory: String, CaseIterable {
+        case people, bots, groups, channels, forums
+
+        fileprivate var key: String {
+            "donutgram.appearance.avatarShape." + self.rawValue
+        }
+    }
+
+    public func avatarShape(for category: AvatarCategory) -> Int {
+        if let value = self.defaults.object(forKey: category.key) as? Int {
+            return value
+        }
+        if category == .forums && self.defaults.object(forKey: "donutgram.appearance.avatarShape") == nil {
+            return 2
+        }
+        return self.avatarShape
+    }
+
+    public func setAvatarShape(_ value: Int, for category: AvatarCategory) {
+        self.setInteger(value, category.key)
+    }
+
+    public var avatarShapesEnabled: Bool {
+        get { bool(Key.avatarShapesEnabled) }
+        set { setBool(newValue, Key.avatarShapesEnabled) }
+    }
+
+    public var showAvatarInShapePicker: Bool {
+        get { bool("donutgram.appearance.showAvatarInShapePicker") }
+        set { setBool(newValue, "donutgram.appearance.showAvatarInShapePicker") }
+    }
+
+    public func resetAvatarShapes() {
+        self.defaults.set(false, forKey: Key.avatarShapesEnabled)
+        for category in AvatarCategory.allCases {
+            self.defaults.removeObject(forKey: category.key)
+        }
+        self.defaults.removeObject(forKey: "donutgram.appearance.avatarShape")
+        self.defaults.removeObject(forKey: "donutgram.appearance.showAvatarInShapePicker")
+        NotificationCenter.default.post(name: DGSimpleSettings.didChangeNotification, object: self)
+    }
+
+    public var avatarShape: Int {
+        get { integer("donutgram.appearance.avatarShape") }
+        set { setInteger(newValue, "donutgram.appearance.avatarShape") }
+    }
     public var avatarGlow: Bool {
         get { bool("donutgram.appearance.avatarGlow") }
         set { setBool(newValue, "donutgram.appearance.avatarGlow") }
@@ -543,7 +603,6 @@ public final class DGSimpleSettings {
     /// App analytics, service logs and call quality data for Telegram. Off by default.
     public var sendTelegramStatistics: Bool { get { bool(Key.sendTelegramStatistics) } set { setBool(newValue, Key.sendTelegramStatistics) } }
     /// The card on top of «Настройки Donutgram» that says the settings are now in sections, once it is closed.
-    public var settingsSectionsNoticeDismissed: Bool { get { bool(Key.settingsSectionsNoticeDismissed) } set { setBool(newValue, Key.settingsSectionsNoticeDismissed) } }
     public var bypassForwardRestrictions: Bool { get { bool(Key.bypassForwardRestrictions) } set { setBool(newValue, Key.bypassForwardRestrictions) } }
     /// Content of chats, groups and channels that forbid copying stays visible on screenshots and screen
     /// recordings. Secret chats and media with a timer stay hidden. On until switched off.
@@ -770,9 +829,9 @@ public final class DGSimpleSettings {
         NotificationCenter.default.post(name: DGSimpleSettings.didChangeNotification, object: self)
     }
 
-    public var hideTabBar: Bool { get { bool(Key.hideTabBar) } set { setBool(newValue, Key.hideTabBar) } }
+    public var showProfileTab: Bool { get { bool(Key.showProfileTab) } set { setBool(newValue, Key.showProfileTab) } }
     public var showContactsTab: Bool { get { bool(Key.showContactsTab) } set { setBool(newValue, Key.showContactsTab) } }
-    public var hideNewsTab: Bool { get { bool(Key.hideNewsTab) } set { setBool(newValue, Key.hideNewsTab) } }
+    public var showNewsTab: Bool { get { !bool(Key.hideNewsTab) } set { setBool(!newValue, Key.hideNewsTab) } }
     public var showCallsTab: Bool { get { bool(Key.showCallsTab) } set { setBool(newValue, Key.showCallsTab) } }
     public var wideChannelPosts: Bool { get { bool(Key.wideChannelPosts) } set { setBool(newValue, Key.wideChannelPosts) } }
     public var channelJoinAction: ChannelJoinAction {
@@ -784,7 +843,7 @@ public final class DGSimpleSettings {
         set { setInteger(newValue.rawValue, Key.channelBottomButton) }
     }
     public var tabBarLayout: DGTabBarLayout {
-        return DGTabBarLayout(hidden: hideTabBar, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: !hideNewsTab)
+        return DGTabBarLayout(profile: showProfileTab, contacts: showContactsTab, calls: showCallsTab, wide: wideTabBar, news: showNewsTab)
     }
     public var wideTabBar: Bool { get { bool(Key.wideTabBar) } set { setBool(newValue, Key.wideTabBar) } }
     public var showProfileId: Bool { get { bool(Key.showProfileId) } set { setBool(newValue, Key.showProfileId) } }
@@ -814,6 +873,11 @@ public final class DGSimpleSettings {
     public var showDc: Bool { get { bool(Key.showDc) } set { setBool(newValue, Key.showDc) } }
     public var showRegistrationDate: Bool { get { bool(Key.showRegistrationDate) } set { setBool(newValue, Key.showRegistrationDate) } }
     public var showChatCreationDate: Bool { get { bool(Key.showChatCreationDate) } set { setBool(newValue, Key.showChatCreationDate) } }
+    public var replaceInvisibleNames: Bool {
+        get { (self.defaults.object(forKey: Key.replaceInvisibleNames) as? Bool) ?? true }
+        set { setBool(newValue, Key.replaceInvisibleNames) }
+    }
+
     public var showMutualContact: Bool { get { bool(Key.showMutualContact) } set { setBool(newValue, Key.showMutualContact) } }
     public var confirmCalls: Bool { get { bool(Key.confirmCalls) } set { setBool(newValue, Key.confirmCalls) } }
     public var disableGiftStarsRedirect: Bool { get { bool(Key.disableGiftStarsRedirect) } set { setBool(newValue, Key.disableGiftStarsRedirect) } }
@@ -1387,6 +1451,20 @@ public final class DGSimpleSettings {
         }
     }
 
+    public var unreadSwipe: Bool { get { bool(Key.unreadSwipe) } set { setBool(newValue, Key.unreadSwipe) } }
+    public var convertPrices: Bool { get { bool(Key.convertPrices) } set { setBool(newValue, Key.convertPrices) } }
+    public var scheduleDial: Bool { get { bool(Key.scheduleDial) } set { setBool(newValue, Key.scheduleDial) } }
+    public var mediaPinch: Bool { get { bool(Key.mediaPinch) } set { setBool(newValue, Key.mediaPinch) } }
+    public var favoriteVideos: Bool { get { bool(Key.favoriteVideos) } set { setBool(newValue, Key.favoriteVideos) } }
+    public static var conversionCurrencies: Set<String> {
+        if let rates = UserDefaults.standard.dictionary(forKey: "CurrencyConversion.rates"), !rates.isEmpty {
+            return Set(rates.keys.filter { $0.count == 3 && $0.allSatisfy { $0.isASCII && $0.isUppercase } })
+        }
+        return Set(NSLocale.commonISOCurrencyCodes)
+    }
+
+    public var priceCurrency: String { get { string("donutgram.chats.priceCurrency") } set { setString(newValue, "donutgram.chats.priceCurrency") } }
+    public var readerAvatars: Bool { get { bool(Key.readerAvatars) } set { setBool(newValue, Key.readerAvatars) } }
     public var mentionAvatars: Bool { get { bool(Key.mentionAvatars) } set { setBool(newValue, Key.mentionAvatars) } }
     public var bypassContentRestrictions: Bool { get { bool(Key.bypassContentRestrictions) } set { setBool(newValue, Key.bypassContentRestrictions) } }
 
@@ -1493,4 +1571,51 @@ public struct DGMessagePreviewConfiguration: Equatable {
     public let mentionComma: Bool
     public let mentionAvatars: Bool
     public let forwardDate: Bool
+}
+
+extension DGSimpleSettings {
+    private static let hiddenNameCharacters: CharacterSet = {
+        var result = CharacterSet.controlCharacters
+        for range in [0x034f...0x034f, 0x115f...0x1160, 0x17b4...0x17b5, 0x2028...0x2029, 0x2800...0x2800, 0x3164...0x3164, 0xfe00...0xfe0e, 0xffa0...0xffa0] {
+            for value in range {
+                if let scalar = Unicode.Scalar(value) {
+                    result.insert(scalar)
+                }
+            }
+        }
+        result.remove(charactersIn: "\u{200c}\u{200d}")
+        return result
+    }()
+
+    private func cleanName(_ name: String) -> String {
+        var result = String.UnicodeScalarView()
+        var visible = false
+        for scalar in name.unicodeScalars {
+            if Self.hiddenNameCharacters.contains(scalar) || (scalar.properties.generalCategory == .unassigned && scalar.properties.isDefaultIgnorableCodePoint) {
+                continue
+            }
+            result.append(scalar)
+            if !scalar.properties.isWhitespace && !scalar.properties.isDefaultIgnorableCodePoint {
+                visible = true
+            }
+        }
+        guard visible else { return "" }
+        return result.count == name.unicodeScalars.count ? name : String(result).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func displayNameParts(first: String, last: String, phone: String?, username: @autoclosure () -> String?) -> (first: String, last: String) {
+        guard replaceInvisibleNames, !first.isEmpty || !last.isEmpty else { return (first, last) }
+        let given = cleanName(first)
+        let family = cleanName(last)
+        if !given.isEmpty || !family.isEmpty {
+            return (given, family)
+        }
+        if let phone, !phone.isEmpty, !hidePhoneNumber, !hidePhoneNumberInChatTitle {
+            return (phone.hasPrefix("+") ? phone : "+" + phone, "")
+        }
+        if let handle = username(), !handle.isEmpty {
+            return ("@" + handle, "")
+        }
+        return ("invisible name", "")
+    }
 }

@@ -19,6 +19,7 @@ import TopMessageReactions
 import TelegramNotices
 import PresentationDataUtils
 import ChatPresentationInterfaceState
+import ChatEntityKeyboardInputNode
 import DGSimpleSettings
 
 extension ChatControllerImpl {
@@ -58,8 +59,11 @@ extension ChatControllerImpl {
                 peerMessageAllowedReactions(context: self.context, message: topMessage, ignoreDefault: canBypassReactionRestrictions),
                 peerMessageSelectedReactions(context: self.context, message: EngineMessage(topMessage)),
                 topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
-                ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager)
-            ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips in
+                ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager),
+                DGSimpleSettings.shared.favoriteVideos && DGFavoriteVideoMessages.file(in: topMessage) != nil
+                    ? DGFavoriteVideoMessages.contains(self.context.engine.messages, id: topMessage.id)
+                    : .single(false)
+            ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips, isFavoriteVideo in
                 guard let self else {
                     return
                 }
@@ -67,6 +71,13 @@ extension ChatControllerImpl {
                 var (allowedReactions, _) = allowedReactionsAndStars
                 
                 var actions = actions
+                if DGSimpleSettings.shared.favoriteVideos, case let .list(items) = actions.content,
+                   let file = DGFavoriteVideoMessages.file(in: topMessage),
+                   !self.presentationInterfaceState.copyProtectionEnabled,
+                   !self.presentationInterfaceState.myCopyProtectionEnabled {
+                    let sourceFrame = node.view.convert(frame, to: nil)
+                    actions.content = .list(self.favoriteVideoMenuItems(message: topMessage, file: file, isSaved: isFavoriteVideo, sourceFrame: sourceFrame) + items)
+                }
                 switch actions.content {
                 case let .list(itemList):
                     if itemList.isEmpty {
@@ -562,17 +573,17 @@ extension ChatControllerImpl {
                         }
                         
                         let confirmsUnjoinedChat = removedReaction == nil && self.donutgramReactionNeedsConfirmation(chosenReaction)
-                        if confirmsUnjoinedChat || DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
+                        if confirmsUnjoinedChat {
                             let context = self.context
                             let apply = {
                                 let _ = updateMessageReactionsInteractively(account: context.account, messageIds: [message.id], reactions: mappedUpdatedReactions, isLarge: isLarge, storeAsRecentlyUsed: true).startStandalone()
                             }
                             if let controller {
                                 controller.dismiss(completion: { [weak self] in
-                                    self?.donutgramPresentReactionConfirmation(confirmsUnjoinedChat: confirmsUnjoinedChat, apply: apply)
+                                    self?.donutgramPresentReactionConfirmation(apply: apply)
                                 })
                             } else {
-                                self.donutgramPresentReactionConfirmation(confirmsUnjoinedChat: confirmsUnjoinedChat, apply: apply)
+                                self.donutgramPresentReactionConfirmation(apply: apply)
                             }
                             return
                         }

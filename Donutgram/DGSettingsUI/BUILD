@@ -10,6 +10,8 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent",
+        "//submodules/MediaPlayer:UniversalMediaPlayer",
         "//submodules/TelegramUI/Components/News/NewsFeedSupport",
         "//submodules/UIKitRuntimeUtils",
         "//submodules/TelegramUI/Components/TabBarComponent:TabBarComponent",
@@ -31,6 +33,7 @@ swift_library(
         "//submodules/AccountContext:AccountContext",
         "//submodules/Postbox:Postbox",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+        "//submodules/AvatarNode:AvatarNode",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/SettingsUI:SettingsUI",
         "//submodules/UndoUI:UndoUI",

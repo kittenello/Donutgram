@@ -43,6 +43,7 @@ import DGSimpleSettings
 import DGSettingsUI
 import WalletContext
 import WalletSendScreen
+import CurrencyConversion
  
 private struct MessageContextMenuData {
     let starStatus: Bool?
@@ -66,7 +67,7 @@ private func canEditFactCheck(appConfig: AppConfiguration) -> Bool {
     return false
 }
 
-private func canViewReadStats(message: EngineRawMessage, participantCount: Int?, isMessageRead: Bool, isPremium: Bool, appConfig: AppConfiguration) -> Bool {
+func canViewReadStats(message: EngineRawMessage, participantCount: Int?, isMessageRead: Bool, isPremium: Bool, appConfig: AppConfiguration) -> Bool {
     guard let peer = message.peers[message.id.peerId] else {
         return false
     }
@@ -999,6 +1000,47 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         let isPremium = accountPeer?.isPremium ?? false
 
         var actions: [ContextMenuItem] = []
+
+        let currencyConversion = CurrencyConversion.shared
+        currencyConversion.refreshRatesIfNeeded()
+        if messages.count == 1, currencyConversion.isEnabled {
+            let strings = chatPresentationInterfaceState.strings
+            var addedConversion = false
+            var excludedRanges: [NSRange] = []
+            for attribute in message.attributes {
+                if let attribute = attribute as? TextEntitiesMessageAttribute {
+                    for entity in attribute.entities {
+                        switch entity.type {
+                        case .Spoiler, .Url, .TextUrl, .Mention, .TextMention, .BotCommand, .Hashtag, .BankCard:
+                            excludedRanges.append(NSRange(location: entity.range.lowerBound, length: entity.range.count))
+                        default:
+                            break
+                        }
+                    }
+                }
+            }
+            for amount in CurrencyAmountParser.amounts(in: message.text, limit: 10) {
+                if excludedRanges.contains(where: { NSIntersectionRange($0, amount.range).length > 0 }) {
+                    continue
+                }
+                guard let converted = currencyConversion.convertedValue(amount) else {
+                    continue
+                }
+                let formatted = CurrencyConversion.format(converted.value, currency: converted.currency)
+                actions.append(.action(ContextMenuActionItem(text: "≈ " + formatted, textLayout: .secondLineWithValue(amount.source), icon: { theme in
+                    return generateTintedImage(image: UIImage(systemName: "arrow.left.arrow.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)), color: theme.contextMenu.primaryColor)
+                }, action: { c, _ in
+                    UIPasteboard.general.string = formatted
+                    c?.dismiss(completion: {
+                        controllerInteraction.displayUndo(.copy(text: strings.CurrencyConversion_Copied))
+                    })
+                })))
+                addedConversion = true
+            }
+            if addedConversion {
+                actions.append(.separator)
+            }
+        }
 
         if isSharedMediaPolls && messages.count == 1 {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.SharedMedia_ViewInChat, icon: { theme in

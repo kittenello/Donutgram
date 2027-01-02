@@ -220,7 +220,7 @@ extension ProfilePageCore {
         self.photoView.accessibilityLabel = strings.Privacy_ProfilePhoto
         self.photoView.updateStories(self.photoStoryParams(peer: self.peer))
         let reachesScreenTop = page.reachesScreenTop
-        self.photoView.update(context: context, peer: self.peer, width: bandWidth, statusBarHeight: page.statusBarHeight, cutoutBottom: reachesScreenTop ? cutout?.frame.maxY : nil, isExpanded: self.isPhotoExpanded)
+        self.photoView.update(context: context, peer: self.peer, avatarShape: self.headerView.avatarShape, width: bandWidth, statusBarHeight: page.statusBarHeight, cutoutBottom: reachesScreenTop ? cutout?.frame.maxY : nil, isExpanded: self.isPhotoExpanded)
         self.updateAvatarHasMenu()
         self.photoView.listContainer?.view.isUserInteractionEnabled = self.isPhotoExpanded
         let restCollapse = profileCollapse(restGeometry)

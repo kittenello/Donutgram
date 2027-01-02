@@ -362,7 +362,7 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                         let rawTitleString = EnginePeer(author).displayTitle(strings: arguments.strings, displayOrder: arguments.presentationData.nameDisplayOrder)
                         titleString = NSAttributedString(string: rawTitleString, font: titleFont, textColor: titleColor)
                     } else if let authorSignature = forwardInfo.authorSignature {
-                        let rawTitleString = authorSignature
+                        let rawTitleString = dgDisplayTitle(authorSignature)
                         titleString = NSAttributedString(string: rawTitleString, font: titleFont, textColor: titleColor)
                     }
                 }

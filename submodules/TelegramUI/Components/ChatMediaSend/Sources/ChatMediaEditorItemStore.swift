@@ -54,6 +54,23 @@ public final class ChatMediaEditorItemStore {
         }
     }
 
+    private var sendOverride: ChatMediaEditorItemStore?
+
+    public var sendStore: ChatMediaEditorItemStore {
+        return self.sendOverride ?? self
+    }
+
+    public func sendingRoundVideo(_ uniqueId: String, values: MediaEditorValues, send: () -> Bool) -> Bool {
+        let snapshot = ChatMediaEditorItemStore()
+        snapshot.update(uniqueId) { entry in
+            entry.values = values
+            entry.thumbnail = self.entries[uniqueId]?.thumbnail
+        }
+        self.sendOverride = snapshot
+        defer { self.sendOverride = nil }
+        return send()
+    }
+
     private var entries: [String: Entry] = [:]
     private var qualityPresetBaselines: [String: MediaQualityPreset] = [:]
 

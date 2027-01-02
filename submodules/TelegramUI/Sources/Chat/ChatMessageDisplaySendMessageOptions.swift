@@ -325,7 +325,10 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                         return
                     }
                     selfController.controllerInteraction?.scheduleCurrentMessage(params)
-                }, editPrice: { _ in
+                }, quickSchedule: DGSimpleSettings.shared.scheduleDial ? { [weak selfController] time, params in
+                    guard let selfController else { return }
+                    selfController.scheduleFromDial(time: time, parameters: params)
+                } : nil, editPrice: { _ in
                 }, openPremiumPaywall: { [weak selfController] c in
                     guard let selfController else {
                         return

@@ -39,6 +39,9 @@ final class ProfilePhotoView: UIView {
     // behind the gallery and stood still under a video.
     /// The mask: the pose's shape at 1 − tail, plus the fade within the shape at tail (`ProfileMorph.swift:798-833`).
     private let maskContainer = CALayer()
+    private let avatarMask = CAShapeLayer()
+    private let photoReveal = CALayer()
+    private var avatarShape: DGAvatarShape = .circle
     private let shapeMaskLayer = CAShapeLayer()
     private let fadeLayer = CALayer()
     private let fadeShapeLayer = CAShapeLayer()
@@ -87,6 +90,8 @@ final class ProfilePhotoView: UIView {
         self.maskContainer.addSublayer(self.fadeLayer)
         self.maskContainer.addSublayer(self.shapeMaskLayer)
         self.layer.mask = self.maskContainer
+        self.photoReveal.backgroundColor = UIColor.black.cgColor
+        self.avatarMask.addSublayer(self.photoReveal)
         self.addSubview(self.photoContentView)
         self.underlayView.contentMode = .scaleAspectFill
         self.underlayView.clipsToBounds = true
@@ -116,7 +121,7 @@ final class ProfilePhotoView: UIView {
     /// Lays the list out at `width` × `width` (the band's square). `isExpanded`: today's flag, which starts its video
     /// avatar and its strips.
     /// `cutoutBottom`: the screen cutout's bottom, kept clear by the page strip (`profilePhotoStripY`).
-    func update(context: AccountContext, peer: EnginePeer?, width: CGFloat, statusBarHeight: CGFloat, cutoutBottom: CGFloat?, isExpanded: Bool) {
+    func update(context: AccountContext, peer: EnginePeer?, avatarShape: DGAvatarShape, width: CGFloat, statusBarHeight: CGFloat, cutoutBottom: CGFloat?, isExpanded: Bool) {
         let listContainer: PeerInfoAvatarListContainerNode
         if let current = self.listContainer {
             listContainer = current
@@ -159,6 +164,20 @@ final class ProfilePhotoView: UIView {
             if let pan = listContainer.view.gestureRecognizers?.first(where: { $0 is UIPanGestureRecognizer }) {
                 pan.delegate = self.pagerArbiter
             }
+        }
+        if self.avatarShape != avatarShape || self.width != width {
+            self.avatarShape = avatarShape
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if avatarShape == .circle {
+                self.maskContainer.mask = nil
+            } else {
+                self.avatarMask.frame = CGRect(x: 0, y: 0, width: width, height: width + ProfilePhotoMetrics.reflectionHeight)
+                self.avatarMask.path = avatarShape.path(in: CGRect(x: 0, y: 0, width: width, height: width))
+                self.photoReveal.frame = self.avatarMask.bounds
+                self.maskContainer.mask = self.avatarMask
+            }
+            CATransaction.commit()
         }
         self.width = width
 
@@ -409,7 +428,12 @@ final class ProfilePhotoView: UIView {
         writer.center(self, CGPoint(x: pose.photoRect.minX + width * scale / 2.0, y: pose.photoRect.minY + scroll + height * scale / 2.0))
 
         let maskHeight = width + ProfilePhotoMetrics.reflectionHeight * pose.tail
-        let path = profilePhotoMaskPath(size: CGSize(width: width, height: maskHeight), topRadius: pose.topRadius / scale, bottomRadius: pose.bottomRadius / scale)
+        var rounding: CGFloat = 1.0
+        if self.avatarShape != .circle {
+            rounding = profilePhotoShapeReveal(expand: expand)
+            writer.opacity(self.photoReveal, Float(rounding))
+        }
+        let path = profilePhotoMaskPath(size: CGSize(width: width, height: maskHeight), topRadius: pose.topRadius / scale * rounding, bottomRadius: pose.bottomRadius / scale * rounding)
         writer.path(self.shapeMaskLayer, path)
         writer.opacity(self.shapeMaskLayer, Float(1.0 - pose.tail))
         // Without a tail only the shape: the fade under it would thicken the circle's antialiased rim (dadceed838's review).

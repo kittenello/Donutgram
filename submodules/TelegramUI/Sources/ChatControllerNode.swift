@@ -4616,6 +4616,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             stateContext: self.inputMediaNodeStateContext,
             displayBottomPanel: self.chatPresentationInterfaceState.focusedPollAddOptionMessageId == nil
         )
+        if let controller = self.controller, self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat,
+           self.chatLocation.peerId != nil, self.chatPresentationInterfaceState.subject != .scheduledMessages {
+            inputNode.configureFavoriteVideos(send: { [weak controller] id, view, rect in
+                controller?.sendFavoriteVideoMessage(id, sourceView: view, sourceRect: rect)
+            }, openSource: { [weak controller] id in
+                guard let controller else { return }
+                controller.chatDisplayNode.dismissInput()
+                controller.controllerInteraction?.navigateToMessageStandalone(id)
+            })
+        }
         self.openStickersBeginWithEmoji = false
         
         return inputNode

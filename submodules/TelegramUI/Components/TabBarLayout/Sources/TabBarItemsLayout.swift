@@ -38,7 +38,7 @@ public struct TabBarItemsLayout: Equatable {
 /// that a horizontal compact bar hugging them within `tabBarCompactFillThreshold` of `availableLength`
 /// (or beyond it) takes `availableLength`, its items sharing it equally. The widths are unused outside
 /// horizontal regular, and `availableLength` on the vertical axis.
-public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidths: [CGFloat], availableLength: CGFloat) -> TabBarItemsLayout {
+public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidths: [CGFloat], availableLength: CGFloat, fillWidth: Bool = false) -> TabBarItemsLayout {
     let count = unboundItemWidths.count
     let thickness = isCompact ? tabBarCompactItemThickness : tabBarItemLength
 
@@ -52,7 +52,7 @@ public func tabBarItemsLayout(axis: TabBarAxis, isCompact: Bool, unboundItemWidt
             let weight = availableItemsLength / unboundItemWidths.reduce(0.0, +)
             lengths = unboundItemWidths.map { floorToScreenPixels($0 * weight) }
         }
-    } else if axis == .horizontal && isCompact && count != 0 && availableLength - (CGFloat(count) * tabBarItemLength + tabBarInnerInset * 2.0) < tabBarCompactFillThreshold {
+    } else if axis == .horizontal && isCompact && count != 0 && (fillWidth || availableLength - (CGFloat(count) * tabBarItemLength + tabBarInnerInset * 2.0) < tabBarCompactFillThreshold) {
         let equalLength = floorToScreenPixels((availableLength - tabBarInnerInset * 2.0) / CGFloat(count))
         lengths = Array(repeating: equalLength, count: count)
     } else {
@@ -94,7 +94,7 @@ public let tabBarSystemItemThickness: CGFloat = 54.0
 /// past its content into its neighbours' gaps, and the first and last end `tabBarInnerInset` inside the bar.
 /// Lengths are not rounded, as UIKit does not round them. `hasAccessory` (UIKit's hosted search or accessory
 /// element) makes any count lay out like four or more.
-public func tabBarSystemItemsLayout(fittedItemWidths: [CGFloat], availableLength: CGFloat, hasAccessory: Bool, scale: CGFloat = UIScreenScale) -> TabBarItemsLayout {
+public func tabBarSystemItemsLayout(fittedItemWidths: [CGFloat], availableLength: CGFloat, hasAccessory: Bool, fillWidth: Bool = false, scale: CGFloat = UIScreenScale) -> TabBarItemsLayout {
     let count = fittedItemWidths.count
     if count == 0 {
         return TabBarItemsLayout(size: CGSize(width: tabBarInnerInset * 2.0, height: tabBarSystemBarThickness), itemFrames: [])
@@ -105,7 +105,7 @@ public func tabBarSystemItemsLayout(fittedItemWidths: [CGFloat], availableLength
 
     // The platter layout (sub_1c50ee7a8): the items' inset from the bar's ends, their spacing (nil: flexible)
     // and the padding added to each content width.
-    let isFlexible = count > 3 || hasAccessory
+    let isFlexible = count > 3 || hasAccessory || fillWidth
     let sideInset: CGFloat = count > 4 ? 15.0 : 24.0
     let spacing: CGFloat? = isFlexible ? nil : 32.0
     let padding: CGFloat = isFlexible ? 12.0 : 0.0

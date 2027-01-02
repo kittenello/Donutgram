@@ -11,6 +11,32 @@ let settings = DGSimpleSettings(defaults: defaults)
 
 if mode == "write" {
     defaults.removePersistentDomain(forName: suiteName)
+    let hidden = "\u{2800}\u{3164}\u{ad}\u{200b}"
+    func name(_ first: String, _ last: String = "", phone: String? = nil, username: String? = nil) -> (first: String, last: String) {
+        return settings.displayNameParts(first: first, last: last, phone: phone, username: username)
+    }
+    check(settings.replaceInvisibleNames, "invisible names are replaced by default")
+    check(name("", phone: "123").first.isEmpty, "empty account names keep the native fallback")
+    check(name(hidden, "Smith", phone: "123") == ("", "Smith"), "visible surname wins")
+    check(name("A" + hidden + "B").first == "AB", "invisible characters are stripped")
+    check(name("\u{1f469}\u{200d}\u{1f4bb}").first.unicodeScalars.count == 3, "emoji joiners survive")
+    check(name(hidden, phone: "123", username: "test").first == "+123", "phone wins over username")
+    settings.hidePhoneNumber = true
+    check(name(hidden, phone: "123", username: "test").first == "@test", "hidden phones stay private")
+    settings.hidePhoneNumber = false
+    settings.hidePhoneNumberInChatTitle = true
+    check(name(hidden, phone: "+123").first == "invisible name", "chat title privacy is respected")
+    settings.hidePhoneNumberInChatTitle = false
+    settings.replaceInvisibleNames = false
+    check(name(hidden).first == hidden, "disabled replacement preserves raw characters")
+    check(!settings.mediaPinch && !settings.favoriteVideos && !settings.scheduleDial && !settings.convertPrices && !settings.unreadSwipe, "new chat controls default to off")
+    check(settings.priceCurrency.isEmpty, "currency follows the device by default")
+    settings.mediaPinch = true
+    settings.favoriteVideos = true
+    settings.scheduleDial = true
+    settings.convertPrices = true
+    settings.unreadSwipe = true
+    settings.priceCurrency = "RUB"
     check(settings.channelJoinAction == .addToNews, "channels are added to news by default")
     check(settings.channelBottomButton == .mute, "joined channels show the mute button by default")
     settings.channelBottomButton = .discuss
@@ -34,6 +60,22 @@ if mode == "write" {
     settings.setVisualWalletBalanceText("0", accountId: 1002)
     check(settings.visualWalletBalance(accountId: 1001) == 123_456_789_012, "visual wallet balance preserves exact nanograms")
     check(settings.visualWalletBalance(accountId: 1002) == 0, "another account can have its own zero balance")
+    check(settings.avatarShape == 0, "avatars must start with the original shape")
+    check(settings.avatarShape(for: .forums) == 2, "forums start with a rounded square")
+    check(!settings.showAvatarInShapePicker, "photo previews are opt-in")
+    check(!settings.avatarShapesEnabled, "new installs use native avatars")
+    settings.avatarShape = 13
+    let migrated = DGSimpleSettings(defaults: defaults)
+    check(migrated.avatarShapesEnabled, "existing custom shapes stay enabled on upgrade")
+    settings.showAvatarInShapePicker = true
+    for category in DGSimpleSettings.AvatarCategory.allCases {
+        check(settings.avatarShape(for: category) == 13, "existing shape carries over to every category")
+    }
+    settings.setAvatarShape(0, for: .forums)
+    settings.setAvatarShape(23, for: .bots)
+    settings.setAvatarShape(15, for: .channels)
+    settings.setAvatarShape(4, for: .groups)
+    check(settings.avatarShape(for: .people) == 13, "other choices leave people untouched")
     check(!settings.disableMediaAutoplay && settings.disabledAutoplayMediaTypes == 3, "existing sequential playback must remain enabled by default")
     check(!settings.hidePaidReactions && !settings.hideViaBot && !settings.hideBirthdayNotifications, "hiding must be opt-in")
     check(!settings.hideServiceMessages && !settings.confirmReactionsInUnjoinedChats && !settings.confirmTelegramLinks && !settings.confirmChatPreviewEntry, "safety switches must be opt-in")
@@ -139,6 +181,14 @@ if mode == "write" {
     defaults.synchronize()
     print("settings behavior checks passed")
 } else if mode == "read" {
+    check(settings.mediaPinch && settings.favoriteVideos && settings.scheduleDial && settings.convertPrices && settings.unreadSwipe, "chat controls survive relaunch")
+    check(settings.priceCurrency == "RUB", "chosen currency survives relaunch")
+    settings.favoriteVideos = false
+    check(settings.mediaPinch && !settings.favoriteVideos, "the two media panel settings are independent")
+    check(settings.avatarShape == 13, "the avatar shape must persist across launches")
+    check(settings.avatarShape(for: .people) == 13 && settings.avatarShape(for: .bots) == 23, "people and bots have separate shapes")
+    check(settings.avatarShape(for: .groups) == 4 && settings.avatarShape(for: .channels) == 15, "groups and channels have separate shapes")
+    check(settings.avatarShape(for: .forums) == 0, "an explicit circle survives relaunch")
     check(settings.channelJoinAction == .subscribe, "the channel join action survives process restart")
     check(settings.channelBottomButton == .discuss, "the joined-channel action survives changing the join action and restarting")
     check(!settings.showMediaTransferSpeed && !settings.showVideoProcessingProgress, "disabled transfer indicators survive process restart")
@@ -154,6 +204,7 @@ if mode == "write" {
     settings.ghostModeEnabled = true
     check(!settings.ghostConfirmOnlineActions && !settings.shouldConfirmGhostOnlineAction, "turning Ghost Mode back on preserves the user's warning preference")
     settings.ghostModeEnabled = false
+    check(!settings.replaceInvisibleNames, "name preference survives a restart")
     check(settings.stickerUnlock && settings.hideTrendingStickers && settings.hideTrendingEmoji && settings.hideAIFeatures && settings.hidePhoneNumberInChatTitle && settings.disableProfileMusicAutoplay, "media preferences survive a process restart")
     check(!settings.gifScrubber, "a switched-off GIF scrubber stays off after a process restart")
     check(settings.anonymousStickerPackData(accountId: 1001, fileId: 5001) == Data([1, 2, 3]), "sticker pack data survives process restart")
@@ -183,6 +234,22 @@ if mode == "write" {
     check(!settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "switch off restores normal autoplay after a restart")
     settings.disableMediaAutoplay = true
     check(settings.shouldStopAfterMedia(isRoundVideo: false) && !settings.shouldStopAfterMedia(isRoundVideo: true), "re-enabling the stop switch restores its selection")
+    check(settings.showAvatarInShapePicker, "preview choice survives restart")
+    check(settings.avatarShapesEnabled, "master switch persists")
+    settings.avatarShapesEnabled = false
+    let disabled = DGSimpleSettings(defaults: defaults)
+    check(!disabled.avatarShapesEnabled && disabled.avatarShape(for: .bots) == 23 && disabled.showAvatarInShapePicker, "switching off preserves choices across launches")
+    disabled.avatarShapesEnabled = true
+    check(settings.avatarShapesEnabled && settings.avatarShape(for: .groups) == 4, "switching on restores category choices")
+    settings.avatarGlow = true
+    settings.setAvatarShape(9, for: .people)
+    settings.resetAvatarShapes()
+    check(!settings.avatarShapesEnabled, "reset turns off custom shapes")
+    check(!settings.showAvatarInShapePicker && settings.avatarShape == 0, "reset clears preview and legacy shape")
+    for category in DGSimpleSettings.AvatarCategory.allCases {
+        check(settings.avatarShape(for: category) == (category == .forums ? 2 : 0), "reset restores each default")
+    }
+    check(settings.avatarGlow, "shape reset leaves unrelated preferences alone")
     defaults.removePersistentDomain(forName: suiteName)
     print("settings process-restart checks passed")
 } else {

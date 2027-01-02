@@ -42,6 +42,7 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     
     private var content: EmojiPagerContentComponent.ItemContent
     private var theme: PresentationTheme?
+    private var addIconRasterSize: CGSize?
     
     private let placeholderColor: UIColor
     let pixelSize: CGSize
@@ -61,6 +62,13 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     private var validSize: CGSize?
     
     private var isInHierarchyValue: Bool = false
+    public var conceptsKeepPlaying: Bool = false {
+        didSet {
+            if self.conceptsKeepPlaying != oldValue {
+                self.updatePlayback()
+            }
+        }
+    }
     public var isVisibleForAnimations: Bool = false {
         didSet {
             if self.isVisibleForAnimations != oldValue {
@@ -378,7 +386,8 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     func update(
         content: EmojiPagerContentComponent.ItemContent,
         theme: PresentationTheme,
-        strings: PresentationStrings
+        strings: PresentationStrings,
+        pinchIconRasterSize: CGSize? = nil
     ) {
         var themeUpdated = false
         if self.theme !== theme {
@@ -391,7 +400,15 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
             contentUpdated = true
         }
         
-        if themeUpdated || contentUpdated {
+        let resolvedAddIconRasterSize = pinchIconRasterSize ?? self.pointSize
+        let addRasterSizeUpdated: Bool
+        if case .icon(.add) = content {
+            addRasterSizeUpdated = self.addIconRasterSize != resolvedAddIconRasterSize
+        } else {
+            addRasterSizeUpdated = false
+        }
+
+        if themeUpdated || contentUpdated || addRasterSizeUpdated {
             if case let .icon(icon) = content, case let .topic(title, color) = icon {
                 let image = generateImage(self.size, opaque: false, scale: min(UIScreenScale, 3.0), rotatedContext: { size, context in
                     context.clear(CGRect(origin: CGPoint(), size: size))
@@ -411,15 +428,26 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
                 guard let iconLayer = self.iconLayer, let tintIconLayer = self.tintIconLayer else {
                     return
                 }
+                self.addIconRasterSize = resolvedAddIconRasterSize
+                let scalesAddIcon = pinchIconRasterSize != nil
                 func generateIcon(color: UIColor) -> UIImage? {
-                    return generateImage(self.pointSize, opaque: false, scale: min(UIScreenScale, 3.0), rotatedContext: { size, context in
+                    return generateImage(resolvedAddIconRasterSize, opaque: false, scale: min(UIScreenScale, 3.0), rotatedContext: { size, context in
                         context.clear(CGRect(origin: CGPoint(), size: size))
                         
                         UIGraphicsPushContext(context)
                         
+                        var size = size
+                        var cornerRadius: CGFloat = 30.0
+                        if scalesAddIcon {
+                            let scale = min(size.width, size.height) / 88.0
+                            context.translateBy(x: (size.width - 88.0 * scale) / 2.0, y: (size.height - 88.0 * scale) / 2.0)
+                            context.scaleBy(x: scale, y: scale)
+                            size = CGSize(width: 88.0, height: 88.0)
+                            cornerRadius = 26.0
+                        }
                         context.setFillColor(color.withMultipliedAlpha(0.2).cgColor)
                         
-                        context.addPath(UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 30.0).cgPath)
+                        context.addPath(UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cornerRadius).cgPath)
                         context.fillPath()
                         context.setFillColor(color.cgColor)
                         
@@ -513,7 +541,7 @@ public final class EmojiKeyboardItemLayer: MultiAnimationRenderTarget {
     }
     
     private func updatePlayback() {
-        let shouldBePlaying = self.isInHierarchyValue && self.isVisibleForAnimations
+        let shouldBePlaying = (self.isInHierarchyValue || self.conceptsKeepPlaying) && self.isVisibleForAnimations
         
         self.shouldBeAnimating = shouldBePlaying
     }

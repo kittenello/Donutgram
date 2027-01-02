@@ -306,7 +306,7 @@ final class ChatCameraFlow {
             sendWhenOnlineAvailable = .single(false)
         }
 
-        let gallery = ChatMediaEditorGalleryConfiguration(
+        var gallery = ChatMediaEditorGalleryConfiguration(
             doneButton: chatMediaEditorGalleryDoneButton(isScheduledMessages: false, isActionButtonDone: isPassport),
             hasSendMenu: !isPassport && (hasSilentPosting || parameters.hasSchedule),
             hasTimer: hasTimer,
@@ -359,6 +359,10 @@ final class ChatCameraFlow {
             ),
             tabPolicy: isPassport ? .cropOnly : .standard
         )
+
+        if !isPassport && !parameters.isEditingMessage && chatMediaCanSendRoundVideo(to: peer) {
+            gallery.allowsRoundVideo = { _ in true }
+        }
 
         let getCaptionPanelView = parameters.getCaptionPanelView
         let review = ChatMediaEditorScreen(

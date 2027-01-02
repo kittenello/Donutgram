@@ -71,7 +71,7 @@ public func contentSettingsConfiguration(network: Network) -> Signal<ContentSett
     }
 }
 
-public func updateRemoteContentSettingsConfiguration(postbox: Postbox, network: Network, sensitiveContentEnabled: Bool) -> Signal<Never, NoError> {
+public func updateRemoteContentSettingsConfiguration(postbox: Postbox, network: Network, sensitiveContentEnabled: Bool) -> Signal<Bool, NoError> {
     var flags: Int32 = 0
     if sensitiveContentEnabled {
         flags |= 1 << 0
@@ -80,8 +80,12 @@ public func updateRemoteContentSettingsConfiguration(postbox: Postbox, network: 
     |> `catch` { _ -> Signal<Api.Bool, NoError> in
         return .single(.boolFalse)
     }
-    |> mapToSignal { _ -> Signal<Never, NoError> in
+    |> mapToSignal { result -> Signal<Bool, NoError> in
+        guard case .boolTrue = result else {
+            return .single(false)
+        }
         return updateAppConfigurationOnce(postbox: postbox, network: network)
-        |> ignoreValues
+        |> then(.single(Void()))
+        |> map { _ in true }
     }
 }

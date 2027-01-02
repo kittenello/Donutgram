@@ -1073,6 +1073,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private var donutgramHidePaidReactions = DGSimpleSettings.shared.hidePaidReactions
     private var donutgramHideViaBot = DGSimpleSettings.shared.hideViaBot
     private var donutgramHideAIFeatures = DGSimpleSettings.shared.hideAIFeatures
+    private var donutgramConversion = (DGSimpleSettings.shared.convertPrices, DGSimpleSettings.shared.priceCurrency)
     private var donutgramMentionAvatars = DGSimpleSettings.shared.mentionAvatars
     private var donutgramHidePremiumReplyEmoji = DGSimpleSettings.shared.hidePremiumReplyEmoji
     private var donutgramBlurMessages = DGSimpleSettings.shared.blurMessages
@@ -1540,6 +1541,17 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             strongSelf.overscrollActionDrag = nil
             let expandProgress = strongSelf.currentOverscrollExpandProgress
             let firesOverscrollAction = strongSelf.offerNextChannelToRead && overscrollActionDrag?.firesOnRelease(expandProgress: expandProgress) == true
+            if ConceptsTopicSwipe.consumeRelease(listNode: strongSelf) {
+                if firesOverscrollAction {
+                    strongSelf.currentOverscrollExpandProgress = 0
+                    ConceptsTopicSwipe.landing(listNode: strongSelf, hold: {
+                        strongSelf.listView.holdOverscrollAction(distance: ChatHistoryListNodeImpl.overscrollActionHoldDistance, movesContent: false)
+                    }, land: { [weak strongSelf] in
+                        strongSelf?.beginOverscrollActionLanding()
+                    })
+                }
+                return
+            }
             if firesOverscrollAction {
                 strongSelf.currentOverscrollExpandProgress = 0.0
                 if let nextChannelToRead = strongSelf.nextChannelToRead {
@@ -1642,11 +1654,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             let hideViaBotChanged = self.donutgramHideViaBot != DGSimpleSettings.shared.hideViaBot
             let hideAIFeaturesChanged = self.donutgramHideAIFeatures != DGSimpleSettings.shared.hideAIFeatures
             let premiumReplyEmojiChanged = self.donutgramHidePremiumReplyEmoji != DGSimpleSettings.shared.hidePremiumReplyEmoji
+            let conversion = (DGSimpleSettings.shared.convertPrices, DGSimpleSettings.shared.priceCurrency)
+            let conversionChanged = self.donutgramConversion != conversion
+            self.donutgramConversion = conversion
             let mentionAvatarsChanged = self.donutgramMentionAvatars != DGSimpleSettings.shared.mentionAvatars
             let blurMessagesChanged = self.donutgramBlurMessages != DGSimpleSettings.shared.blurMessages
             let mediaTransferDisplay = (DGSimpleSettings.shared.showMediaTransferSpeed, DGSimpleSettings.shared.showVideoProcessingProgress)
             let mediaTransferDisplayChanged = self.donutgramMediaTransferDisplay != mediaTransferDisplay
-            if self.donutgramTranscriptionBackend != transcriptionBackend || stickerAppearanceChanged || forwardCountChanged || mentionAvatarsChanged || wideChannelPostsChanged || forwardDateChanged || hidePaidReactionsChanged || hideViaBotChanged || premiumReplyEmojiChanged || hideAIFeaturesChanged || blurMessagesChanged || mediaTransferDisplayChanged {
+            if conversionChanged || self.donutgramTranscriptionBackend != transcriptionBackend || stickerAppearanceChanged || forwardCountChanged || mentionAvatarsChanged || wideChannelPostsChanged || forwardDateChanged || hidePaidReactionsChanged || hideViaBotChanged || premiumReplyEmojiChanged || hideAIFeaturesChanged || blurMessagesChanged || mediaTransferDisplayChanged {
                 self.donutgramTranscriptionBackend = transcriptionBackend
                 self.donutgramStickerAppearance = stickerAppearance
                 self.donutgramShowChannelForwardCount = showChannelForwardCount
@@ -1659,7 +1674,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 self.donutgramHidePremiumReplyEmoji = DGSimpleSettings.shared.hidePremiumReplyEmoji
                 self.donutgramBlurMessages = DGSimpleSettings.shared.blurMessages
                 self.donutgramMediaTransferDisplay = mediaTransferDisplay
-                self.updateLoadedMessageItems(includeChannelPosts: forwardCountChanged || wideChannelPostsChanged, includeStickers: stickerAppearanceChanged, includeAllMessages: stickerRepliesChanged || mentionAvatarsChanged || forwardDateChanged || hidePaidReactionsChanged || hideViaBotChanged || hideAIFeaturesChanged || premiumReplyEmojiChanged || blurMessagesChanged || mediaTransferDisplayChanged)
+                self.updateLoadedMessageItems(includeChannelPosts: forwardCountChanged || wideChannelPostsChanged, includeStickers: stickerAppearanceChanged, includeAllMessages: conversionChanged || stickerRepliesChanged || mentionAvatarsChanged || forwardDateChanged || hidePaidReactionsChanged || hideViaBotChanged || hideAIFeaturesChanged || premiumReplyEmojiChanged || blurMessagesChanged || mediaTransferDisplayChanged)
             }
         })
 
@@ -3217,7 +3232,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
         // Bubble-free mode: the next channel is an island growing out of the input panel's glass, when the panel has
         // glass to grow it from; otherwise, and with bubbles, the control below.
-        if !self.currentPresentationData.chatBubbleCorners.bubbleMode, let offset = offset, offset < -0.1, self.offerNextChannelToRead, let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions, let inputPanelNode = chatControllerNode.inputPanelNode, self.updateOverscrollIsland(offset: offset, inputPanelNode: inputPanelNode) {
+        if !ConceptsTopicSwipe.isEnabled, !self.currentPresentationData.chatBubbleCorners.bubbleMode, let offset = offset, offset < -0.1, self.offerNextChannelToRead, let chatControllerNode = self.controllerInteraction.chatControllerNode() as? ChatControllerNode, chatControllerNode.shouldAllowOverscrollActions, let inputPanelNode = chatControllerNode.inputPanelNode, self.updateOverscrollIsland(offset: offset, inputPanelNode: inputPanelNode) {
             if let overscrollView = self.overscrollView {
                 self.overscrollView = nil
                 overscrollView.removeFromSuperview()
@@ -3308,8 +3323,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 environment: {},
                 containerSize: CGSize(width: self.bounds.width, height: 200.0)
             )
+            ConceptsTopicSwipe.overscrollUpdated(listNode: self, chatNode: chatControllerNode, progress: expandProgress, control: overscrollView)
         } else {
             if let overscrollView = self.overscrollView {
+                ConceptsTopicSwipe.overscrollUpdated(listNode: self, chatNode: nil, progress: 0.0, control: nil)
                 if self.isDraggingForOverscrollAction, self.listView.holdsOverscrollActionDuringDrag,
                    !self.freezeOverscrollControlProgress {
                     self.listView.holdOverscrollAction(distance: 0.0, movesContent: false)

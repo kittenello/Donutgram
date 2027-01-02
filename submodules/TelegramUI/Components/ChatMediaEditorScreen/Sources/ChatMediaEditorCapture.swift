@@ -167,7 +167,7 @@ public final class ChatMediaEditorCaptureSession {
             return nil
         }
         let captured = legacyItem.item
-        let editedValues = mediaPickerChatMediaSendEditedValues(store: self.store, uniqueId: uniqueId)
+        let editedValues = mediaPickerChatMediaSendEditedValues(store: self.store.sendStore, uniqueId: uniqueId)
         let editedThumbnail = editedValues != nil ? self.store.entry(for: uniqueId)?.thumbnail : nil
         let options: (MediaEditorValues?) -> ChatMediaSendItemOptions = { values in
             return ChatMediaSendItemOptions(

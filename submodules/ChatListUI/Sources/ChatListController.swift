@@ -7255,7 +7255,6 @@ private final class ChatListLocationContext {
     var rightButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
-    var settingsButton: NavigationBarComponent.Button?
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -7267,9 +7266,6 @@ private final class ChatListLocationContext {
             result.append(storyButton)
         }
         #endif
-        if let settingsButton = self.settingsButton {
-            result.append(settingsButton)
-        }
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
         }
@@ -7730,7 +7726,6 @@ private final class ChatListLocationContext {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
                 self.storyButton = nil
-                self.settingsButton = nil
                 self.proxyButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
@@ -7747,7 +7742,6 @@ private final class ChatListLocationContext {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
                 self.storyButton = nil
-                self.settingsButton = nil
                 self.proxyButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
@@ -7841,20 +7835,6 @@ private final class ChatListLocationContext {
                     self.storyButton = nil
                 }
                 
-                // With «Скрыть панель вкладок» the chat list has no tab bar, so this is its way to the settings.
-                if DGSimpleSettings.shared.hideTabBar {
-                    self.settingsButton = NavigationBarComponent.Button(id: "settings",
-                        content: .icon(imageName: "Chat List/Tabs/IconSettings"),
-                        action: { [weak self] _ in
-                            guard let self else {
-                                return
-                            }
-                            (self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface)?.openSettings(edit: false)
-                        }
-                    )
-                } else {
-                    self.settingsButton = nil
-                }
             } else {
                 let parentController = self.parentController
                 self.rightButton = NavigationBarComponent.Button(id: "more",

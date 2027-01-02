@@ -56,7 +56,7 @@ final class ProfileMediaEditing {
             let threadTitle = message.associatedThreadInfo?.title
 
             if context.routesToChatMediaEditorV2(isAnimated ? .animatedFileEditor : .messageMediaEditor), let initialTool = chatMediaEditorInitialTool(.draw) {
-                presentChatMediaEditor(context: context, media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: context, peer: peer, threadTitle: threadTitle), getCaptionPanelView: {
+                presentChatMediaEditor(context: context, recipient: peer, media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: context, peer: peer, threadTitle: threadTitle), getCaptionPanelView: {
                     return nil
                 }, hasSilentPosting: hasSilentPosting, hasSchedule: hasSchedule, reminder: isReminder, presentSchedulePicker: { [weak self] done in
                     self?.presentScheduleTimePicker(completion: { time, silentPosting in

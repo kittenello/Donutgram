@@ -38,10 +38,11 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
     let style: ItemListStyle
     let updated: (Bool) -> Void
     let activatedWhileDisabled: () -> Void
+    let example: (label: String, show: () -> Void)?
     let action: (() -> Void)?
     public let tag: ItemListItemTag?
     
-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil) {
+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, example: (label: String, show: () -> Void)? = nil, tag: ItemListItemTag? = nil) {
         self.presentationData = presentationData
         self.systemStyle = systemStyle
         self.icon = icon
@@ -61,6 +62,7 @@ public class ItemListSwitchItem: ListViewItem, ItemListItem {
         self.style = style
         self.updated = updated
         self.activatedWhileDisabled = activatedWhileDisabled
+        self.example = example
         self.action = action
         self.tag = tag
     }
@@ -154,6 +156,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
     private let maskNode: ASImageNode
     
     private let iconNode: ASImageNode
+    private var exampleButton: UIButton?
     private let titleNode: TextNode
     private var textNode: TextNode?
     private var switchNode: ASDisplayNode & ItemListSwitchNodeImpl
@@ -357,7 +360,7 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                 titleRightInset = 64.0
             }
 
-            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor), backgroundColor: nil, maximumNumberOfLines: item.maximumNumberOfLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - titleRightInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor), backgroundColor: nil, maximumNumberOfLines: item.maximumNumberOfLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - titleRightInset - (item.example == nil ? 0.0 : 44.0), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
             contentSize.height = max(contentSize.height, titleLayout.size.height + topInset * 2.0)
             
@@ -536,6 +539,28 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
                     let titleFrame = CGRect(origin: CGPoint(x: leftInset, y: titleOriginY), size: titleLayout.size)
                     transition.updatePosition(node: strongSelf.titleNode, position: titleFrame.origin)
                     strongSelf.titleNode.bounds = CGRect(origin: CGPoint(), size: titleFrame.size)
+                    if let example = item.example {
+                        let button: UIButton
+                        if let current = strongSelf.exampleButton {
+                            button = current
+                        } else {
+                            button = UIButton(type: .system)
+                            if #available(iOS 13.0, *) {
+                                button.setImage(UIImage(systemName: "questionmark.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+                            } else {
+                                button.setTitle("?", for: .normal)
+                            }
+                            button.addTarget(strongSelf, action: #selector(strongSelf.showExample), for: .touchUpInside)
+                            strongSelf.view.addSubview(button)
+                            strongSelf.exampleButton = button
+                        }
+                        button.tintColor = item.presentationData.theme.list.itemAccentColor
+                        button.accessibilityLabel = example.label
+                        button.frame = CGRect(x: titleFrame.maxX - 5.0, y: floor((contentSize.height - 44.0) / 2.0), width: 44.0, height: 44.0)
+                    } else {
+                        strongSelf.exampleButton?.removeFromSuperview()
+                        strongSelf.exampleButton = nil
+                    }
                     
                     if let (textLayout, textApply) = textLayoutAndApply {
                         let textNode = textApply()
@@ -733,6 +758,10 @@ public class ItemListSwitchItemNode: ListViewItemNode, ItemListItemNode {
         }
     }
     
+    @objc private func showExample() {
+        self.item?.example?.show()
+    }
+
     @objc private func tapGesture(_ recognizer: UITapGestureRecognizer) {
         if let item = self.item, let switchView = self.switchNode.view as? UISwitch, case .ended = recognizer.state {
             if item.enabled && !item.displayLocked {

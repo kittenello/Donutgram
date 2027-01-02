@@ -51,6 +51,13 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     var item: PeerInfoAvatarListItem?
     /// The avatar's corner radius over its side, as last laid out: 0.5 round, 0.25 a forum's rounded square.
     private(set) var cornerFraction: CGFloat = 0.5
+    private var profileShape: DGAvatarShape?
+
+    private func activeShape(for peer: EnginePeer) -> DGAvatarShape? {
+        DGSimpleSettings.shared.avatarShapesEnabled ? DGAvatarShape.selected(for: peer) : nil
+    }
+    private var shapeObserver: NSObjectProtocol?
+    private var photoMask: CAShapeLayer?
     
     private let playbackStartDisposable = MetaDisposable()
     
@@ -74,6 +81,10 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.containerNode.addSubnode(self.avatarNode)
         self.containerNode.frame = CGRect(origin: CGPoint(x: -50.0, y: -50.0), size: CGSize(width: 100.0, height: 100.0))
         self.avatarNode.frame = self.containerNode.bounds
+        self.shapeObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let peer = self.params?.peer, self.profileShape != self.activeShape(for: peer) else { return }
+            self.updateFromParams()
+        }
         
         self.accessibilityArea.accessibilityTraits = [.button, .image]
         self.accessibilityArea.activate = { [weak self] in
@@ -122,6 +133,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     }
     
     deinit {
+        if let shapeObserver = self.shapeObserver { NotificationCenter.default.removeObserver(shapeObserver) }
         self.playbackStartDisposable.dispose()
     }
     
@@ -192,7 +204,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             colors: colors,
             lineWidth: 3.0,
             inactiveLineWidth: 1.5,
-            forceRoundedRect: isForum
+            forceRoundedRect: isForum && self.profileShape == nil,
+            avatarShape: self.profileShape
         ), transition: ComponentTransition(transition))
     }
     
@@ -335,6 +348,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.params = Params(peer: peer, threadId: threadId, threadInfo: threadInfo, item: item, theme: theme, avatarSize: avatarSize, isExpanded: isExpanded, isSettings: isSettings)
 
         if let peer = peer {
+            self.profileShape = self.activeShape(for: peer)
             let previousItem = self.item
             var item = item
             self.item = item
@@ -405,15 +419,12 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 }
             }
             
-            var isForum = false
-            let avatarCornerRadius: CGFloat
-            if case let .channel(channel) = peer, channel.isForumOrMonoForum {
-                avatarCornerRadius = floor(avatarSize * 0.25)
-                isForum = true
+            if self.profileShape == nil, case let .channel(channel) = peer, channel.isForumOrMonoForum {
+                self.cornerFraction = 0.25
             } else {
-                avatarCornerRadius = avatarSize / 2.0
+                self.cornerFraction = (self.profileShape ?? .circle) == .circle ? 0.5 : 0
             }
-            self.cornerFraction = isForum ? 0.25 : 0.5
+            let avatarCornerRadius = floor(avatarSize * self.cornerFraction)
             if self.avatarNode.layer.cornerRadius != 0.0 {
                 ContainedViewLayoutTransition.animated(duration: 0.3, curve: .easeInOut).updateCornerRadius(layer: self.avatarNode.contentNode.layer, cornerRadius: avatarCornerRadius)
             } else {
@@ -425,6 +436,22 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             
             self.containerNode.frame = CGRect(origin: CGPoint(x: -avatarSize / 2.0, y: -avatarSize / 2.0), size: CGSize(width: avatarSize, height: avatarSize))
             self.avatarNode.frame = self.containerNode.bounds
+            if let profileShape = self.profileShape, profileShape != .circle {
+                let bounds = self.avatarNode.contentNode.bounds
+                if self.photoMask?.frame != bounds || self.photoMask?.name != String(profileShape.rawValue) {
+                    let mask = CAShapeLayer()
+                    mask.frame = bounds
+                    mask.name = String(profileShape.rawValue)
+                    mask.path = profileShape.path(in: mask.bounds)
+                    self.avatarNode.contentNode.layer.mask = mask
+                    self.photoMask = mask
+                }
+            } else if let mask = self.photoMask {
+                if self.avatarNode.contentNode.layer.mask === mask {
+                    self.avatarNode.contentNode.layer.mask = nil
+                }
+                self.photoMask = nil
+            }
             self.accessibilityArea.frame = self.containerNode.bounds
             self.avatarNode.font = avatarPlaceholderFont(size: floor(avatarSize * 16.0 / 37.0))
 
@@ -525,15 +552,6 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                             self.videoContent = videoContent
                             self.videoNode = videoNode
                             
-                            let maskPath: UIBezierPath
-                            if isForum {
-                                maskPath = UIBezierPath(roundedRect: CGRect(origin: CGPoint(), size: self.avatarNode.frame.size), cornerRadius: avatarCornerRadius)
-                            } else {
-                                maskPath = UIBezierPath(ovalIn: CGRect(origin: CGPoint(), size: self.avatarNode.frame.size))
-                            }
-                            let shape = CAShapeLayer()
-                            shape.path = maskPath.cgPath
-                            videoNode.layer.mask = shape
                             
                             self.avatarNode.contentNode.addSubnode(videoNode)
                         }

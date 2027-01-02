@@ -1,3 +1,4 @@
+import CurrencyConversion
 import Foundation
 import UIKit
 import Intents
@@ -291,6 +292,8 @@ final class AuthorizedApplicationContext {
             }
         }))
         
+        CurrencyConversion.shared.start()
+
         self.inAppNotificationSettingsDisposable.set(((context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.inAppNotificationSettings])) |> deliverOnMainQueue).start(next: { [weak self] sharedData in
             if let strongSelf = self {
                 if let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) {

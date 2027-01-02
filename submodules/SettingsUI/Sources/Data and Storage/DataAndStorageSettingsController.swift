@@ -560,7 +560,7 @@ private func autosaveLabelAndValue(presentationData: PresentationData, settings:
     return (label, value)
 }
 
-private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hasCellular: Bool) -> [DataAndStorageEntry] {
+private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, hasCellular: Bool) -> [DataAndStorageEntry] {
     var entries: [DataAndStorageEntry] = []
     
     entries.append(.storageUsage(presentationData.theme, presentationData.strings.ChatSettings_Cache, dataSizeString(storageUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
@@ -601,7 +601,7 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
     entries.append(.raiseToListen(presentationData.theme, presentationData.strings.Settings_RaiseToListen, data.mediaInputSettings.enableRaiseToSpeak))
     entries.append(.raiseToListenInfo(presentationData.theme, presentationData.strings.Settings_RaiseToListenInfo))
 
-    if let contentSettingsConfiguration = contentSettingsConfiguration, contentSettingsConfiguration.canAdjustSensitiveContent && (showSensitiveContentSetting || requireAgeVerification(context: context)) {
+    if let contentSettingsConfiguration = contentSettingsConfiguration, contentSettingsConfiguration.canAdjustSensitiveContent {
         entries.append(.sensitiveContent(presentationData.strings.Settings_SensitiveContent, contentSettingsConfiguration.sensitiveContentEnabled))
         entries.append(.sensitiveContentInfo(presentationData.strings.Settings_SensitiveContentInfo))
     }
@@ -830,17 +830,19 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         pushControllerImpl?(controller)
     }, openSpeechToText: {
         pushControllerImpl?(SpeechToTextSettingsScreen(context: context))
-    }, toggleSensitiveContent: { value in
+    }, toggleSensitiveContent: { [contentSettingsConfiguration] value in
         let update = { [contentSettingsConfiguration] in
-            let _ = (contentSettingsConfiguration.get()
-            |> take(1)
-            |> deliverOnMainQueue).start(next: { [weak contentSettingsConfiguration] settings in
-                if var settings = settings {
-                    settings.sensitiveContentEnabled = value
-                    contentSettingsConfiguration?.set(.single(settings))
+            updateSensitiveContentDisposable.set((updateRemoteContentSettingsConfiguration(postbox: context.account.postbox, network: context.account.network, sensitiveContentEnabled: value)
+            |> deliverOnMainQueue).start(next: { [weak contentSettingsConfiguration] success in
+                if success {
+                    contentSettingsConfiguration?.set(.single(ContentSettingsConfiguration(sensitiveContentEnabled: value, canAdjustSensitiveContent: true)))
+                } else {
+                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
+                    presentControllerImpl?(textAlertController(context: context, title: strings.Settings_SensitiveContent, text: strings.Login_UnknownError, actions: [
+                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
+                    ]), nil)
                 }
-            })
-            updateSensitiveContentDisposable.set(updateRemoteContentSettingsConfiguration(postbox: context.account.postbox, network: context.account.network, sensitiveContentEnabled: value).start())
+            }))
         }
         if value {
             if requireAgeVerification(context: context) {
@@ -874,7 +876,6 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
     }
 
     let sensitiveContent = Atomic<Bool?>(value: nil)
-    let canAdjustSensitiveContent = Atomic<Bool?>(value: nil)
     
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
@@ -895,13 +896,8 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
             animateChanges = true
         }
 
-        if canAdjustSensitiveContent.with({ $0 }) == nil {
-            let _ = canAdjustSensitiveContent.swap(contentSettingsConfiguration?.sensitiveContentEnabled)
-        }
-        let showSensitiveContentSetting = canAdjustSensitiveContent.with { $0 } ?? false
-        
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.ChatSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hasCellular: currentDeviceHasCellularCapability()), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, hasCellular: currentDeviceHasCellularCapability()), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
         
         return (controllerState, (listState, arguments))
     } |> afterDisposed {

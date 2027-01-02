@@ -230,7 +230,7 @@ extension PeerInfoScreenNode {
                     let hasSchedule = peer.id.namespace != Namespaces.Peer.SecretChat
                     let isAnimated = (mediaReference.media as? TelegramMediaFile)?.isAnimated ?? false
                     if strongSelf.context.routesToChatMediaEditorV2(isAnimated ? .animatedFileEditor : .messageMediaEditor), let initialTool = chatMediaEditorInitialTool(.draw) {
-                        presentChatMediaEditor(context: strongSelf.context, media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: strongSelf.context, peer: EnginePeer(peer), threadTitle: message.associatedThreadInfo?.title), getCaptionPanelView: {
+                        presentChatMediaEditor(context: strongSelf.context, recipient: EnginePeer(peer), media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: strongSelf.context, peer: EnginePeer(peer), threadTitle: message.associatedThreadInfo?.title), getCaptionPanelView: {
                             return nil
                         }, hasSilentPosting: hasSilentPosting, hasSchedule: hasSchedule, reminder: peer.id == strongSelf.context.account.peerId, presentSchedulePicker: { [weak self] done in
                             self?.presentMediaScheduleTimePicker(completion: { time, silentPosting in

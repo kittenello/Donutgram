@@ -2,6 +2,16 @@ import Foundation
 import Postbox
 import DGSimpleSettings
 
+public func dgDisplayTitle(_ title: String, username: @autoclosure () -> String? = nil) -> String {
+    return DGSimpleSettings.shared.displayNameParts(first: title, last: "", phone: nil, username: username()).first
+}
+
+public extension TelegramUser {
+    var dgDisplayNameParts: (first: String, last: String) {
+        return DGSimpleSettings.shared.displayNameParts(first: self.firstName ?? "", last: self.lastName ?? "", phone: self.phone, username: self.addressName)
+    }
+}
+
 public let anonymousSavedMessagesId: Int64 = 2666000
 
 public extension RestrictionRule {
@@ -26,13 +36,18 @@ public extension Peer {
     var debugDisplayTitle: String {
         switch self {
         case let user as TelegramUser:
-            return user.nameOrPhone
+            guard DGSimpleSettings.shared.replaceInvisibleNames else { return user.nameOrPhone }
+            let parts = user.dgDisplayNameParts
+            if parts.first.isEmpty && parts.last.isEmpty {
+                return user.nameOrPhone
+            }
+            return [parts.first, parts.last].filter { !$0.isEmpty }.joined(separator: " ")
         case let group as TelegramGroup:
-            return group.title
+            return dgDisplayTitle(group.title)
         case let channel as TelegramChannel:
-            return channel.title
+            return dgDisplayTitle(channel.title, username: channel.addressName)
         case let community as TelegramCommunity:
-            return community.title
+            return dgDisplayTitle(community.title)
         default:
             return ""
         }

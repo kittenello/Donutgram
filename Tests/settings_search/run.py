@@ -25,6 +25,10 @@ def prepare():
     features = (UI / "DGFeatureControllers.swift").read_text(encoding="utf-8")
     links = (UI / "DGSettingLinks.swift").read_text(encoding="utf-8")
     controller = (UI / "DGSettingsController.swift").read_text(encoding="utf-8")
+    assert '.disclosure(40, 3, "priceCurrency", "Конвертировать в"' in features
+    picker = block(features, "private func dgCurrencyController(")
+    assert "DGSimpleSettings.conversionCurrencies" in picker and "settings.priceCurrency = key" in picker
+    assert "searchEntries: { query in" in picker and "searchEntries(state.searchQuery)" in controller
     pages = dict(re.findall(r'case (\w+) = "([^"]+)"', links))
     catalog = {}
     for page, title, rows in re.findall(r'    add\("([^"]+)", "([^"]+)", \[(.*?)\n    \](?:, parent: "[^"]+")?\)', search, re.S):
@@ -33,7 +37,7 @@ def prepare():
     # Entries drawn by their own items report a fixed key, such as the speed slider's.
     fixed_keys = dict(re.findall(r'case \.(\w+): return DGSettingItemTag\(key: "([^"]+)"\)', controller))
     page_keys = {}
-    for page, body in re.findall(r'dgController\(context: context, page: \.(\w+), title: .*?, focusKey: focusKey, entries: \{(.*?)\n    \}', features, re.S):
+    for page, body in re.findall(r'dgController\(context: context, page: \.(\w+), title: [^\n]*?, focusKey: focusKey, entries: \{(.*?)\n    \}', features, re.S):
         page = pages.get(page, page)
         # Every setting a page shows can be found, under the title it shows. A profile row shows its caption.
         for key, title in re.findall(r'\.(?:toggle|menu|disclosure|action|value)\(\d+,\s*\d+,\s*"([^"]+)",\s*"([^"]+)"', body):

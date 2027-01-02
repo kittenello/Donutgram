@@ -223,16 +223,18 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
             .toggle(12, 1, "hideArchive", "Скрыть архив из списка чатов", s.hideArchive, true),
             .toggle(13, 1, "hideStories", "Скрыть истории", s.hideStories, true),
             .toggle(14, 1, "disableStoryCameraSwipe", "Отключить камеру по свайпу", s.disableStoryCameraSwipe, true),
-            .toggle(15, 1, "onlineIndicator", "Показывать индикатор онлайна", s.showOnlineIndicator, true),
-            .toggle(16, 1, "avatarGlow", "Свечение аватарок", s.avatarGlow, true),
-            .toggle(18, 1, "hideEmptyReplyDrafts", "Скрывать черновик пустого ответа", s.hideEmptyReplyDrafts, true),
+            .toggle(15, 1, "unreadSwipe", "Свайп к непрочитанным чатам", s.unreadSwipe, true),
+            .toggle(16, 1, "onlineIndicator", "Показывать индикатор онлайна", s.showOnlineIndicator, true),
+            .toggle(17, 1, "avatarGlow", "Свечение аватарок", s.avatarGlow, true),
+            .disclosure(18, 1, "avatarShape", "Форма фото профиля", ""),
+            .toggle(19, 1, "hideEmptyReplyDrafts", "Скрывать черновик пустого ответа", s.hideEmptyReplyDrafts, true),
             .header(20, 2, "ВКЛАДКИ"),
             .tabBarPreview(21, 2, s.tabBarLayout),
-            .toggle(22, 2, "hideTabBar", "Скрыть панель вкладок", s.hideTabBar, true),
             .toggle(23, 2, "contacts", "Вкладка «Контакты»", s.showContactsTab, true),
             .toggle(24, 2, "calls", "Вкладка «Звонки»", s.showCallsTab, true),
-            .toggle(25, 2, "hideNewsTab", "Скрыть ленту новостей", s.hideNewsTab, true),
-            .toggle(26, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
+            .toggle(25, 2, "showNewsTab", "Вкладка «Лента»", s.showNewsTab, true),
+            .toggle(26, 2, "showProfileTab", "Вкладка «Профиль»", s.showProfileTab, true),
+            .toggle(27, 2, "wideTabBar", "Широкая панель вкладок", s.wideTabBar, true),
         ]
         return result
     }, restartRequiredKeys: ["hideStories"], toggle: { key, value in
@@ -247,11 +249,12 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         case "hideArchive": s.hideArchive = value
         case "hideEmptyReplyDrafts": s.hideEmptyReplyDrafts = value
         case "hideStories": s.hideStories = value
+        case "unreadSwipe": s.unreadSwipe = value
         case "disableStoryCameraSwipe": s.disableStoryCameraSwipe = value
         case "onlineIndicator": s.showOnlineIndicator = value
         case "avatarGlow": s.avatarGlow = value
-        case "hideTabBar": s.hideTabBar = value
-        case "hideNewsTab": s.hideNewsTab = value
+        case "showProfileTab": s.showProfileTab = value
+        case "showNewsTab": s.showNewsTab = value
         case "contacts": s.showContactsTab = value
         case "calls": s.showCallsTab = value
         case "wideTabBar": s.wideTabBar = value
@@ -268,6 +271,8 @@ func dgMainScreenSettingsController(context: AccountContext, focusKey: String? =
         return titleModes.map { mode in
             DGMenuOption(key: "titleMode:\(mode.rawValue)", title: dgChatListTitleModeTitle(mode), isSelected: s.chatListTitleMode == mode)
         }
+    }, open: { key in
+        key == "avatarShape" ? DGAvatarShapeController(context: context) : nil
     })
 }
 
@@ -333,10 +338,11 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(6, 0, "hidePremiumReplyEmoji", "Скрыть премиум-эмодзи в ответах", s.hidePremiumReplyEmoji, true),
             .toggle(7, 0, "mentionComma", "Запятая после упоминания", s.commaAfterMention, true),
             .toggle(8, 0, "mentionAvatars", "Аватарки в упоминаниях", s.mentionAvatars, true),
-            .toggle(9, 0, "forwardDate", "Дата оригинала в пересланных", s.showForwardDate, true),
-            .header(10, 1, "ФОН СООБЩЕНИЙ"),
-            .toggle(11, 1, "blurMessages", "Блюр сообщений", s.blurMessages, true),
-            .info(12, 1, "Блюр сообщений, работает только с кастомными обоями"),
+            .toggle(9, 0, "readerAvatars", "Аватарки прочитавших", s.readerAvatars, true),
+            .toggle(10, 0, "forwardDate", "Дата оригинала в пересланных", s.showForwardDate, true),
+            .header(11, 1, "ФОН СООБЩЕНИЙ"),
+            .toggle(12, 1, "blurMessages", "Блюр сообщений", s.blurMessages, true),
+            .info(13, 1, "Блюр сообщений, работает только с кастомными обоями"),
             .header(20, 2, "УПОМИНАНИЯ"),
             .toggle(21, 2, "removePings", "Упоминания как обычные сообщения", s.removePings, true),
             .header(30, 3, "СОДЕРЖИМОЕ"),
@@ -348,8 +354,11 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(36, 3, "customBackgrounds", "Отключить кастомные фоны", s.disableCustomBackgrounds, true),
             .toggle(37, 3, "hideAIFeatures", "Скрыть функции ИИ", s.hideAIFeatures, true),
             .toggle(38, 3, "hidePhoneNumberInChatTitle", "Скрыть номер в заголовке чата", s.hidePhoneNumberInChatTitle, true),
-            .header(40, 4, "ОТПРАВКА"),
-            .toggle(41, 4, "removeLinkPreviews", "Отправлять без превью ссылок", s.removeLinkPreviews, true),
+            .toggle(39, 3, "convertPrices", "Конвертер валют", s.convertPrices, true),
+            .disclosure(40, 3, "priceCurrency", "Конвертировать в", s.priceCurrency.isEmpty ? "Автоматически" : s.priceCurrency),
+            .header(42, 4, "ОТПРАВКА"),
+            .toggle(43, 4, "removeLinkPreviews", "Отправлять без превью ссылок", s.removeLinkPreviews, true),
+            .toggle(44, 4, "scheduleDial", "Быстрая отложенная отправка", s.scheduleDial, true),
             .header(50, 5, "КАНАЛЫ"),
             .toggle(51, 5, "wideChannelPosts", "Широкие посты в каналах", s.wideChannelPosts, true),
             .toggle(52, 5, "channelForwardCount", "Счётчик пересылок у постов", s.showChannelForwardCount, true),
@@ -368,8 +377,10 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
         case "replies": s.disableColoredReplies = value
         case "hidePremiumReplyEmoji": s.hidePremiumReplyEmoji = value
         case "mentionComma": s.commaAfterMention = value
+        case "readerAvatars": s.readerAvatars = value
         case "mentionAvatars": s.mentionAvatars = value
         case "removePings": s.removePings = value
+        case "scheduleDial": s.scheduleDial = value
         case "removeLinkPreviews": s.removeLinkPreviews = value
         case "hideViaBot": s.hideViaBot = value
         case "hideServiceMessages": s.hideServiceMessages = value
@@ -377,6 +388,7 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
         case "pollResultsBeforeVoting": s.showPollResultsBeforeVoting = value
         case "hideBotAutomation": s.hideBotAutomation = value
         case "hideAIFeatures": s.hideAIFeatures = value
+        case "convertPrices": s.convertPrices = value
         case "hidePhoneNumberInChatTitle": s.hidePhoneNumberInChatTitle = value
         case "forwardDate": s.showForwardDate = value
         case "channelForwardCount": s.showChannelForwardCount = value
@@ -401,6 +413,41 @@ func dgMessagesSettingsController(context: AccountContext, focusKey: String? = n
             DGMenuOption(key: "channelJoinAction:\(action.rawValue)", title: dgChannelJoinActionTitle(action), isSelected: s.channelJoinAction == action, separatorBefore: action == .addToNews)
         }
         return memberOptions + joinOptions
+    }, open: { key in
+        key == "priceCurrency" ? dgCurrencyController(context: context) : nil
+    })
+}
+
+private func dgCurrencyController(context: AccountContext) -> ViewController {
+    let settings = DGSimpleSettings.shared
+    let languageCode = context.sharedContext.currentPresentationData.with { $0.strings.primaryComponent.languageCode }
+    let locale = Locale(identifier: languageCode)
+    let primary = ["RUB", "USD", "EUR", "UAH", "CNY", "USDT", "GRAM", "KZT", "BYN", "GBP", "JPY", "TRY", "PLN", "GEL", "AED", "BTC", "ETH", "USDC", "SOL"]
+    let others = DGSimpleSettings.conversionCurrencies.filter { !primary.contains($0) }.sorted()
+    let names = ["GRAM": "Gram (TON)", "USDT": "Tether", "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "USDC": "USD Coin"]
+    let automatic = dgLocalized("Автоматически", languageCode: languageCode)
+    let searchLocales = [Locale(identifier: "ru"), Locale(identifier: "en")]
+    let currencies = ([""] + primary + others).enumerated().map { index, code -> (id: Int32, code: String, title: String, words: [String]) in
+        if code.isEmpty {
+            return (0, code, automatic, dgSettingsSearchWords(automatic + " автоматически automatic"))
+        }
+        let name = names[code] ?? locale.localizedString(forCurrencyCode: code)
+        let title = name.map { code + " · " + $0 } ?? code
+        let aliases = code == "GRAM" ? "грам тон" : searchLocales.compactMap { $0.localizedString(forCurrencyCode: code) }.joined(separator: " ")
+        return (Int32(index), code, title, dgSettingsSearchWords(title + " " + aliases))
+    }
+    return dgController(context: context, page: .messages, title: "Конвертировать в", focusKey: nil, searchEntries: { query in
+        let words = dgSettingsSearchWords(query)
+        let selected = settings.priceCurrency
+        return currencies.compactMap { currency in
+            guard words.allSatisfy({ word in currency.words.contains { $0.hasPrefix(word) } }) else { return nil }
+            return .choice(currency.id, currency.code.isEmpty ? 0 : 1, currency.code, currency.title, currency.code == selected)
+        }
+    }, perform: { key, controller in
+        controller.view.endEditing(true)
+        guard key != "dismissSearchKeyboard" else { return }
+        settings.priceCurrency = key
+        controller.navigationController?.popViewController(animated: true)
     })
 }
 
@@ -448,8 +495,10 @@ func dgStickersSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(22, 2, "recent", "Недавние стикеры без лимита", s.infiniteRecentStickers, true),
             .toggle(23, 2, "hideTrendingStickers", "Скрыть популярные стикеры", s.hideTrendingStickers, true),
             .toggle(24, 2, "hideTrendingEmoji", "Скрыть популярные эмодзи", s.hideTrendingEmoji, true),
-            .header(26, 4, "ОТПРАВКА"),
-            .toggle(27, 4, "anonymousStickerSending", "Анонимная отправка стикеров", s.anonymousStickerSending, true),
+            .toggle(25, 2, "mediaPinch", "Масштабирование двумя пальцами", s.mediaPinch, true),
+            .toggle(26, 2, "favoriteVideos", "Избранные кружки", s.favoriteVideos, true),
+            .header(27, 4, "ОТПРАВКА"),
+            .toggle(28, 4, "anonymousStickerSending", "Анонимная отправка стикеров", s.anonymousStickerSending, true),
             .header(30, 3, "РЕАКЦИИ"),
             .toggle(31, 3, "reactionsInChannels", "Скрыть реакции в каналах", hiddenReactions & 1 != 0, true),
             .toggle(32, 3, "reactionsInGroups", "Скрыть реакции в группах", hiddenReactions & 2 != 0, true),
@@ -468,6 +517,8 @@ func dgStickersSettingsController(context: AccountContext, focusKey: String? = n
         case "onlyAdded": s.onlyAddedStickers = value
         case "recent": s.infiniteRecentStickers = value
         case "hideTrendingStickers": s.hideTrendingStickers = value
+        case "favoriteVideos": s.favoriteVideos = value
+        case "mediaPinch": s.mediaPinch = value
         case "hideTrendingEmoji": s.hideTrendingEmoji = value
         case "anonymousStickerSending": s.anonymousStickerSending = value
         case "reactionsInChannels": s.hiddenReactions = dgUpdatedMask(s.hiddenReactions, bit: 1, isOn: value)
@@ -506,6 +557,7 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
             .toggle(12, 1, "regDate", "Показывать дату регистрации", s.showRegistrationDate, true),
             .toggle(13, 1, "chatDate", "Показывать дату создания чата", s.showChatCreationDate, true),
             .toggle(14, 1, "mutualContact", "Показывать взаимный контакт", s.showMutualContact, true),
+            .toggle(15, 1, "replaceInvisibleNames", "Заменять невидимые имена", s.replaceInvisibleNames, true),
             .toggle(16, 1, "hidePhoneNumber", "Скрыть номер телефона", s.hidePhoneNumber, true),
             .header(20, 2, "ВРЕМЯ В СЕТИ"),
             .toggle(21, 2, "relativeOnlineTime", "Относительное время онлайна", s.relativeOnlineTime, true),
@@ -524,6 +576,7 @@ func dgProfilesSettingsController(context: AccountContext, focusKey: String? = n
         case "dc": s.showDc = value
         case "regDate": s.showRegistrationDate = value
         case "chatDate": s.showChatCreationDate = value
+        case "replaceInvisibleNames": s.replaceInvisibleNames = value
         case "mutualContact": s.showMutualContact = value
         case "relativeOnlineTime": s.relativeOnlineTime = value
         case "approximateLastSeen": s.approximateLastSeen = value
@@ -1082,7 +1135,7 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.saving, key)
     case "gifUnlock", "bypassForward", "protectedScreenshots", "saveProtectedStories":
         return (.bypass, key)
-    case "chatListPreview", "titleMode", "centerTitle", "hideEmojiStatus", "hideStatus", "hideSearch", "foldersAtBottom", "hideArchive", "hideStories", "disableStoryCameraSwipe", "tabBarPreview", "hideTabBar", "contacts", "calls", "wideTabBar", "snow", "onlineIndicator":
+    case "unreadSwipe", "chatListPreview", "titleMode", "centerTitle", "hideEmojiStatus", "hideStatus", "hideSearch", "foldersAtBottom", "hideArchive", "hideStories", "disableStoryCameraSwipe", "tabBarPreview", "showNewsTab", "showProfileTab", "contacts", "calls", "wideTabBar", "snow", "onlineIndicator":
         return (.mainScreen, key)
     case "openArchiveOnPull":
         // Links to rows that are gone lead to the switches that replaced them.
@@ -1091,15 +1144,15 @@ private func dgMovedRowLocation(key: String) -> (DGSettingsPage, String) {
         return (.mainScreen, "chatListPreview")
     case "glow":
         return (.mainScreen, "avatarGlow")
-    case "tails", "seconds", "editedIcon", "customBackgrounds", "replies", "hidePremiumReplyEmoji", "mentionComma", "mentionAvatars", "removePings", "removeLinkPreviews", "hideViaBot", "hideServiceMessages", "greetingSticker", "pollResultsBeforeVoting", "hideBotAutomation", "forwardDate", "channelForwardCount", "wideChannelPosts", "channelBottomButton", "jumpToStart":
+    case "convertPrices", "priceCurrency", "scheduleDial", "tails", "seconds", "editedIcon", "customBackgrounds", "replies", "hidePremiumReplyEmoji", "mentionComma", "mentionAvatars", "readerAvatars", "removePings", "removeLinkPreviews", "hideViaBot", "hideServiceMessages", "greetingSticker", "pollResultsBeforeVoting", "hideBotAutomation", "forwardDate", "channelForwardCount", "wideChannelPosts", "channelBottomButton", "jumpToStart":
         return (.messages, key)
-    case "stickerSize", "stickerShape", "hideStickerTime", "hideStickerChecks", "hideStickerReplyColors", "hideStickerReplyEmoji", "hideStickerReplyBackground", "onlyAdded", "recent", "hidePaidReactions":
+    case "mediaPinch", "favoriteVideos", "stickerSize", "stickerShape", "hideStickerTime", "hideStickerChecks", "hideStickerReplyColors", "hideStickerReplyEmoji", "hideStickerReplyBackground", "onlyAdded", "recent", "hidePaidReactions":
         return (.stickers, key)
     case "stickerReplies":
         return (.stickers, "hideStickerReplyColors")
     case "reactions":
         return (.stickers, "reactionsInChannels")
-    case "profileId", "dialogIdFormat", "dc", "regDate", "chatDate", "mutualContact", "relativeOnlineTime", "hidePhoneNumber", "premiumStatuses", "hideVerification":
+    case "profileId", "dialogIdFormat", "dc", "regDate", "chatDate", "mutualContact", "replaceInvisibleNames", "relativeOnlineTime", "hidePhoneNumber", "premiumStatuses", "hideVerification":
         return (.profiles, key)
     case "iconAndIsland":
         return (.root, key)

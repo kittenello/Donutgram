@@ -1,3 +1,4 @@
+import CurrencyConversion
 import Foundation
 import UIKit
 import Postbox
@@ -564,6 +565,195 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     weak var slowmodeTooltipController: ChatSlowmodeHintController?
     
+    private var readerTimer: SwiftSignalKit.Timer?
+    private let readerPermissions = MetaDisposable()
+    private let readerRequest = MetaDisposable()
+    private var readerLastIncoming: Int32?
+    private var readerLoading = false
+    private var readerStats: [MessageId: MessageReadStats] = [:]
+    private var readerUpdated: [MessageId: Double] = [:]
+    private var readerLatest: [PeerId: Int32] = [:]
+    private weak var readerMenu: ContextController?
+
+    private func stopReaderAvatars() {
+        self.readerTimer?.invalidate()
+        self.readerTimer = nil
+        self.readerPermissions.set(nil)
+        self.readerRequest.set(nil)
+        self.readerLoading = false
+    }
+
+    private func startReaderAvatars() {
+        self.stopReaderAvatars()
+        guard DGSimpleSettings.shared.readerAvatars, let id = self.chatLocation.peerId,
+              id.namespace == Namespaces.Peer.CloudGroup || id.namespace == Namespaces.Peer.CloudChannel else {
+            if !self.readerStats.isEmpty {
+                self.clearReaderRows()
+            }
+            return
+        }
+        self.readerLastIncoming = nil
+        self.readerPermissions.set((self.context.engine.data.subscribe(
+            TelegramEngine.EngineData.Item.Peer.Peer(id: id),
+            TelegramEngine.EngineData.Item.Peer.ParticipantCount(id: id),
+            TelegramEngine.EngineData.Item.Peer.MessageReadStatsAreHidden(id: id)
+        ) |> deliverOnMainQueue).start(next: { [weak self] peer, count, hidden in
+            guard let self else { return }
+            self.readerTimer?.invalidate()
+            self.readerRequest.set(nil)
+            self.readerLoading = false
+            let limit = self.context.currentAppConfiguration.with { config in
+                Int(config.data?["chat_read_mark_size_threshold"] as? Double ?? 50)
+            }
+            guard hidden == false, let peer, count.map({ $0 <= limit }) ?? true else {
+                self.clearReaderRows()
+                return
+            }
+            switch peer {
+            case let .channel(channel):
+                guard case .group = channel.info, count != nil else {
+                    self.clearReaderRows()
+                    return
+                }
+            case let .legacyGroup(group):
+                guard group.participantCount <= limit else {
+                    self.clearReaderRows()
+                    return
+                }
+            default:
+                self.clearReaderRows()
+                return
+            }
+            self.readerTimer = SwiftSignalKit.Timer(timeout: 0.75, repeat: true, completion: { [weak self] in
+                self?.refreshReaderAvatars(participantCount: count)
+            }, queue: Queue.mainQueue())
+            self.readerTimer?.start()
+            self.refreshReaderAvatars(participantCount: count)
+        }))
+    }
+
+    private func clearReaderRows() {
+        self.readerStats.removeAll()
+        self.readerUpdated.removeAll()
+        self.readerLatest.removeAll()
+        self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { node in
+            (node as? ChatMessageBubbleItemNode)?.updateReaders([], from: [:], action: nil)
+        }
+    }
+
+    private func refreshReaderAvatars(participantCount: Int?) {
+        guard DGSimpleSettings.shared.readerAvatars else {
+            self.stopReaderAvatars()
+            self.clearReaderRows()
+            return
+        }
+        guard self.view.window != nil, UIApplication.shared.applicationState == .active, self.readerMenu == nil else { return }
+        let config = self.context.currentAppConfiguration.with { $0 }
+        var bubbles: [ChatMessageBubbleItemNode] = []
+        var positions: [PeerId: CGPoint] = [:]
+        var incoming: (Int32, PeerId)?
+        self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { node in
+            guard let item = node.item else { return }
+            if item.message.flags.contains(.Incoming), let author = item.message.author, item.message.id.id > (incoming?.0 ?? 0) {
+                incoming = (item.message.id.id, author.id)
+            }
+            guard let bubble = node as? ChatMessageBubbleItemNode else { return }
+            let message = item.message
+            guard message.id.peerId == self.chatLocation.peerId, message.id.namespace == Namespaces.Message.Cloud,
+                  !item.associatedData.isRecentActions, !item.associatedData.hidesBubbleBackground,
+                  canViewReadStats(message: message, participantCount: participantCount, isMessageRead: item.read, isPremium: false, appConfig: config) else {
+                bubble.updateReaders([], from: [:], action: nil)
+                return
+            }
+            bubbles.append(bubble)
+            positions.merge(bubble.readerPositions(), uniquingKeysWith: { first, _ in first })
+        }
+        if let incoming {
+            if let previous = self.readerLastIncoming, incoming.0 > previous, self.chatDisplayNode.historyNode.latestMessageInCurrentHistoryView()?.id.id == incoming.0 {
+                for bubble in bubbles {
+                    bubble.pulseReader(incoming.1)
+                }
+            }
+            self.readerLastIncoming = max(self.readerLastIncoming ?? 0, incoming.0)
+        }
+        bubbles.sort { ($0.item?.message.id.id ?? 0) > ($1.item?.message.id.id ?? 0) }
+        let now = CACurrentMediaTime()
+        var pending: MessageId?
+        for (index, bubble) in bubbles.enumerated() {
+            guard let item = bubble.item else { continue }
+            let message = item.message
+            let id = message.id
+            if pending == nil && now - (self.readerUpdated[id] ?? -100) > (index == 0 ? 5 : 30) {
+                pending = id
+            }
+            guard let stats = self.readerStats[id] else {
+                bubble.updateReaders([], from: [:], action: nil)
+                continue
+            }
+            let reactions = mergedMessageReactionsAndPeers(accountPeerId: self.context.account.peerId, accountPeer: item.associatedData.accountPeer, message: message)
+            var targets: [PeerId: UIView] = [:]
+            if reactions.peers.count == reactions.reactions.reduce(0, { $0 + Int($1.count) }) {
+                for (value, peer) in reactions.peers {
+                    if let target = bubble.targetReactionView(value: value) {
+                        targets[peer.id] = target
+                    }
+                }
+            }
+            let readers = stats.peers.filter { self.readerLatest[$0.id] == id.id && !DonutgramShadowBan.isPeerHidden($0.id, inChat: id.peerId) }
+            for peer in readers {
+                if let target = targets[peer.id] {
+                    bubble.moveReader(peer.id, to: target)
+                }
+            }
+            bubble.updateReaders(readers.filter { targets[$0.id] == nil }, from: positions, action: { [weak self, weak bubble] source in
+                guard let self, let item = bubble?.item, item.message.id == id, let stats = self.readerStats[id] else { return }
+                self.showReaderList(item: item, stats: stats, source: source)
+            })
+        }
+        if self.readerUpdated.count > 80 {
+            let visible = Set(bubbles.compactMap { $0.item?.message.id })
+            self.readerUpdated = self.readerUpdated.filter { visible.contains($0.key) }
+            self.readerStats = self.readerStats.filter { visible.contains($0.key) }
+        }
+        guard !self.readerLoading, let id = pending else { return }
+        self.readerLoading = true
+        self.readerRequest.set((self.context.engine.messages.messageReadStats(id: id)
+        |> deliverOnMainQueue).start(next: { [weak self] stats in
+            guard let self else { return }
+            self.readerLoading = false
+            self.readerUpdated[id] = CACurrentMediaTime()
+            guard let stats, !stats.peers.isEmpty || self.readerStats[id] == nil else { return }
+            self.readerStats[id] = stats
+            for peer in stats.peers {
+                self.readerLatest[peer.id] = max(id.id, self.readerLatest[peer.id] ?? 0)
+            }
+        }, completed: { [weak self] in
+            self?.readerLoading = false
+        }))
+    }
+
+    private func showReaderList(item: ChatMessageItem, stats: MessageReadStats, source: UIView) {
+        guard self.readerMenu == nil, let interaction = self.controllerInteraction else { return }
+        let content = ReactionListContextMenuContent(
+            context: self.context,
+            displayReadTimestamps: true,
+            availableReactions: item.associatedData.availableReactions,
+            animationCache: interaction.presentationContext.animationCache,
+            animationRenderer: interaction.presentationContext.animationRenderer,
+            message: EngineMessage(item.message),
+            reaction: nil,
+            readStats: stats,
+            back: nil,
+            openPeer: { [weak self] _, _ in
+                self?.readerMenu?.dismiss(completion: nil)
+            }
+        )
+        let reference = ChatControllerContextReferenceContentSource(controller: self, sourceView: source, insets: .zero, actionsOnTop: true)
+        let menu = makeContextController(presentationData: self.presentationData, source: .reference(reference), items: .single(ContextController.Items(content: .custom(content))))
+        self.readerMenu = menu
+        self.window?.presentInGlobalOverlay(menu)
+    }
+
     weak var currentContextController: ContextController?
     public var visibleContextController: ViewController? {
         return self.currentContextController
@@ -1861,7 +2051,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                                 let hasSchedule = self.presentationInterfaceState.subject != .scheduledMessages && peer.id.namespace != Namespaces.Peer.SecretChat && self.presentationInterfaceState.sendPaidMessageStars == nil
                                 let isAnimated = (mediaReference.media as? TelegramMediaFile)?.isAnimated ?? false
                                 if self.context.routesToChatMediaEditorV2(isAnimated ? .animatedFileEditor : .messageMediaEditor), let initialTool = chatMediaEditorInitialTool(.draw) {
-                                    presentChatMediaEditor(context: self.context, media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: self.context, peer: EnginePeer(peer), threadTitle: self.contentData?.state.threadInfo?.title), getCaptionPanelView: { [weak self] in
+                                    presentChatMediaEditor(context: self.context, recipient: EnginePeer(peer), media: mediaReference, initialTool: initialTool, initialCaption: NSAttributedString(), recipientName: chatMediaEditorRecipientName(context: self.context, peer: EnginePeer(peer), threadTitle: self.contentData?.state.threadInfo?.title), getCaptionPanelView: { [weak self] in
                                         return self?.getCaptionPanelView(isFile: false)
                                     }, hasSilentPosting: hasSilentPosting, hasSchedule: hasSchedule, reminder: peer.id == self.context.account.peerId, presentSchedulePicker: { [weak self] done in
                                         guard let self else {
@@ -2342,9 +2532,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                         
                         let confirmsUnjoinedChat = removedReaction == nil && strongSelf.donutgramReactionNeedsConfirmation(chosenReaction)
-                        if confirmsUnjoinedChat || DGSimpleSettings.shared.shouldConfirmGhostOnlineAction {
+                        if confirmsUnjoinedChat {
                             let messageId = message.id
-                            strongSelf.donutgramPresentReactionConfirmation(confirmsUnjoinedChat: confirmsUnjoinedChat, apply: {
+                            strongSelf.donutgramPresentReactionConfirmation(apply: {
                                 let _ = updateMessageReactionsInteractively(account: context.account, messageIds: [messageId], reactions: mappedUpdatedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
                             })
                             return
@@ -3265,177 +3455,170 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             }
             
-            strongSelf.donutgramConfirmOnlineAction({ [weak self] in
-                guard let strongSelf = self else {
+            let _ = (strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
+            |> deliverOnMainQueue).startStandalone(next: { message in
+                guard let strongSelf = self, let message = message else {
                     return
                 }
-                let _ = (strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
-                |> deliverOnMainQueue).startStandalone(next: { message in
-                    guard let strongSelf = self, let message = message else {
+
+                // Only when the caller has no inline loading state of its own. Every site that passes
+                // a promise renders it on the button itself (message action buttons, InstantPage V2
+                // pills, the pinned-message panel), and showing the title panel too would give one
+                // tap two progress indicators. The sites that pass nil — the reply keyboard and the
+                // game bubble — still get the panel, unchanged.
+                if progress == nil {
+                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+                        return $0.updatedTitlePanelContext {
+                            if !$0.contains(where: {
+                                switch $0 {
+                                    case .requestInProgress:
+                                        return true
+                                    default:
+                                        return false
+                                }
+                            }) {
+                                var updatedContexts = $0
+                                updatedContexts.append(.requestInProgress)
+                                return updatedContexts.sorted()
+                            }
+                            return $0
+                        }
+                    })
+                }
+
+                let proceedWithResult: (MessageActionCallbackResult) -> Void = { [weak self] result in
+                    guard let strongSelf = self else {
                         return
                     }
-                
-                    // Only when the caller has no inline loading state of its own. Every site that passes
-                    // a promise renders it on the button itself (message action buttons, InstantPage V2
-                    // pills, the pinned-message panel), and showing the title panel too would give one
-                    // tap two progress indicators. The sites that pass nil — the reply keyboard and the
-                    // game bubble — still get the panel, unchanged.
-                    if progress == nil {
-                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
-                            return $0.updatedTitlePanelContext {
-                                if !$0.contains(where: {
-                                    switch $0 {
-                                        case .requestInProgress:
-                                            return true
-                                        default:
-                                            return false
-                                    }
-                                }) {
-                                    var updatedContexts = $0
-                                    updatedContexts.append(.requestInProgress)
-                                    return updatedContexts.sorted()
-                                }
-                                return $0
-                            }
-                        })
-                    }
 
-                    let proceedWithResult: (MessageActionCallbackResult) -> Void = { [weak self] result in
-                        guard let strongSelf = self else {
-                            return
-                        }
-                    
-                        switch result {
-                            case .none:
-                                break
-                            case let .alert(text):
-                                strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-                            case let .toast(text):
-                                let message: Signal<String?, NoError> = .single(text)
-                                let noMessage: Signal<String?, NoError> = .single(nil)
-                                let delayedNoMessage: Signal<String?, NoError> = noMessage |> delay(1.0, queue: Queue.mainQueue())
-                                strongSelf.botCallbackAlertMessage.set(message |> then(delayedNoMessage))
-                            case let .url(url):
-                                if isGame {
-                                    let openBot: () -> Void = {
+                    switch result {
+                        case .none:
+                            break
+                        case let .alert(text):
+                            strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                        case let .toast(text):
+                            let message: Signal<String?, NoError> = .single(text)
+                            let noMessage: Signal<String?, NoError> = .single(nil)
+                            let delayedNoMessage: Signal<String?, NoError> = noMessage |> delay(1.0, queue: Queue.mainQueue())
+                            strongSelf.botCallbackAlertMessage.set(message |> then(delayedNoMessage))
+                        case let .url(url):
+                            if isGame {
+                                let openBot: () -> Void = {
+                                    guard let strongSelf = self else {
+                                        return
+                                    }
+
+                                    strongSelf.chatDisplayNode.dismissInput()
+                                    strongSelf.effectiveNavigationController?.pushViewController(GameController(context: strongSelf.context, url: url, message: message))
+                                }
+
+                                var botPeer: TelegramUser?
+                                for attribute in message.attributes {
+                                    if let attribute = attribute as? InlineBotMessageAttribute {
+                                        if let peerId = attribute.peerId {
+                                            botPeer = message.peers[peerId] as? TelegramUser
+                                        }
+                                    }
+                                }
+                                if botPeer == nil {
+                                    if case let .user(peer) = message.author, peer.botInfo != nil {
+                                        botPeer = peer
+                                    } else if let peer = message.peers[message.id.peerId] as? TelegramUser, peer.botInfo != nil {
+                                        botPeer = peer
+                                    }
+                                }
+
+                                if let botPeer = botPeer {
+                                    let _ = (ApplicationSpecificNotice.getBotGameNotice(accountManager: strongSelf.context.sharedContext.accountManager, peerId: botPeer.id)
+                                    |> deliverOnMainQueue).startStandalone(next: { [weak self] value in
                                         guard let strongSelf = self else {
                                             return
                                         }
-                                    
-                                        strongSelf.chatDisplayNode.dismissInput()
-                                        strongSelf.effectiveNavigationController?.pushViewController(GameController(context: strongSelf.context, url: url, message: message))
-                                    }
 
-                                    var botPeer: TelegramUser?
-                                    for attribute in message.attributes {
-                                        if let attribute = attribute as? InlineBotMessageAttribute {
-                                            if let peerId = attribute.peerId {
-                                                botPeer = message.peers[peerId] as? TelegramUser
-                                            }
-                                        }
-                                    }
-                                    if botPeer == nil {
-                                        if case let .user(peer) = message.author, peer.botInfo != nil {
-                                            botPeer = peer
-                                        } else if let peer = message.peers[message.id.peerId] as? TelegramUser, peer.botInfo != nil {
-                                            botPeer = peer
-                                        }
-                                    }
-                                
-                                    if let botPeer = botPeer {
-                                        let _ = (ApplicationSpecificNotice.getBotGameNotice(accountManager: strongSelf.context.sharedContext.accountManager, peerId: botPeer.id)
-                                        |> deliverOnMainQueue).startStandalone(next: { [weak self] value in
-                                            guard let strongSelf = self else {
-                                                return
-                                            }
-
-                                            if value {
+                                        if value {
+                                            openBot()
+                                        } else {
+                                            let controller = webAppLaunchConfirmationController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, peer: EnginePeer(botPeer), completion: { [weak self] _ in
+                                                if let strongSelf = self {
+                                                    let _ = ApplicationSpecificNotice.setBotGameNotice(accountManager: strongSelf.context.sharedContext.accountManager, peerId: botPeer.id).startStandalone()
+                                                }
                                                 openBot()
-                                            } else {
-                                                let controller = webAppLaunchConfirmationController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, peer: EnginePeer(botPeer), completion: { [weak self] _ in
-                                                    if let strongSelf = self {
-                                                        let _ = ApplicationSpecificNotice.setBotGameNotice(accountManager: strongSelf.context.sharedContext.accountManager, peerId: botPeer.id).startStandalone()
-                                                    }
-                                                    openBot()
-                                                }, showMore: nil, openTerms: { [weak self] in
-                                                    if let self, let navigationController = self.effectiveNavigationController {
-                                                        context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: presentationData.strings.WebApp_LaunchTermsConfirmation_URL, forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
-                                                    }
-                                                })
-                                                strongSelf.present(controller, in: .window(.root))
-                                            }
-                                        })
-                                    }
-                                } else {
-                                    strongSelf.openUrl(url, concealed: false)
-                                }
-                        }
-                    }
-                
-                    let updateProgress = { [weak self] in
-                        Queue.mainQueue().async {
-                            if let strongSelf = self {
-                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
-                                    return $0.updatedTitlePanelContext {
-                                        if let index = $0.firstIndex(where: {
-                                            switch $0 {
-                                                case .requestInProgress:
-                                                    return true
-                                                default:
-                                                    return false
-                                            }
-                                        }) {
-                                            var updatedContexts = $0
-                                            updatedContexts.remove(at: index)
-                                            return updatedContexts
+                                            }, showMore: nil, openTerms: { [weak self] in
+                                                if let self, let navigationController = self.effectiveNavigationController {
+                                                    context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: presentationData.strings.WebApp_LaunchTermsConfirmation_URL, forceExternal: false, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
+                                                }
+                                            })
+                                            strongSelf.present(controller, in: .window(.root))
                                         }
-                                        return $0
-                                    }
-                                })
+                                    })
+                                }
+                            } else {
+                                strongSelf.openUrl(url, concealed: false)
                             }
+                    }
+                }
+
+                let updateProgress = { [weak self] in
+                    Queue.mainQueue().async {
+                        if let strongSelf = self {
+                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+                                return $0.updatedTitlePanelContext {
+                                    if let index = $0.firstIndex(where: {
+                                        switch $0 {
+                                            case .requestInProgress:
+                                                return true
+                                            default:
+                                                return false
+                                        }
+                                    }) {
+                                        var updatedContexts = $0
+                                        updatedContexts.remove(at: index)
+                                        return updatedContexts
+                                    }
+                                    return $0
+                                }
+                            })
                         }
                     }
-                
-                    let context = strongSelf.context
-                    if requiresPassword {
-                        // The promise is driven here exactly as in the branch below. Without it this path
-                        // would show no progress at all now that supplying a promise suppresses the title
-                        // panel — the panel used to be its only indicator.
-                        progress?.set(.single(true))
-                        strongSelf.messageActionCallbackDisposable.set(((strongSelf.context.engine.messages.requestMessageActionCallbackPasswordCheck(messageId: messageId, isGame: isGame, data: data)
-                        |> afterDisposed {
-                            progress?.set(.single(false))
-                            updateProgress()
-                        })
-                        |> deliverOnMainQueue).startStrict(error: { error in
-                            let controller = ownershipTransferController(context: context, updatedPresentationData: strongSelf.updatedPresentationData, initialError: error, present: { c, a in
-                                strongSelf.present(c, in: .window(.root), with: a)
-                            }, commit: { password in
-                                progress?.set(.single(true))
-                                return context.engine.messages.requestMessageActionCallback(messageId: messageId, isGame: isGame, password: password, data: data)
-                                |> afterDisposed {
-                                    progress?.set(.single(false))
-                                    updateProgress()
-                                }
-                            }, completion: { result in
-                                proceedWithResult(result)
-                            })
-                            strongSelf.present(controller, in: .window(.root))
-                        }))
-                    } else {
-                        progress?.set(.single(true))
-                        strongSelf.messageActionCallbackDisposable.set(((context.engine.messages.requestMessageActionCallback(messageId: messageId, isGame: isGame, password: nil, data: data)
-                        |> afterDisposed {
-                            progress?.set(.single(false))
-                            updateProgress()
-                        })
-                        |> deliverOnMainQueue).startStrict(next: { result in
+                }
+
+                let context = strongSelf.context
+                if requiresPassword {
+                    // The promise is driven here exactly as in the branch below. Without it this path
+                    // would show no progress at all now that supplying a promise suppresses the title
+                    // panel — the panel used to be its only indicator.
+                    progress?.set(.single(true))
+                    strongSelf.messageActionCallbackDisposable.set(((strongSelf.context.engine.messages.requestMessageActionCallbackPasswordCheck(messageId: messageId, isGame: isGame, data: data)
+                    |> afterDisposed {
+                        progress?.set(.single(false))
+                        updateProgress()
+                    })
+                    |> deliverOnMainQueue).startStrict(error: { error in
+                        let controller = ownershipTransferController(context: context, updatedPresentationData: strongSelf.updatedPresentationData, initialError: error, present: { c, a in
+                            strongSelf.present(c, in: .window(.root), with: a)
+                        }, commit: { password in
+                            progress?.set(.single(true))
+                            return context.engine.messages.requestMessageActionCallback(messageId: messageId, isGame: isGame, password: password, data: data)
+                            |> afterDisposed {
+                                progress?.set(.single(false))
+                                updateProgress()
+                            }
+                        }, completion: { result in
                             proceedWithResult(result)
-                        }))
-                    }
-                })
-            }, cancel: {
-                progress?.set(.single(false))
+                        })
+                        strongSelf.present(controller, in: .window(.root))
+                    }))
+                } else {
+                    progress?.set(.single(true))
+                    strongSelf.messageActionCallbackDisposable.set(((context.engine.messages.requestMessageActionCallback(messageId: messageId, isGame: isGame, password: nil, data: data)
+                    |> afterDisposed {
+                        progress?.set(.single(false))
+                        updateProgress()
+                    })
+                    |> deliverOnMainQueue).startStrict(next: { result in
+                        proceedWithResult(result)
+                    }))
+                }
             })
         }, requestMessageActionUrlAuth: { [weak self] defaultUrl, subject in
             if let strongSelf = self {
@@ -4354,7 +4537,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 strongSelf.present(controller, in: .window(.root))
             }
         }, requestSelectMessagePollOptions: { [weak self] id, opaqueIdentifiers in
-            guard let strongSelf = self, strongSelf.controllerInteraction != nil else {
+            guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
                 return
             }
             
@@ -4368,92 +4551,87 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return
             }
             
-            strongSelf.donutgramConfirmOnlineAction { [weak self] in
-                guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
-                    return
+            if let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage(), controllerInteraction.pollActionState.pollMessageIdsInProgress[id] == nil {
+                controllerInteraction.pollActionState.pollMessageIdsInProgress[id] = opaqueIdentifiers
+                strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
+                let disposables: DisposableDict<MessageId>
+                if let current = strongSelf.selectMessagePollOptionDisposables {
+                    disposables = current
+                } else {
+                    disposables = DisposableDict()
+                    strongSelf.selectMessagePollOptionDisposables = disposables
                 }
-                if let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage(), controllerInteraction.pollActionState.pollMessageIdsInProgress[id] == nil {
-                    controllerInteraction.pollActionState.pollMessageIdsInProgress[id] = opaqueIdentifiers
-                    strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
-                    let disposables: DisposableDict<MessageId>
-                    if let current = strongSelf.selectMessagePollOptionDisposables {
-                        disposables = current
-                    } else {
-                        disposables = DisposableDict()
-                        strongSelf.selectMessagePollOptionDisposables = disposables
+
+                var shouldDisplayHiddenResultsTooltip = false
+                if let poll = message.media.first(where: { $0 is TelegramMediaPoll }) as? TelegramMediaPoll, poll.hideResultsUntilClose {
+                    shouldDisplayHiddenResultsTooltip = true
+                    if let voters = poll.results.voters {
+                        for voter in voters {
+                            if voter.selected {
+                                shouldDisplayHiddenResultsTooltip = false
+                            }
+                        }
                     }
-                
-                    var shouldDisplayHiddenResultsTooltip = false
-                    if let poll = message.media.first(where: { $0 is TelegramMediaPoll }) as? TelegramMediaPoll, poll.hideResultsUntilClose {
-                        shouldDisplayHiddenResultsTooltip = true
-                        if let voters = poll.results.voters {
+                }
+
+                let signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: opaqueIdentifiers)
+                disposables.set((signal
+                |> deliverOnMainQueue).startStrict(next: { resultPoll in
+                    guard let strongSelf = self, let resultPoll = resultPoll else {
+                        return
+                    }
+                    guard let _ = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage() else {
+                        return
+                    }
+
+                    switch resultPoll.kind {
+                    case .poll:
+                        if strongSelf.selectPollOptionFeedback == nil {
+                            strongSelf.selectPollOptionFeedback = HapticFeedback()
+                        }
+                        strongSelf.selectPollOptionFeedback?.success()
+                    case .quiz:
+                        if let voters = resultPoll.results.voters {
+                            var selectedCount = 0
+                            var correctCount = 0
+                            var selectedCorrectCount = 0
+
                             for voter in voters {
                                 if voter.selected {
-                                    shouldDisplayHiddenResultsTooltip = false
+                                    selectedCount += 1
                                 }
-                            }
-                        }
-                    }
-                
-                    let signal = strongSelf.context.engine.messages.requestMessageSelectPollOption(messageId: id, opaqueIdentifiers: opaqueIdentifiers)
-                    disposables.set((signal
-                    |> deliverOnMainQueue).startStrict(next: { resultPoll in
-                        guard let strongSelf = self, let resultPoll = resultPoll else {
-                            return
-                        }
-                        guard let _ = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(id)?._asMessage() else {
-                            return
-                        }
-
-                        switch resultPoll.kind {
-                        case .poll:
-                            if strongSelf.selectPollOptionFeedback == nil {
-                                strongSelf.selectPollOptionFeedback = HapticFeedback()
-                            }
-                            strongSelf.selectPollOptionFeedback?.success()
-                        case .quiz:
-                            if let voters = resultPoll.results.voters {
-                                var selectedCount = 0
-                                var correctCount = 0
-                                var selectedCorrectCount = 0
-                            
-                                for voter in voters {
+                                if voter.isCorrect {
+                                    correctCount += 1
                                     if voter.selected {
-                                        selectedCount += 1
-                                    }
-                                    if voter.isCorrect {
-                                        correctCount += 1
-                                        if voter.selected {
-                                            selectedCorrectCount += 1
-                                        }
+                                        selectedCorrectCount += 1
                                     }
                                 }
-                            
-                                if correctCount == selectedCount && correctCount == selectedCorrectCount {
-                                    if strongSelf.selectPollOptionFeedback == nil {
-                                        strongSelf.selectPollOptionFeedback = HapticFeedback()
-                                    }
-                                    strongSelf.selectPollOptionFeedback?.success()
-                                
-                                    strongSelf.chatDisplayNode.playConfettiAnimation()
-                                } else {
-                                    var found = false
-                                    strongSelf.chatDisplayNode.historyNode.forEachVisibleItemNode { itemNode in
-                                        if !found, let itemNode = itemNode as? ChatMessageBubbleItemNode, itemNode.item?.message.id == id {
-                                            found = true
-                                            if strongSelf.selectPollOptionFeedback == nil {
-                                                strongSelf.selectPollOptionFeedback = HapticFeedback()
-                                            }
-                                            strongSelf.selectPollOptionFeedback?.error()
-                                        
-                                            itemNode.animateQuizInvalidOptionSelected()
-                                        
-                                            if let solution = resultPoll.results.solution {
-                                                for contentNode in itemNode.contentNodes {
-                                                    if let contentNode = contentNode as? ChatMessagePollBubbleContentNode {
-                                                        let sourceNode = contentNode.solutionTipSourceNode
-                                                        strongSelf.displayPollSolution(solution: solution, sourceNode: sourceNode, isAutomatic: true)
-                                                    }
+                            }
+
+                            if correctCount == selectedCount && correctCount == selectedCorrectCount {
+                                if strongSelf.selectPollOptionFeedback == nil {
+                                    strongSelf.selectPollOptionFeedback = HapticFeedback()
+                                }
+                                strongSelf.selectPollOptionFeedback?.success()
+
+                                strongSelf.chatDisplayNode.playConfettiAnimation()
+                            } else {
+                                var found = false
+                                strongSelf.chatDisplayNode.historyNode.forEachVisibleItemNode { itemNode in
+                                    if !found, let itemNode = itemNode as? ChatMessageBubbleItemNode, itemNode.item?.message.id == id {
+                                        found = true
+                                        if strongSelf.selectPollOptionFeedback == nil {
+                                            strongSelf.selectPollOptionFeedback = HapticFeedback()
+                                        }
+                                        strongSelf.selectPollOptionFeedback?.error()
+
+                                        itemNode.animateQuizInvalidOptionSelected()
+
+                                        if let solution = resultPoll.results.solution {
+                                            for contentNode in itemNode.contentNodes {
+                                                if let contentNode = contentNode as? ChatMessagePollBubbleContentNode {
+                                                    let sourceNode = contentNode.solutionTipSourceNode
+                                                    strongSelf.displayPollSolution(solution: solution, sourceNode: sourceNode, isAutomatic: true)
                                                 }
                                             }
                                         }
@@ -4461,40 +4639,40 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                                 }
                             }
                         }
-                    
-                        if shouldDisplayHiddenResultsTooltip {
-                            let controller = UndoOverlayController(
-                                presentationData: strongSelf.presentationData,
-                                content: .universal(animation: "anim_timer", scale: 0.06, colors: [:], title: nil, text: strongSelf.presentationData.strings.Chat_Poll_HiddenResultsTooltip, customUndoText: nil, timeout: nil),
-                                action: { _ in return true }
-                            )
-                            strongSelf.present(controller, in: .current)
-                        }
-                    }, error: { error in
-                        guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
-                            return
-                        }
-                        if controllerInteraction.pollActionState.pollMessageIdsInProgress.removeValue(forKey: id) != nil {
-                            strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
-                        }
+                    }
 
-                        switch error {
-                        case .restrictedToSubscribers:
-                            strongSelf.displayPollRestrictedToast(messageId: id)
-                        default:
-                            break
-                        }
-                    }, completed: {
-                        guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
-                            return
-                        }
-                        if controllerInteraction.pollActionState.pollMessageIdsInProgress.removeValue(forKey: id) != nil {
-                            Queue.mainQueue().after(1.0, {
-                                strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
-                            })
-                        }
-                    }), forKey: id)
-                }
+                    if shouldDisplayHiddenResultsTooltip {
+                        let controller = UndoOverlayController(
+                            presentationData: strongSelf.presentationData,
+                            content: .universal(animation: "anim_timer", scale: 0.06, colors: [:], title: nil, text: strongSelf.presentationData.strings.Chat_Poll_HiddenResultsTooltip, customUndoText: nil, timeout: nil),
+                            action: { _ in return true }
+                        )
+                        strongSelf.present(controller, in: .current)
+                    }
+                }, error: { error in
+                    guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
+                        return
+                    }
+                    if controllerInteraction.pollActionState.pollMessageIdsInProgress.removeValue(forKey: id) != nil {
+                        strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
+                    }
+
+                    switch error {
+                    case .restrictedToSubscribers:
+                        strongSelf.displayPollRestrictedToast(messageId: id)
+                    default:
+                        break
+                    }
+                }, completed: {
+                    guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
+                        return
+                    }
+                    if controllerInteraction.pollActionState.pollMessageIdsInProgress.removeValue(forKey: id) != nil {
+                        Queue.mainQueue().after(1.0, {
+                            strongSelf.chatDisplayNode.historyNode.requestMessageUpdate(id)
+                        })
+                    }
+                }), forKey: id)
             }
         }, requestAddMessagePollOption: { [weak self] id, text, entities, opaqueIdentifier, mediaReference in
             guard let strongSelf = self, strongSelf.controllerInteraction != nil else {
@@ -4646,27 +4824,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 return
             }
             self.presentScheduleTimePicker(completion: { [weak self] result in
-                if let strongSelf = self {
-                    if let _ = strongSelf.presentationInterfaceState.interfaceState.mediaDraftState {
-                        strongSelf.sendMediaRecording(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
-                            return ChatSendMessageEffect(id: $0.id)
-                        })
-                    } else {
-                        strongSelf.chatDisplayNode.sendCurrentMessage(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
-                            return ChatSendMessageEffect(id: $0.id)
-                        }) { [weak self] in
-                            if let strongSelf = self {
-                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: strongSelf.presentationInterfaceState.subject != .scheduledMessages, {
-                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
-                                })
-                                
-                                if strongSelf.presentationInterfaceState.subject != .scheduledMessages && result.time != scheduleWhenOnlineTimestamp {
-                                    strongSelf.openScheduledMessages()
-                                }
-                            }
-                        }
-                    }
-                }
+                self?.commitScheduledMessage(result, parameters: params)
             })
         }, sendScheduledMessagesNow: { [weak self] messageIds in
             guard let self else {
@@ -7060,6 +7218,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.readerTimer?.invalidate()
+        self.readerPermissions.dispose()
+        self.readerRequest.dispose()
         if let observer = self.donutgramChannelSettingsObserver { NotificationCenter.default.removeObserver(observer) }
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
@@ -7906,6 +8067,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.startReaderAvatars()
+        self.updateNextChannelToReadVisibility()
+        CurrencyConversion.shared.refreshRatesIfNeeded()
+        if ConceptsTopicSwipe.offersPull(mode: self.mode, chatLocation: self.chatLocation) {
+            ConceptsTopicSwipe.prewarm(context: self.context)
+        }
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.prewarmSideListPanel()
         // The chat's unread counters are on screen again: asked again if it was away.
@@ -8366,6 +8533,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.stopReaderAvatars()
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         self.walletTransferAnimationsVisible = false
@@ -11155,6 +11323,33 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         )
     }
     
+    func scheduleFromDial(time: Int32, parameters: ChatSendMessageActionSheetController.SendParameters?) {
+        guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else { return }
+        self.commitScheduledMessage(ChatScheduleTimeScreen.Result(time: time, repeatPeriod: nil), parameters: parameters)
+    }
+
+    private func commitScheduledMessage(_ result: ChatScheduleTimeScreen.Result, parameters params: ChatSendMessageActionSheetController.SendParameters?) {
+        if let _ = self.presentationInterfaceState.interfaceState.mediaDraftState {
+            self.sendMediaRecording(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
+                return ChatSendMessageEffect(id: $0.id)
+            })
+        } else {
+            self.chatDisplayNode.sendCurrentMessage(silentPosting: result.silentPosting, scheduleTime: result.time, repeatPeriod: result.repeatPeriod, messageEffect: (params?.effect).flatMap {
+                return ChatSendMessageEffect(id: $0.id)
+            }) { [weak self] in
+                if let self {
+                    self.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: self.presentationInterfaceState.subject != .scheduledMessages, {
+                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
+                    })
+
+                    if self.presentationInterfaceState.subject != .scheduledMessages && result.time != scheduleWhenOnlineTimestamp {
+                        self.openScheduledMessages()
+                    }
+                }
+            }
+        }
+    }
+
     func presentScheduleTimePicker(style: ChatScheduleTimeControllerStyle = .default, selectedTime: Int32? = nil, selectedRepeatPeriod: Int32? = nil, dismissByTapOutside: Bool = true, presentInOverlay: Bool = false, completion: @escaping (Int32, Int32?) -> Void) {
         self.presentScheduleTimePicker(style: style, selectedTime: selectedTime, selectedRepeatPeriod: selectedRepeatPeriod, dismissByTapOutside: dismissByTapOutside, presentInOverlay: presentInOverlay, completion: { result in
             completion(result.time, result.repeatPeriod)
@@ -11489,7 +11684,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         guard let contentData = self.contentData else {
             return
         }
-        self.chatDisplayNode.historyNode.offerNextChannelToRead = contentData.state.offerNextChannelToRead && self.presentationInterfaceState.interfaceState.selectionState == nil
+        self.chatDisplayNode.historyNode.offerNextChannelToRead = (contentData.state.offerNextChannelToRead || ConceptsTopicSwipe.offersPull(mode: self.mode, chatLocation: self.chatLocation)) && self.presentationInterfaceState.interfaceState.selectionState == nil
     }
     
     func displayGiveawayStatusInfo(messageId: EngineMessage.Id, giveawayInfo: PremiumGiveawayInfo) {

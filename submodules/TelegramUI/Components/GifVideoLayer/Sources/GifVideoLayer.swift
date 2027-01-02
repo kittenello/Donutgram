@@ -5,6 +5,7 @@ import BatchVideoRendering
 import AccountContext
 import TelegramCore
 import AVFoundation
+import CoreImage
 import SwiftSignalKit
 import PhotoResources
 
@@ -20,6 +21,18 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
     private var thumbnailDisposable: Disposable?
     
     private var isReadyToRender: Bool = false
+    private static let conceptsPinchEnabled = ProcessInfo.processInfo.arguments.contains("--concepts-pinch-zoom-media")
+    private var conceptsPinchBuffer: CVPixelBuffer?
+    public func conceptsPinchSnapshot() -> UIImage? {
+        guard let buffer = self.conceptsPinchBuffer else {
+            return nil
+        }
+        let image = CIImage(cvPixelBuffer: buffer)
+        guard let cgImage = CIContext(options: [.cacheIntermediates: false]).createCGImage(image, from: image.extent) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
     
     public var started: (() -> Void)?
     
@@ -109,6 +122,9 @@ open class GifVideoLayer: AVSampleBufferDisplayLayer, BatchVideoRenderingContext
     }
     
     public func setSampleBuffer(sampleBuffer: CMSampleBuffer) {
+        if Self.conceptsPinchEnabled {
+            self.conceptsPinchBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+        }
         if #available(iOS 17.0, *) {
             self.sampleBufferRenderer.enqueue(sampleBuffer)
         } else {

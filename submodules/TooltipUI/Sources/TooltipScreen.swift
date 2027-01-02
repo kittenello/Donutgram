@@ -429,8 +429,9 @@ private final class TooltipScreenNode: ViewControllerTracingNode {
             self.iconNode?.displaysAsynchronously = false
         case .downArrows:
             self.downArrowsNode = DownArrowsIconNode()
-        case let .peer(peer, _):
+        case let .peer(peer, isStory):
             self.avatarNode = AvatarNode(font: avatarPlaceholderFont(size: 15.0))
+            self.avatarNode?.fitsCircularContainer = isStory
             if let context {
                 self.avatarNode?.setPeer(context: context, theme: defaultDarkPresentationTheme, peer: peer)
             }

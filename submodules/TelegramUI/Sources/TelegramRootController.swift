@@ -1,5 +1,6 @@
 import Foundation
 import DGSimpleSettings
+import DGSettingsUI
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -8,6 +9,8 @@ import SwiftSignalKit
 import TelegramPresentationData
 import AccountContext
 import ProfileScreen
+import PeerInfoPaneNode
+import TelegramUIPreferences
 import ContactListUI
 import CallListUI
 import ChatListUI
@@ -96,15 +99,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private var applicationInFocusDisposable: Disposable?
     private var storyUploadEventsDisposable: Disposable?
     
-    // Telegram's own «Show Calls Tab» and News tab, and «Вкладка Контакты» / «Вкладка Звонки» as the tabs were last
-    // built: the tabs follow these settings at once, without a restart.
-    private var showCallsTab: Bool = true
-    private var showNewsTab: Bool = false
-    private var appliedHideNewsTab: Bool?
-    private var appliedShowContactsTab: Bool?
-    private var appliedShowCallsTab: Bool?
-    // «Скрыть панель вкладок» as the tab bar was last laid out for it.
-    private var appliedHideTabBar: Bool?
+    private var showCallsTab = true
+    private var showNewsTab = false
+    private var appliedTabs: DGTabBarLayout?
+    private var profileController: ViewController?
+    private var profileSettingsDisposable: Disposable?
+    private var shouldUseProfileV2: Bool
+    private var profileUsesV2 = false
+    private var profileAvatarDisposable: Disposable?
     private var donutgramTabsObserver: NSObjectProtocol?
 
     override public var minimizedContainer: MinimizedContainer? {
@@ -118,6 +120,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
     public init(context: AccountContext) {
         self.context = context
+        self.shouldUseProfileV2 = ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: { key in
+            context.getAppConfigValue(key)
+        })
         
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         
@@ -130,6 +135,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                 
                 let previousTheme = strongSelf.presentationData.theme
                 strongSelf.presentationData = presentationData
+                strongSelf.profileController?.tabBarItem.title = dgLocalized("Профиль", languageCode: presentationData.strings.primaryComponent.languageCode)
                 if previousTheme !== presentationData.theme {
                     (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
                     strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
@@ -160,6 +166,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     deinit {
+        self.profileSettingsDisposable?.dispose()
+        self.profileAvatarDisposable?.dispose()
         self.permissionsDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
@@ -218,6 +226,56 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
+    private func bindProfileTab(_ profile: ViewController) {
+        self.profileAvatarDisposable?.dispose()
+        profile.tabBarItem.title = dgLocalized("Профиль", languageCode: self.presentationData.strings.primaryComponent.languageCode)
+        self.profileAvatarDisposable = dgBindProfileTab(profile.tabBarItem, context: self.context)
+        self.profileController = profile
+    }
+
+    private func appendProfileTab(to controllers: inout [ViewController]) {
+        guard DGSimpleSettings.shared.showProfileTab else {
+            self.profileAvatarDisposable?.dispose()
+            self.profileAvatarDisposable = nil
+            self.profileController = nil
+            return
+        }
+        let useV2 = self.shouldUseProfileV2
+        if let profileController = self.profileController, self.profileUsesV2 == useV2 {
+            controllers.append(profileController)
+            return
+        }
+        self.profileUsesV2 = useV2
+        if useV2 {
+            let placeholder = ViewController(navigationBarPresentationData: nil)
+            placeholder.displayNode.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
+            self.bindProfileTab(placeholder)
+            controllers.append(placeholder)
+            let context = self.context
+            Task { @MainActor [weak self, weak placeholder] in
+                let profile = await ProfileScreen(context: context, updatedPresentationData: nil, peerId: context.account.peerId, entry: .myProfile, avatarInitiallyExpanded: false, isOpenedFromChat: false, requestsContext: nil, isCurrent: {
+                    guard let self, let placeholder else { return false }
+                    return self.profileController === placeholder && DGSimpleSettings.shared.showProfileTab
+                })
+                guard let self, let placeholder, self.profileController === placeholder, let profile, let tabs = self.rootTabController as? TabBarControllerImpl else { return }
+                guard self.shouldUseProfileV2 else {
+                    self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
+                    return
+                }
+                var updated = tabs.controllers
+                guard let index = updated.firstIndex(where: { $0 === placeholder }) else { return }
+                self.bindProfileTab(profile)
+                updated[index] = profile
+                tabs.setControllers(updated, selectedIndex: tabs.currentController === placeholder ? index : nil)
+            }
+            return
+        }
+        let profile = PeerInfoScreenImpl(context: self.context, updatedPresentationData: nil, peerId: self.context.account.peerId, avatarInitiallyExpanded: false, isOpenedFromChat: false, reactionSourceMessageId: nil, callMessages: [], isMyProfile: true)
+        profile.parentController = self
+        self.bindProfileTab(profile)
+        controllers.append(profile)
+    }
+
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
@@ -250,7 +308,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab && !DGSimpleSettings.shared.hideNewsTab {
+        if showNewsTab && DGSimpleSettings.shared.showNewsTab {
             controllers.append(newsController)
         }
         controllers.append(chatListController)
@@ -273,33 +331,21 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
+        self.appendProfileTab(to: &controllers)
         controllers.append(accountSettingsController)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
-        // «Скрыть панель вкладок» hides the bar on the chat list only: the chat list has a settings button
-        // in its place, and the other tabs keep the bar to get back to the chats.
-        tabBarController.hidesTabBarForController = { controller in
-            return controller is ChatListController && DGSimpleSettings.shared.hideTabBar
-        }
-        self.appliedHideTabBar = DGSimpleSettings.shared.hideTabBar
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
-        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
-        self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
-        self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
+        self.appliedTabs = DGSimpleSettings.shared.tabBarLayout
         if self.donutgramTabsObserver == nil {
             self.donutgramTabsObserver = NotificationCenter.default.addObserver(forName: DGSimpleSettings.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 guard let self, self.rootTabController != nil else {
                     return
                 }
-                let settings = DGSimpleSettings.shared
-                if settings.showContactsTab != self.appliedShowContactsTab || settings.showCallsTab != self.appliedShowCallsTab || settings.hideNewsTab != self.appliedHideNewsTab {
+                if DGSimpleSettings.shared.tabBarLayout != self.appliedTabs {
                     self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
-                }
-                if settings.hideTabBar != self.appliedHideTabBar {
-                    self.appliedHideTabBar = settings.hideTabBar
-                    self.rootTabController?.updateLayout(transition: .immediate)
                 }
             }
         }
@@ -311,6 +357,26 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.accountSettingsController = accountSettingsController
         self.rootTabController = tabBarController
         self.pushViewController(tabBarController, animated: false)
+        self.profileSettingsDisposable?.dispose()
+        let profileFlag = self.context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.experimentalUISettings])
+        |> map { data in
+            data.entries[ApplicationSpecificSharedDataKeys.experimentalUISettings]?.get(ExperimentalUISettings.self)?.profileV2 ?? false
+        }
+        |> distinctUntilChanged
+        self.profileSettingsDisposable = (combineLatest(profileFlag, getAppConfiguration(engine: self.context.engine))
+        |> map { flag, configuration -> Bool in
+            ProfileV2Killswitch.opensProfileV2(debugFlag: flag, botHasProfileWidget: false, appConfigurationValue: { key in
+                configuration.data?[key]
+            })
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] enabled in
+            guard let self else { return }
+            self.shouldUseProfileV2 = enabled
+            if DGSimpleSettings.shared.showProfileTab && self.profileUsesV2 != self.shouldUseProfileV2 {
+                self.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
+            }
+        })
     }
         
     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
@@ -319,9 +385,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.showCallsTab = showCallsTab
         self.showNewsTab = showNewsTab
-        self.appliedHideNewsTab = DGSimpleSettings.shared.hideNewsTab
-        self.appliedShowContactsTab = DGSimpleSettings.shared.showContactsTab
-        self.appliedShowCallsTab = DGSimpleSettings.shared.showCallsTab
+        self.appliedTabs = DGSimpleSettings.shared.tabBarLayout
         var controllers: [ViewController] = []
         if DGSimpleSettings.shared.showContactsTab {
             controllers.append(self.contactsController!)
@@ -329,16 +393,22 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && DGSimpleSettings.shared.showCallsTab {
             controllers.append(self.callListController!)
         }
-        if showNewsTab, !DGSimpleSettings.shared.hideNewsTab, let newsController = self.newsController {
+        if showNewsTab, DGSimpleSettings.shared.showNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
+        let previousProfile = self.profileController
+        self.appendProfileTab(to: &controllers)
         controllers.append(self.accountSettingsController!)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
-            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+            if currentController === previousProfile, let profile = self.profileController {
+                selectedIndex = controllers.firstIndex(where: { $0 === profile })
+            } else {
+                selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+            }
         }
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
     }

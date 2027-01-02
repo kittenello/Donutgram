@@ -10,6 +10,7 @@ import LegacyComponents
 import LegacyUI
 import LegacyMediaPickerUI
 import Photos
+import ChatMediaSend
 import MediaAssetsContext
 
 private func roundVideoAdjustments(for item: TGMediaEditableItem, editingContext: TGMediaEditingContext) -> TGVideoEditAdjustments? {
@@ -443,12 +444,7 @@ func presentLegacyMediaPickerGallery(
                     var sendAsRoundVideo: (() -> Void)?
                     let selectedItems = selectionContext.selectedItems() ?? []
                     let onlyCurrentItemSelected = selectedItems.isEmpty || (selectedItems.count == 1 && (selectedItems.first as? TGMediaSelectableItem)?.uniqueIdentifier == item.asset.uniqueIdentifier)
-                    var canSendRoundVideo = true
-                    if case let .channel(channel) = peer {
-                        canSendRoundVideo = channel.hasBannedPermission(.banSendInstantVideos) == nil
-                    } else if case let .legacyGroup(group) = peer {
-                        canSendRoundVideo = !group.hasBannedPermission(.banSendInstantVideos)
-                    }
+                    let canSendRoundVideo = chatMediaCanSendRoundVideo(to: peer)
                     if !asFile, onlyCurrentItemSelected, canSendRoundVideo, let editingContext,
                        editingContext.price(for: item.asset) == nil,
                        let adjustments = roundVideoAdjustments(for: item.asset, editingContext: editingContext) {

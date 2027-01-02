@@ -787,7 +787,7 @@ public final class ListMessageFileItemNode: ListMessageNode {
                                     authorName = EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
                                 }
                             } else if let signature = message.forwardInfo?.authorSignature {
-                                authorName = signature
+                                authorName = dgDisplayTitle(signature)
                             } else if let author = message.author {
                                 if author.id == item.context.account.peerId {
                                     authorName = item.presentationData.strings.DialogList_You

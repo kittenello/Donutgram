@@ -92,6 +92,7 @@ final class ChatSendMessageContextScreenComponent: Component {
     let completion: () -> Void
     let sendMessage: (ChatSendMessageActionSheetController.SendMode, ChatSendMessageActionSheetController.SendParameters?) -> Void
     let schedule: (ChatSendMessageActionSheetController.SendParameters?) -> Void
+    let quickSchedule: ((Int32, ChatSendMessageActionSheetController.SendParameters?) -> Void)?
     let editPrice: (Int64) -> Void
     let openPremiumPaywall: (ViewController) -> Void
     let reactionItems: [ReactionItem]?
@@ -114,6 +115,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         completion: @escaping () -> Void,
         sendMessage: @escaping (ChatSendMessageActionSheetController.SendMode, ChatSendMessageActionSheetController.SendParameters?) -> Void,
         schedule: @escaping (ChatSendMessageActionSheetController.SendParameters?) -> Void,
+        quickSchedule: ((Int32, ChatSendMessageActionSheetController.SendParameters?) -> Void)? = nil,
         editPrice: @escaping (Int64) -> Void,
         openPremiumPaywall: @escaping (ViewController) -> Void,
         reactionItems: [ReactionItem]?,
@@ -135,6 +137,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         self.completion = completion
         self.sendMessage = sendMessage
         self.schedule = schedule
+        self.quickSchedule = quickSchedule
         self.editPrice = editPrice
         self.openPremiumPaywall = openPremiumPaywall
         self.reactionItems = reactionItems
@@ -175,6 +178,67 @@ final class ChatSendMessageContextScreenComponent: Component {
         
         private var sendButton: SendButton?
         private var messageItemView: MessageItemView?
+        private var scheduleDial: DGScheduleDial?
+        private weak var closingScheduleDial: DGScheduleDial?
+        private var allowsDial = false
+
+        private func trackDial(_ point: CGPoint) -> Bool {
+            guard self.allowsDial, let component = self.component, let environment = self.environment else { return false }
+            let frame = convertFrame(component.sourceSendButton.bounds, from: component.sourceSendButton, to: self)
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            if self.scheduleDial == nil {
+                guard hypot(point.x - center.x, point.y - center.y) >= DGScheduleDial.pickRadius, point.y < center.y + 12 else { return false }
+                let theme = environment.theme
+                let dial = DGScheduleDial(frame: self.bounds, sendCenter: center, theme: DGDialTheme(russian: environment.strings.primaryComponent.languageCode.hasPrefix("ru"), isDark: theme.overallDarkAppearance, controlColor: theme.contextMenu.primaryColor, sendFill: theme.list.itemCheckColors.fillColor, sendIcon: theme.list.itemCheckColors.foregroundColor))
+                let clock = UIImageView(image: UIImage(bundleImageName: "Chat/Input/Menu/ScheduleIcon")?.withRenderingMode(.alwaysTemplate))
+                clock.contentMode = .center
+                clock.backgroundColor = theme.list.itemCheckColors.fillColor
+                clock.tintColor = theme.list.itemCheckColors.foregroundColor
+                clock.frame = frame
+                clock.layer.cornerRadius = min(frame.width, frame.height) * 0.5
+                clock.clipsToBounds = true
+                dial.addSubview(clock)
+                self.closingScheduleDial?.removeFromSuperview()
+                self.closingScheduleDial = nil
+                self.sendButton?.isHidden = true
+                self.scheduleDial = dial
+                self.addSubview(dial)
+                self.actionsStackNode?.highlightGestureFinished(performAction: false)
+                self.actionsStackNode?.view.isHidden = true
+                self.reactionContextNode?.view.isHidden = true
+                dial.show()
+                if let preview = self.messageItemView {
+                    let distance = min(0, dial.ringTop - preview.frame.maxY - 12)
+                    UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState], animations: {
+                        preview.transform = CGAffineTransform(translationX: 0, y: distance)
+                    })
+                }
+            }
+            self.scheduleDial?.track(point)
+            if self.scheduleDial?.selection == nil {
+                self.closeScheduleDial()
+            }
+            return true
+        }
+
+        private func closeScheduleDial() {
+            guard let dial = self.scheduleDial else { return }
+            self.scheduleDial = nil
+            self.closingScheduleDial = dial
+            dial.hide()
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.beginFromCurrentState], animations: {
+                dial.alpha = 0
+                self.messageItemView?.transform = .identity
+            }, completion: { [weak self] _ in
+                dial.removeFromSuperview()
+                guard let self, self.closingScheduleDial === dial else { return }
+                self.closingScheduleDial = nil
+                guard !self.animateOutToEmpty, case .animatedIn = self.presentationAnimationState else { return }
+                self.sendButton?.isHidden = false
+                self.actionsStackNode?.view.isHidden = false
+                self.reactionContextNode?.view.isHidden = false
+            })
+        }
         private var internalWallpaperBackgroundNode: WallpaperBackgroundNode?
         private var actionsStackNode: ContextControllerActionsStackNode?
         private var reactionContextNode: ReactionContextNode?
@@ -361,7 +425,10 @@ final class ChatSendMessageContextScreenComponent: Component {
                 }
                 
                 component.gesture?.externalUpdated = { [weak self] view, location in
-                    guard let self, let actionsStackNode = self.actionsStackNode else {
+                    if let self, self.trackDial(self.convert(location, from: view)) {
+                        return
+                    }
+                    guard let self, self.closingScheduleDial == nil, let actionsStackNode = self.actionsStackNode else {
                         return
                     }
                     guard let animateInTimestamp = self.animateInTimestamp, animateInTimestamp < CFAbsoluteTimeGetCurrent() - 0.35 else {
@@ -376,7 +443,43 @@ final class ChatSendMessageContextScreenComponent: Component {
                     actionsStackNode.highlightGestureMoved(location: self.convert(localPoint, to: actionsStackNode.view))
                 }
                 component.gesture?.externalEnded = { [weak self] viewAndLocation in
-                    guard let self, let actionsStackNode = self.actionsStackNode else {
+                    if let self, let dial = self.scheduleDial, let component = self.component {
+                        defer { self.closeScheduleDial() }
+                        guard let (view, location) = viewAndLocation else { return }
+                        dial.track(self.convert(location, from: view))
+                        guard let stop = dial.selection else { return }
+                        self.animateOutToEmpty = true
+                        let parameters = ChatSendMessageActionSheetController.SendParameters(
+                            effect: self.selectedMessageEffect.flatMap({ ChatSendMessageActionSheetController.SendParameters.Effect(id: $0.id) }),
+                            textIsAboveMedia: self.mediaCaptionIsAbove
+                        )
+                        if let date = stop.date, date.timeIntervalSinceNow > 10, let schedule = component.quickSchedule {
+                            if let preview = self.messageItemView, let window = self.window, !UIAccessibility.isReduceMotionEnabled, let copy = preview.snapshotView(afterScreenUpdates: false) {
+                                copy.frame = preview.convert(preview.bounds, to: window)
+                                copy.isUserInteractionEnabled = false
+                                window.addSubview(copy)
+                                preview.isHidden = true
+                                let destination = self.convert(dial.sendCenter, to: window)
+                                UIView.animateKeyframes(withDuration: 0.38, delay: 0, options: [.calculationModeCubic], animations: {
+                                    UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.35) {
+                                        copy.center = CGPoint(x: copy.center.x - 12, y: copy.center.y - 16)
+                                        copy.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
+                                    }
+                                    UIView.addKeyframe(withRelativeStartTime: 0.35, relativeDuration: 0.65) {
+                                        copy.center = destination
+                                        copy.transform = CGAffineTransform(scaleX: 0.08, y: 0.08)
+                                        copy.alpha = 0
+                                    }
+                                }, completion: { _ in copy.removeFromSuperview() })
+                            }
+                            schedule(Int32(date.timeIntervalSince1970), parameters)
+                        } else {
+                            component.schedule(parameters)
+                        }
+                        self.environment?.controller()?.dismiss()
+                        return
+                    }
+                    guard let self, self.closingScheduleDial == nil, let actionsStackNode = self.actionsStackNode else {
                         return
                     }
                     guard let animateInTimestamp = self.animateInTimestamp, animateInTimestamp < CFAbsoluteTimeGetCurrent() - 0.35 else {
@@ -628,6 +731,7 @@ final class ChatSendMessageContextScreenComponent: Component {
                         )))
                     }
                 }
+                self.allowsDial = canSchedule && component.quickSchedule != nil
                 if canSchedule {
                     items.append(.action(ContextMenuActionItem(
                         id: AnyHashable("schedule"),
@@ -1544,6 +1648,7 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
         completion: @escaping () -> Void,
         sendMessage: @escaping (ChatSendMessageActionSheetController.SendMode, ChatSendMessageActionSheetController.SendParameters?) -> Void,
         schedule: @escaping (ChatSendMessageActionSheetController.SendParameters?) -> Void,
+        quickSchedule: ((Int32, ChatSendMessageActionSheetController.SendParameters?) -> Void)? = nil,
         editPrice: @escaping (Int64) -> Void,
         openPremiumPaywall: @escaping (ViewController) -> Void,
         reactionItems: [ReactionItem]?,
@@ -1570,6 +1675,7 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
                 completion: completion,
                 sendMessage: sendMessage,
                 schedule: schedule,
+                quickSchedule: quickSchedule,
                 editPrice: editPrice,
                 openPremiumPaywall: openPremiumPaywall,
                 reactionItems: reactionItems,
